@@ -1,0 +1,28 @@
+{
+  "title": "Task Manager",
+  "description": "a task manager",
+  "entity": "Tasks",
+  "fields": [
+    {
+      "key": "title",
+      "label": "Task",
+      "type": "text"
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "type": "text"
+    },
+    {
+      "key": "due_date",
+      "label": "Due date",
+      "type": "date"
+    },
+    {
+      "key": "notes",
+      "label": "Notes",
+      "multiline": true
+    }
+  ],
+  "runtime": "Python standard library + browser HTML/CSS/JavaScript"
+}

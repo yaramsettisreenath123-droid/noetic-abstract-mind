@@ -1,0 +1,162 @@
+[
+  {
+    "config": "Full Architecture",
+    "passed": 25,
+    "total": 25,
+    "accuracy_pct": 100.0,
+    "elapsed_s": 6.05,
+    "by_category": {
+      "Generalization": {
+        "passed": 4,
+        "total": 4
+      },
+      "Analogy": {
+        "passed": 2,
+        "total": 2
+      },
+      "Reasoning": {
+        "passed": 3,
+        "total": 3
+      },
+      "State & Revision": {
+        "passed": 4,
+        "total": 4
+      },
+      "Memory": {
+        "passed": 6,
+        "total": 6
+      },
+      "Coding & Math": {
+        "passed": 4,
+        "total": 4
+      },
+      "Hygiene & Tone": {
+        "passed": 2,
+        "total": 2
+      }
+    },
+    "failures": []
+  },
+  {
+    "config": "Ablation: No DialogueRouter",
+    "passed": 16,
+    "total": 25,
+    "accuracy_pct": 64.0,
+    "elapsed_s": 7.1,
+    "by_category": {
+      "Generalization": {
+        "passed": 2,
+        "total": 4
+      },
+      "Analogy": {
+        "passed": 1,
+        "total": 2
+      },
+      "Reasoning": {
+        "passed": 1,
+        "total": 3
+      },
+      "State & Revision": {
+        "passed": 0,
+        "total": 4
+      },
+      "Memory": {
+        "passed": 6,
+        "total": 6
+      },
+      "Coding & Math": {
+        "passed": 4,
+        "total": 4
+      },
+      "Hygiene & Tone": {
+        "passed": 2,
+        "total": 2
+      }
+    },
+    "failures": [
+      {
+        "category": "Generalization",
+        "probe": "Negative Precondition (Krel)",
+        "reply": "1. Got it \u2014 I've learned that **A Krel** is a type of **Drone** and wired `(A Krel) --[is_a]--> (Drone)` into my semantic lattice.\nBringing "
+      },
+      {
+        "category": "Generalization",
+        "probe": "Transitive Resource (Zorp+Mep)",
+        "reply": "1. Got it \u2014 I've learned that **A Zorp** is a type of **Vehicle** and wired `(A Zorp) --[is_a]--> (Vehicle)` into my semantic lattice.\nBring"
+      },
+      {
+        "category": "Analogy",
+        "probe": "Functional (Cache/Pantry)",
+        "reply": "1. Let's look at **Rule S_cache: The cache entries fit the declared byte budget.** in *nani software*: The main idea behind **Rule S_cache: "
+      },
+      {
+        "category": "Reasoning",
+        "probe": "Syllogism (Sparrow)",
+        "reply": "I absorbed that context (A Sparrow is_a Bird.).\n\nA Sparrow is a Bird."
+      },
+      {
+        "category": "Reasoning",
+        "probe": "Comparative Reliability (Model X/Y)",
+        "reply": "I'm not confident that my retrieved response fits your question \u2014 could you clarify what you mean or teach me directly?"
+      },
+      {
+        "category": "State & Revision",
+        "probe": "Multi-Step Transfer",
+        "reply": "I don't have a stored fact for that exact question yet in my offline memory. You can teach me directly (for example: *\"remember that X cause"
+      },
+      {
+        "category": "State & Revision",
+        "probe": "3-Hop Spatial Chain",
+        "reply": "Thinking through **Hash Table Indexing** in *computing*:\n\nFrom my saved knowledge:\n- **Mutable Default Argument** is recorded as causing **S"
+      },
+      {
+        "category": "State & Revision",
+        "probe": "Category Revision",
+        "reply": "WHat do cats get into when they are ripping things apart?: trouble (cat) While the egg is developing, other changes are taking place in the "
+      },
+      {
+        "category": "State & Revision",
+        "probe": "Location Revision",
+        "reply": "I don't have a stored fact for that exact question yet in my offline memory. You can teach me directly (for example: *\"remember that X cause"
+      }
+    ]
+  },
+  {
+    "config": "Ablation: No UserClaimLookup",
+    "passed": 25,
+    "total": 25,
+    "accuracy_pct": 100.0,
+    "elapsed_s": 3.67,
+    "by_category": {
+      "Generalization": {
+        "passed": 4,
+        "total": 4
+      },
+      "Analogy": {
+        "passed": 2,
+        "total": 2
+      },
+      "Reasoning": {
+        "passed": 3,
+        "total": 3
+      },
+      "State & Revision": {
+        "passed": 4,
+        "total": 4
+      },
+      "Memory": {
+        "passed": 6,
+        "total": 6
+      },
+      "Coding & Math": {
+        "passed": 4,
+        "total": 4
+      },
+      "Hygiene & Tone": {
+        "passed": 2,
+        "total": 2
+      }
+    },
+    "failures": []
+  }
+]

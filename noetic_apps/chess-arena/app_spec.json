@@ -1,0 +1,23 @@
+{
+  "title": "Chess Arena",
+  "description": "3d automatic chess game for windows",
+  "entity": "Records",
+  "fields": [
+    {
+      "key": "title",
+      "label": "Title",
+      "type": "text"
+    },
+    {
+      "key": "description",
+      "label": "Description",
+      "multiline": true
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "type": "text"
+    }
+  ],
+  "runtime": "Python standard library + browser HTML/CSS/JavaScript"
+}

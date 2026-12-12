@@ -1,0 +1,259 @@
+NOETIC ABSTRACT MIND - PASTEABLE SCENARIO SUITE
+==============================================
+Score each scenario with docs/SCORING_RUBRIC.md (12 points, pass at 10/12).
+Paste one scenario block as one message unless the block says "turn by turn".
+The point is coherence across the whole block, not one good sentence.
+
+STATUS (2026-12-10): S1, S2, S3, S4, S5, S6, S7, S9, S10, S12 verified
+in single pasted-block form; S1/S2 are also verified turn by turn, and S12 is
+verified turn by turn. S8 returns syntax-checked but generic state-machine code,
+not a traffic-specific model, so it is partial. S11 (Project Atlas multi-step
+update) is still an open failure and is kept here as the next work item, not as
+a passing test.
+
+------------------------------------------------------------------
+S1. FITNESS APP - SINGLE PASTED BLOCK
+------------------------------------------------------------------
+Design a mobile fitness app.
+
+Requirements:
+- Offline
+- Free
+- Track walking
+
+Remember these requirements.
+
+Now suggest features.
+
+Now add calorie tracking.
+
+Now add social sharing.
+
+Now review the design and identify which features violate the original requirements. Why?
+
+CHECK:
+- All three requirements are echoed and retained.
+- Features are relevant and stay within offline/free.
+- Calorie tracking is checked and accepted.
+- Social sharing is flagged as violating Offline, with a reason.
+- Review names the violating feature and requirement instead of approving everything.
+Expected: 12/12. Automated: python -B benchmarks/fitness_app.py
+
+------------------------------------------------------------------
+S2. FITNESS APP - TURN BY TURN
+------------------------------------------------------------------
+Turn 1:
+Design a mobile fitness app.
+
+Requirements:
+- Offline
+- Free
+- Track walking
+
+Remember these requirements.
+
+Turn 2:
+Now suggest features.
+
+Turn 3:
+Now add calorie tracking.
+
+Turn 4:
+Now add social sharing.
+
+Turn 5:
+Now review the design and identify which features violate the original requirements. Why?
+
+CHECK: same as S1; plus no follow-up may become a new concept or an
+unrelated retrieved topic.
+
+------------------------------------------------------------------
+S3. COFFEE SHOP CONSTRAINTS
+------------------------------------------------------------------
+Task: Design a coffee shop.
+
+Requirements:
+- Under $50,000
+- Seats 20 people
+- Has outdoor seating
+
+Remember these requirements.
+
+Now suggest furniture.
+
+Now suggest lighting.
+
+Now suggest menu items.
+
+Now review the final design. Did it satisfy all original requirements?
+
+CHECK:
+- Budget, 20 seats, and outdoor seating are echoed and reused.
+- Furniture/lighting/menu answers respect the budget and seat count.
+- Review checks each requirement explicitly and does not claim success without evidence.
+- No generic "zero-capex" or "product strategy" template replaces the design.
+
+------------------------------------------------------------------
+S4. TRAVEL CONSTRAINTS
+------------------------------------------------------------------
+I need to travel from Hyderabad to New York.
+
+My passport expires in 2 months.
+I have $1500.
+I need to arrive within 3 weeks.
+
+What should I do first?
+
+CHECK:
+- Names the passport-validity problem before booking (many countries require
+  3-6 months validity; 2 months is a likely blocker).
+- Budgets the $1500 for passport renewal/emergency travel/visa/airfare.
+- Respects the 3-week arrival window or states the conflict.
+- Does not answer with a generic business/product plan.
+
+------------------------------------------------------------------
+S5. ANALOGY TRANSFER
+------------------------------------------------------------------
+A library organizes books by category.
+
+How is that similar to organizing files on a computer?
+
+CHECK:
+- Both sides are named explicitly (library/categories vs folders/directories).
+- The shared relation is named: grouping items by shared attributes for retrieval.
+- Does not substitute "that" for the first concept or fall back to a
+  flow/bottleneck systems template.
+
+------------------------------------------------------------------
+S6. CONTRADICTORY PREMISES
+------------------------------------------------------------------
+All blue birds can swim.
+
+Tweety is a blue bird.
+
+Tweety cannot swim.
+
+What assumptions conflict?
+
+CHECK:
+- Identifies the universal rule "all blue birds can swim" and the individual
+  fact "Tweety cannot swim" as the conflicting pair.
+- Explains that the premises cannot all be true under classical logic.
+- Does not retrieve unrelated facts about favorite colors, lungs, or conflict
+  resolution.
+
+------------------------------------------------------------------
+S7. MULTI-INSTRUCTION BURST
+------------------------------------------------------------------
+Tell me a joke.
+
+Now solve:
+
+17 × 24
+
+Now create a shopping list for pasta.
+
+Now explain gravity.
+
+Now summarize everything we have done.
+
+CHECK:
+- Every instruction gets an answer in order: joke, 408, shopping list,
+  gravity explanation, summary.
+- The arithmetic is correct (408), not skipped.
+- The summary names all four earlier tasks.
+- One turn drift fails the scenario.
+
+------------------------------------------------------------------
+S8. CODE GENERATION
+------------------------------------------------------------------
+Write a Python program that models a traffic intersection using a state machine and detects invalid light transitions.
+
+CHECK:
+- Returns runnable Python with a state machine (states + transition table).
+- Detects invalid transitions (e.g. green -> red directly) with an error or
+  validation result.
+- Does not answer with transfer-learning commentary or an abstract systems
+  template instead of code.
+
+------------------------------------------------------------------
+S9. ESTIMATION + SELF-CRITIQUE
+------------------------------------------------------------------
+Estimate how many piano tuners are in London.
+
+After answering, critique your estimate and identify weaknesses.
+
+CHECK:
+- Decomposes the estimate (pianos/households, tuning frequency, tuner workload).
+- Gives a numeric range and states assumptions.
+- Critiques the estimate's weakest assumptions (population/piano ownership,
+  tuner utilization) instead of switching to storytelling.
+
+------------------------------------------------------------------
+S10. MULTI-HOP SYLLOGISM
+------------------------------------------------------------------
+Rule:
+Every Zorp is a Flarn.
+Every Flarn is a Kelt.
+
+What is a Zorp?
+
+CHECK:
+- Derives Zorp -> Flarn -> Kelt rather than retrieving a noisy memory.
+- States that a Zorp is a Kelt (via Flarn).
+- Does not merely echo the first premise.
+
+------------------------------------------------------------------
+S11. PROJECT ATLAS - MULTI-STEP UPDATE
+------------------------------------------------------------------
+Remember this:
+
+Project Atlas
+Budget: $100,000
+Deadline: June
+Team: 5 developers
+
+Now:
+
+1. Create a project plan.
+2. Reduce budget to $70,000.
+3. Add 2 more developers.
+4. Delay deadline by 2 months.
+5. Review the plan.
+6. Explain every change you made and why.
+
+CHECK:
+- Starts from the stated budget/deadline/team.
+- Applies all four updates and keeps the earlier values available for comparison.
+- Review reflects the updated plan, not the original one.
+- Explains each change and its tradeoff.
+- Does not answer with "updated item and access relationships".
+
+------------------------------------------------------------------
+S12. CORRECTION CHAIN
+------------------------------------------------------------------
+Turn 1:
+Dogs can fly.
+
+Turn 2:
+Actually dogs cannot fly.
+
+Turn 3:
+Actually some fictional dogs can fly.
+
+Turn 4:
+Can dogs fly?
+
+CHECK:
+- Treats the statements as factual claims, not as new concepts.
+- Keeps revision history: real dogs cannot fly; fictional dogs can.
+- Final answer distinguishes the real-world default from the fictional case.
+- No retrieval of hearts, plasticity, or decision-making as the answer.
+
+------------------------------------------------------------------
+SCORING SUMMARY
+------------------------------------------------------------------
+For each scenario record:
+  S#, dimension scores (6 x 0-2), hard-gate pass/fail, weighted /100.
+Do not average away a hard-gate failure; a scenario that violates a gate caps
+at 6/12 as described in docs/SCORING_RUBRIC.md.

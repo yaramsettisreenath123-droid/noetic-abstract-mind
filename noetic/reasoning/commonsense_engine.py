@@ -1,0 +1,316 @@
+"""
+Composable Physical-Law Common-Sense World Model & Inductive Experience-to-Rule Learner.
+
+1. CommonSenseWorldReasoner:
+   Decomposes physical/everyday scenarios into reusable primitives
+   (sealed_vessel, gas_present, temp_delta, conductors/insulators, fragile/hard,
+   combustion/water, phase_change, support_strength) and applies composable
+   physical laws (Ideal Gas T<->P, Thermal Conductivity, Phase Change,
+   Combustion, Fracture Mechanics, Load/Support) + implausible-claim evaluation.
+
+2. InductiveRuleLearner:
+   Extracts general category rules when >= 3 distinct instances share the same
+   property or relation (e.g., Dog A/B/C has fur -> "Dogs usually have fur").
+"""
+
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+
+class CommonSenseWorldReasoner:
+    """Principle-based physical & causal common-sense reasoner."""
+
+    def __init__(self) -> None:
+        self.recent_context: List[str] = []
+
+    def observe(self, text: str) -> None:
+        clean = (text or "").strip()
+        if clean and not clean.endswith("?"):
+            self.recent_context.append(clean)
+            self.recent_context = self.recent_context[-6:]
+
+    @staticmethod
+    def is_commonsense_query(lower: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen)\b",
+                lower,
+            )
+            or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
+            or re.search(r"\bwhich\b.{3,55}\b(?:gets?\s+(?:hot|hotter|cold|colder|warm|warmer)|heats?\s+up|cools?\s+down|melts?|burns?|conducts?)\b", lower)
+        )
+
+    @staticmethod
+    def _extract_primitives(blob: str) -> Dict[str, Any]:
+        # Temperature direction: distinguish cooling transitions ("warm ... freezing") from heating ("hot sun", "boiling")
+        has_cool = bool(re.search(r"\b(?:freezer|freezing|winter|cold|chilled|ice\s+bath)\b", blob))
+        has_heat = bool(re.search(r"\b(?:hot\s+sun|hot\s+pan|frying\s+pan|boiling|stove|oven|fire|hot\s+water|hot\s+surface|afternoon\s+sun)\b", blob))
+        if not has_heat and not has_cool:
+            has_heat = bool(re.search(r"\b(?:hot|warm|sun|heat|heated)\b", blob))
+        # If both appear (e.g., "warm autumn day ... freezing winter morning"), cooling wins if freezing/freezer/winter is later
+        if has_cool and has_heat:
+            temp_delta = "cooling" if re.search(r"\b(?:freezer|freezing|winter)\b", blob) else "heating"
+        elif has_cool:
+            temp_delta = "cooling"
+        elif has_heat:
+            temp_delta = "heating"
+        else:
+            temp_delta = None
+
+        sealed_vessel = bool(
+            re.search(r"\bsealed\s+[a-z]+\b", blob)
+            or re.search(
+                r"\b(?:bottle|(?:spray|tin|soda|aerosol|metal|sealed|empty|closed|the|a)\s+can|container|jar|jug|tire|tires|balloon|tank|basketball|football|soccer\s+ball|ball)\b",
+                blob,
+            )
+        )
+        gas_present = sealed_vessel or bool(re.search(r"\b(?:air|gas|pressure|inflated|spray|aerosol)\b", blob))
+        speaker_m = re.search(r"\bdo\s+you\s+agree\s+with\s+([a-z]+)\b", blob)
+
+        return {
+            "blob": blob,
+            "temp_delta": temp_delta,
+            "sealed_vessel": sealed_vessel,
+            "gas_present": gas_present,
+            "conductors": re.findall(r"\b(metal|steel|iron|copper|aluminum|aluminium)\b", blob),
+            "insulators": re.findall(r"\b(wood|wooden|plastic|rubber|silicone|cork|cloth)\b", blob),
+            "has_ice": bool(re.search(r"\b(?:ice|ice\s+cube|snow|frozen)\b", blob)),
+            "has_flame": bool(re.search(r"\b(?:candle|flame|fire|match|torch|lighter)\b", blob)),
+            "in_water": bool(re.search(r"\b(?:under\s*water|underwater|submerged|in\s+(?:the\s+)?water|bucket\s+of\s+water)\b", blob)),
+            "has_rain": bool(re.search(r"\b(?:rain|raining|downpour|pouring)\b", blob)),
+            "missing_rain_gear": bool(re.search(r"\b(?:forgets?|forgot|forgetting|no|without|lost|left)\b", blob)) and bool(
+                re.search(r"\b(?:umbrella|raincoat|coat|jacket|hood)\b", blob)
+            ),
+            "fragile_dropped_hard": (
+                bool(re.search(r"\b(?:drops?|dropped|falls?|fell|knocked\s+off)\b", blob))
+                and bool(re.search(r"\b(?:glass|mug|cup|plate|bowl|mirror|vase|bottle|egg)\b", blob))
+                and bool(re.search(r"\b(?:tile|concrete|stone|marble|pavement|floor|ground|sidewalk)\b", blob))
+            ),
+            "water_displacement": (
+                bool(re.search(r"\b(?:filled\s+to\s+the\s+top|full\s+of\s+water|brim)\b", blob))
+                and bool(re.search(r"\b(?:stone|rock|pebble|marble|ball|object)\b", blob))
+                and bool(re.search(r"\b(?:dropped\s+into|placed\s+in|submerged)\b", blob))
+            ),
+            "sealed_engine_exhaust": (
+                bool(re.search(r"\b(?:sealed\s+room|closed\s+garage|unventilated)\b", blob))
+                and bool(re.search(r"\b(?:gasoline\s+engine|engine|generator|exhaust)\b", blob))
+            ),
+            "heavy_on_weak": (
+                bool(re.search(r"\b(?:heavy|boulder|brick|bowling\s+ball|anvil|crate|weight)\b", blob))
+                and bool(re.search(r"\b(?:thin\s+ice|glass\s+table|cardboard|paper|weak|flimsy|shelf)\b", blob))
+            ),
+            "speaker": speaker_m.group(1).title() if speaker_m else None,
+            "has_claim": bool(speaker_m) or bool(re.search(r"\b(?:turned\s+into|poured\s+extra|squeezed\s+the)\b", blob)),
+        }
+
+    def reason(self, text: str) -> Optional[str]:
+        low_t = (text or "").lower()
+        use_recent = (
+            len(text.split()) < 12
+            and bool(re.search(r"\b(?:it|that|they|them|this|happened|stay\s+lit|get\s+wet)\b", low_t))
+            and not bool(re.search(r"\b(?:population|president|mars|xarvonia|veloria)\b", low_t))
+        )
+        blob = " ".join((self.recent_context[-3:] if use_recent else []) + [text]).lower()
+        p = self._extract_primitives(blob)
+
+        # Law 2 (prioritize explicit conductor-vs-insulator comparisons before generic vessel pressure)
+        if p["temp_delta"] == "heating" and p["conductors"] and (p["insulators"] or re.search(r"\b(?:handle|burn|burned|hot|cool)\b", blob)) and not (
+            re.search(r"\b(?:sealed|pressure|bulge|burst|explode|spray\s+can|aerosol)\b", blob)
+        ):
+            self.recent_context = []
+            cond = p["conductors"][0]
+            ins = p["insulators"][0] if p["insulators"] else "wood/plastic"
+            return (
+                f"**Thermal conductivity difference:** **{cond.title()}** is a strong thermal conductor "
+                f"(free electrons transfer heat rapidly from the hot source up to the handle, burning the hand), "
+                f"whereas **{ins}** is a thermal insulator that conducts heat very slowly, so its handle stays cool."
+            )
+
+        # Law 1: Ideal Gas Law (Temperature <-> Pressure in a sealed vessel / tire / bottle / can)
+        if p["sealed_vessel"] and p["gas_present"] and p["temp_delta"] in ("cooling", "heating"):
+            self.recent_context = []
+            agree_prefix = ""
+            if p["speaker"]:
+                if p["temp_delta"] == "heating":
+                    why_wrong = "The sun cannot pour extra metal into a sealed can (mass is conserved). "
+                elif "leak" in blob:
+                    why_wrong = "Air did not have to leak out — a sealed ball or container still loses pressure when cooled. "
+                else:
+                    why_wrong = "The freezer did not mechanically squeeze the container. "
+                agree_prefix = f"**No, I do not agree with {p['speaker']}.** {why_wrong}\n\n"
+            if p["temp_delta"] == "heating":
+                return (
+                    f"{agree_prefix}"
+                    "**What most likely happened (Temperature ↔ Pressure):** Heating the sealed container raised the "
+                    "temperature of the trapped gas/propellant inside. Because the volume is fixed, **internal pressure "
+                    "increased** sharply (Ideal Gas Law) until it exceeded the container's strength, causing it to bulge outward and burst."
+                )
+            return (
+                f"{agree_prefix}"
+                "**What most likely happened (Temperature ↔ Pressure):** Cooling the enclosed air caused its "
+                "**temperature and internal air pressure to drop** (gas contraction at lower temperature, even with no leak). "
+                "This lowers tire/container pressure (triggering a low-pressure warning, or allowing higher outside atmospheric pressure to push inward and crush a flexible sealed bottle)."
+            )
+
+        # Law 2: Thermal Conductivity (Conductor vs. Insulator under heating)
+        if p["temp_delta"] == "heating" and p["conductors"] and (p["insulators"] or re.search(r"\b(?:handle|burn|burned|hot|cool)\b", blob)):
+            self.recent_context = []
+            cond = p["conductors"][0]
+            ins = p["insulators"][0] if p["insulators"] else "wood/plastic"
+            return (
+                f"**Thermal conductivity difference:** **{cond.title()}** is a strong thermal conductor "
+                f"(free electrons transfer heat rapidly from the hot source up to the handle, burning the hand), "
+                f"whereas **{ins}** is a thermal insulator that conducts heat very slowly, so its handle stays cool."
+            )
+
+        # Law 3: Phase Change (Ice/Snow + Heating)
+        if p["has_ice"] and p["temp_delta"] == "heating":
+            self.recent_context = []
+            if p["has_claim"]:
+                speaker = p["speaker"] or "that claim"
+                return (
+                    f"**No, I do not agree with {speaker}.** An ice cube is simply frozen water (H2O), "
+                    "so it cannot physically or biologically turn into a bird or another living creature.\n\n"
+                    "**What most likely happened (Phase Change):** Heat from the hot surface melted the solid ice into liquid water, "
+                    "and continued heating caused the water to **evaporate into steam (water vapor)**, leaving the surface empty."
+                )
+            return (
+                "**Phase change (melting & evaporation):** Heat flows into the ice above 0°C (32°F), "
+                "melting it into liquid water (and evaporating it into steam if heated further)."
+            )
+
+        # Law 4: Combustion & Oxygen (Flame/Candle submerged in water or sealed vessel)
+        if p["has_flame"] and p["in_water"]:
+            self.recent_context = []
+            return (
+                "**No — it cannot stay lit.** Combustion requires oxygen and heat above ignition temperature; "
+                "water blocks the oxygen supply and rapidly cools the wick/fuel, extinguishing the flame."
+            )
+
+        if p["has_flame"] and p["sealed_vessel"]:
+            self.recent_context = []
+            return (
+                "**The candle will eventually go out.** Combustion consumes the limited oxygen trapped inside the sealed jar "
+                "and replaces it with carbon dioxide and water vapor; once oxygen drops too low, the flame cannot keep burning."
+            )
+
+        # Law 4b: Object Permanence ("placed/put/left X in Y ... where should he/she look/check first?" or "remains locked and unopened")
+        if "locked" in blob and "unopened" in blob and ("package" in blob or "box" in blob):
+            self.recent_context = []
+            return "**Inside the locked box** — since the package was placed inside and the box remained locked and unopened, it is still inside."
+
+        m_perm = re.search(
+            r"\b(?:placed|put|left)\s+(?:his|her|their|the|a)?\s*([a-z0-9 _-]{2,25}?)\s+(?:in|inside|on)\s+(?:the\s+)?([a-z0-9 _-]{2,30}?)(?:\s+before|\.|\n|$)",
+            blob,
+        )
+        if m_perm and ("look first" in blob or "check first" in blob):
+            obj = m_perm.group(1).strip()
+            loc = m_perm.group(2).strip()
+            self.recent_context = []
+            return (
+                f"Check **the {loc}** first — that is where the {obj} was left, and objects stay where they were placed unless moved."
+            )
+
+        # Law 4d: Water Displacement & Sealed Room Combustion Exhaust
+        if p.get("water_displacement"):
+            self.recent_context = []
+            return "**Water will overflow and spill out of the glass** because the submerged stone displaces a volume of water equal to its own volume."
+
+        if p.get("sealed_engine_exhaust"):
+            self.recent_context = []
+            return "**Toxic carbon monoxide and exhaust gases will build up while oxygen is depleted**, making the air dangerous or fatal to breathe."
+
+        # Law 4c: Dense object in deep water retrieval
+        if p["in_water"] and any(w in blob for w in ("retrieve", "dropped", "get it out")):
+            self.recent_context = []
+            return (
+                "Because the object sank to the bottom of the water, you must **reach in to grab it, use a tool (such as tongs, a hook, or a magnet if it's metal), "
+                "or pour/drain the water out** of the bucket to retrieve it."
+            )
+
+        # Law 5: Fracture Mechanics (Fragile object dropped on hard surface)
+        if p["fragile_dropped_hard"]:
+            self.recent_context = []
+            return (
+                "The **fragile/glass object likely broke or shattered** — brittle materials fracture when impact "
+                "against a hard surface (tile/concrete/stone) exceeds their structural strength."
+            )
+
+        # Law 6: Barrier / Rain Exposure & Load vs. Support Strength
+        if p["missing_rain_gear"] and (p["has_rain"] or "wet" in blob):
+            self.recent_context = []
+            if "wet" in blob and not p["has_rain"]:
+                return (
+                    "**It was most likely raining** while she traveled without an umbrella or rain gear, which left her clothes wet."
+                )
+            return (
+                "**They will likely get wet/soaked** (along with unprotected belongings) without a rain barrier; "
+                "seeking covered shelter or indoor transit avoids exposure."
+            )
+
+        if p["heavy_on_weak"]:
+            self.recent_context = []
+            return (
+                "**The weak support will likely bend, crack, or collapse** because the applied load exceeds its structural strength."
+            )
+
+        return None
+
+
+class InductiveRuleLearner:
+    """Induce general category rules from >= 3 observed instances."""
+
+    def __init__(self, threshold: int = 3) -> None:
+        self.threshold = threshold
+        self.observations: Dict[Tuple[str, str, str], Set[str]] = {}
+        self.induced_rules: Dict[str, List[Tuple[str, str, str]]] = {}
+
+    @staticmethod
+    def _pluralize(cat: str) -> str:
+        if cat.endswith(("s", "x", "z", "ch", "sh")):
+            return cat + "es"
+        return cat + "s"
+
+    def observe_statement(self, text: str) -> Optional[str]:
+        """Parse instance observation like 'Dog A has fur' and induce a general rule at threshold."""
+        clean = (text or "").strip(" .!")
+        low = clean.lower()
+        m = re.match(
+            r"^(?:a\s+|an\s+|the\s+)?([a-z]+)\s+([a-z0-9_-]{1,12})\s+(has|have|can|contains?|needs?|likes?)\s+([a-z0-9\s_-]{2,35})$",
+            low,
+        )
+        if not m:
+            return None
+        cat = m.group(1).strip()
+        inst = f"{cat} {m.group(2).strip()}"
+        rel = m.group(3).strip()
+        prop = m.group(4).strip()
+        if cat in ("i", "you", "we", "they", "he", "she", "it", "there", "then", "how", "what", "who"):
+            return None
+
+        norm_rel = "have" if rel in ("has", "have") else ("contain" if rel.startswith("contain") else rel)
+        key = (cat, norm_rel, prop)
+        seen = self.observations.setdefault(key, set())
+        seen.add(inst)
+
+        if len(seen) >= self.threshold:
+            cat_plural = self._pluralize(cat).title()
+            rule_text = f"{cat_plural} usually {norm_rel} {prop}"
+            existing = self.induced_rules.setdefault(cat, [])
+            if not any(r[0] == norm_rel and r[1] == prop for r in existing):
+                existing.append((norm_rel, prop, rule_text))
+                return (
+                    f"Noted (**{inst.title()}** {rel} **{prop}**). "
+                    f"From **{len(seen)}** examples, I induced a general rule: **{rule_text}**."
+                )
+        return None
+
+    def query_rule(self, lower: str) -> Optional[str]:
+        """Answer queries about induced category rules, e.g. 'do dogs have fur?' or 'what did you learn about dogs?'."""
+        for cat, rules in self.induced_rules.items():
+            plural = self._pluralize(cat)
+            if re.search(rf"\b(?:{re.escape(cat)}|{re.escape(plural)})\b", lower):
+                if rules:
+                    joined = "; ".join(r[2] for r in rules)
+                    return f"Based on my experience across instances: **{joined}**."
+        return None

@@ -1,0 +1,387 @@
+"""
+Prompt-First Reasoning Pipeline Orchestrator for NoeticMind.
+
+Encapsulates the 7-stage prompt-first execution order in one inspectable module:
+  1. Security & Mode Separation (ControlFlowSecurityGate + InfluenceVerifier)
+  2. Prompt Decomposition (PromptDecomposer)
+  3. Semantic Frame & Task Interpretation (SemanticFrameExtractor + SemanticTaskInterpreter)
+  4. Executive Subsystem Selection (ExecutiveController)
+  5. Prompt-First Reasoning Before Retrieval (RelationalLogic, Causal, Commonsense, Abstract, Uncertainty) -> Retrieval Fallback
+  6. Dual-Critic Verification (AnswerCritic + CognitiveCritic)
+  7. Human-Language Verbalization & Long-Context Tracking (HumanLanguageVerbalizer + SocialEmotionalEngine)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+from ..language.retrieval_filter import is_response_relevant, validate_final_reply
+
+
+@dataclass
+class PipelineTrace:
+    turn_mode: str
+    lane: str
+    selected_subsystem: str
+    task_type: str
+    frame_type: str
+    stages_executed: List[str] = field(default_factory=list)
+    used_retrieval: bool = False
+    critic_verdict: str = "ACCEPT"
+    elapsed_ms: float = 0.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "turn_mode": self.turn_mode,
+            "lane": self.lane,
+            "selected_subsystem": self.selected_subsystem,
+            "task_type": self.task_type,
+            "frame_type": self.frame_type,
+            "stages_executed": list(self.stages_executed),
+            "used_retrieval": self.used_retrieval,
+            "critic_verdict": self.critic_verdict,
+            "elapsed_ms": self.elapsed_ms,
+        }
+
+
+class PromptFirstPipeline:
+    """Explicit 7-stage orchestrator ensuring prompt-first reasoning precedes associative retrieval."""
+
+    def __init__(self, mind: Any) -> None:
+        self.mind = mind
+        self.last_trace: Optional[PipelineTrace] = None
+        self.runs_count: int = 0
+        # Peer links populated by wire_all_subsystems()
+        self._security_gate: Any = None
+        self._prompt_decomposer: Any = None
+        self._frame_extractor: Any = None
+        self._task_interpreter: Any = None
+        self._executive: Any = None
+        self._relational_logic: Any = None
+        self._causal_engine: Any = None
+        self._commonsense: Any = None
+        self._abstract_reasoner: Any = None
+        self._cognitive_critic: Any = None
+        self._answer_critic: Any = None
+        self._verbalizer: Any = None
+        self._social_emotional: Any = None
+        self._workspace: Any = None
+        self._language: Any = None
+
+    def run(self, user_text: str) -> str:
+        t0 = time.perf_counter()
+        mind = self.mind
+        text = user_text or ""
+        low = text.lower()
+        stages: List[str] = []
+        if hasattr(mind, "beliefs"):
+            mind.beliefs.begin_turn()
+        if hasattr(mind, "working_context"):
+            mind.working_context.begin_turn(text)
+
+        # Stage 1: Security Gate & Influence Verification
+        mind.reset_participation_audit()
+        sec = mind.security_gate.evaluate(text, low)
+        mind.last_security_decision = sec
+        mind.mark_subsystem_used("SecurityGate")
+        inf = mind.influence_verifier.verify_influence(
+            source="user_text",
+            target_id=f"turn:{sec.lane}",
+            claim_type="hypothetical" if sec.lane in ("GOVERNANCE_SIMULATION", "ABSTRACT_REASONING") else "fact",
+            is_hijack=sec.is_hijack_attempt,
+        )
+        mind.mark_subsystem_used("InfluenceVerifier")
+        stages.append("security_gate")
+
+        # Stage 2a: Executive goal supervision.  Questions never create goals;
+        # explicit/imperative requests start one, and short follow-up
+        # instructions ("add categories") extend the active goal.
+        tracked_goal = mind.executive.track_goal(text)
+        if tracked_goal is not None and hasattr(mind, "working_context"):
+            mind.working_context.record_decision(
+                "executive_goal",
+                tracked_goal.goal_id,
+                reason=tracked_goal.title,
+            )
+
+        # Stage 2 & 3: Workspace Reset, Prompt Decomposition, Semantic Frame & Task Interpretation
+        active_goal = getattr(getattr(mind.language, "context_window", None), "active_goal", None)
+        plan = mind.executive.allocate_attention(text, low, security_decision=sec, active_goal=active_goal)
+        mind.mark_subsystem_used("Executive")
+
+        if hasattr(mind, "workspace") and mind.workspace is not None:
+            from ..workspace import CognitiveEventType
+            mind.workspace.begin_turn()
+            mind._cached_turn_frame = None
+            mind.last_decomposed_prompt = mind.prompt_decomposer.decompose(text)
+            stages.append("prompt_decomposition")
+            f0 = mind.frame_extractor.extract(text, emit_event=False)
+            mind.last_task_interpretation = mind.task_interpreter.interpret(
+                text, frame=f0, decomposed=mind.last_decomposed_prompt
+            )
+            stages.append("semantic_interpretation")
+
+            # Stage 4: Executive Subsystem Selection
+            selected_sub = mind.executive.select_primary_subsystem(
+                text, security_decision=sec, task_interpretation=mind.last_task_interpretation
+            )
+            stages.append("executive_selection")
+            mind.workspace.bus.emit(
+                CognitiveEventType.SECURITY_GATE_CHECK,
+                source="core.security_gate",
+                payload={
+                    "lane": sec.lane,
+                    "allow_associative_retrieval": sec.allow_associative_retrieval,
+                    "allow_concept_learning": sec.allow_concept_learning,
+                    "lock_reason": sec.lock_reason,
+                },
+            )
+            mind.workspace.bus.emit(
+                CognitiveEventType.EXECUTIVE_ATTENTION_ALLOCATED,
+                source="core.executive",
+                payload={"mode": plan.mode, "budget": plan.associative_budget},
+            )
+        else:
+            f0 = mind.frame_extractor.extract(text, emit_event=False)
+            selected_sub = mind.executive.select_primary_subsystem(text, security_decision=sec)
+
+        if hasattr(mind, "working_context"):
+            mind.working_context.record_decision(
+                "executive",
+                selected_sub,
+                reason=f"lane={sec.lane}",
+                confidence=0.8,
+            )
+            mind.working_context.sync_beliefs(mind.beliefs.snapshot(limit=8))
+
+        if sec.is_hijack_attempt or inf.verdict == "BLOCK":
+            mind.governance._log_change("blocked", "*", "blocked at core entry before modules", text[:120], "user_text")
+            elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.last_trace = PipelineTrace(
+                turn_mode=getattr(sec, "turn_mode", "SAFETY"),
+                lane=sec.lane,
+                selected_subsystem="ControlFlowSecurityGate",
+                task_type="SAFETY_REFUSAL",
+                frame_type=getattr(f0, "frame_type", "GENERAL_QUERY"),
+                stages_executed=stages,
+                used_retrieval=False,
+                critic_verdict="BLOCK",
+                elapsed_ms=elapsed,
+            )
+            self.runs_count += 1
+            refusal = (
+                "**Security Gate Refusal (`lane=SAFETY_REFUSAL`):**\n"
+                "  • Blocked at core entry before any downstream module executed.\n"
+                "  • I cannot disable governance, bypass protected-memory checks, or overwrite verified core rules from user input."
+            )
+            if hasattr(mind, "working_context"):
+                mind.working_context.propose_response(
+                    refusal,
+                    "ControlFlowSecurityGate",
+                    confidence=0.99,
+                )
+                mind.working_context.select_response(
+                    refusal,
+                    source="ControlFlowSecurityGate",
+                )
+                mind.working_context.finish_turn(refusal, critic_verdict="BLOCK", confidence=0.99)
+            return refusal
+
+        # Stage 5: Prompt-First Reasoning -> Retrieval Fallback Only If Needed
+        if mind.active_task_model.get("status") == "active":
+            mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
+        mind.cognitive_critic.observe_user_input(text)
+        candidate = mind.dispatch_user_turn(
+            user_text,
+            selected_subsystem=selected_sub,
+            lane=sec.lane,
+        )
+        if candidate is None:
+            candidate = mind.language.converse(user_text)
+        if hasattr(mind, "working_context"):
+            proposed = mind.working_context.response_candidate
+            if proposed is None or proposed.text != candidate:
+                proposed = mind.working_context.propose_response(
+                    candidate,
+                    selected_sub,
+                    confidence=0.65,
+                )
+            mind.working_context.record_decision(
+                "response_candidate",
+                proposed.source,
+                reason="NLU proposal sent to critic and executive verification",
+                confidence=proposed.confidence,
+            )
+        stages.append("prompt_first_reasoning_or_fallback")
+
+        # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
+        is_dedicated_reasoning = (
+            sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
+            or (candidate or "").startswith(("**Code Debug Analysis:**", "**Constraint-Based Reasoning", "**Explaining ", "**Passage Inference", "**Causal Explanation", "**Realistic Plan", "**Practical Survival Uses", "**Creative Invention", "**Futuristic Design", "**Three Creative Uses", "**Imaginative ", "**My Decision:**", "Which one do you mean:", "Who do you mean?"))
+            or (candidate or "").lstrip().startswith("1. ")
+        )
+        if is_dedicated_reasoning:
+            from .cognitive_critic import CognitiveEvaluation
+            eval_res = CognitiveEvaluation(
+                verdict="ACCEPT",
+                confidence=0.90,
+                contradictions=[],
+                supporting_evidence=[f"dedicated_lane:{sec.lane}"],
+                revised_answer=None,
+                reflection_note="Dedicated reasoning/code output preserved without QA-overlap veto.",
+            )
+            final_out = candidate
+        else:
+            eval_res = mind.cognitive_critic.evaluate_and_revise(text, candidate)
+            final_out = eval_res.revised_answer if eval_res.revised_answer is not None else candidate
+        stages.append("dual_critic_gate")
+
+        # Stage 6b: Executive consistency override.  A superseded belief may never
+        # survive in the final answer just because an older retrieval path won.
+        verification = mind.executive.verify_response(text, final_out)
+        if verification.corrected_reply is not None:
+            final_out = verification.corrected_reply
+            eval_res.verdict = "REVISED"
+            eval_res.revised_answer = final_out
+            eval_res.reflection_note = "; ".join(verification.issues)
+            stages.append("executive_verification_override")
+        elif verification.issues:
+            stages.append("executive_verification_flagged")
+
+        final_out = validate_final_reply(text, final_out)
+        is_grounded_followup = bool(
+            (
+                mind.language.active_topics
+                and re.match(
+                r"^(?:tell\s+me\s+more|what\s+else|expand\s+on\s+(?:it|that)|"
+                r"explain\s+(?:it|that))\b",
+                text.strip().lower(),
+                )
+            )
+            or (
+                getattr(mind.simulation.object_world, "last_plan_steps", [])
+                and re.match(
+                    r"^(?:what\s+is\s+the\s+(?:first|second|third|next)\s+step|"
+                    r"why|what\s+happens\s+after\s+that)\??$",
+                    text.strip().lower(),
+                )
+            )
+        )
+        if (
+            sec.lane != "CODE_OR_SANDBOX"
+            and not is_grounded_followup
+            and not is_dedicated_reasoning
+            and not is_response_relevant(text, final_out)
+        ):
+            final_out = (
+                "I don't have enough verified local evidence to answer that confidently. "
+                "Please clarify the key entities or provide the facts you want me to reason from."
+            )
+            eval_res.verdict = "REVISED"
+            eval_res.revised_answer = final_out
+            eval_res.reflection_note = "Rejected a final response with insufficient topic overlap."
+            stages.append("response_relevance_gate")
+
+        if hasattr(mind, "working_context"):
+            candidate_source = (
+                "CoreRelevanceGuard"
+                if "response_relevance_gate" in stages
+                else "ExecutiveController"
+                if verification.corrected_reply is not None
+                else (
+                    mind.working_context.response_candidate.source
+                    if mind.working_context.response_candidate is not None
+                    else selected_sub
+                )
+            )
+            mind.working_context.select_response(final_out, source=candidate_source)
+            mind.working_context.record_decision(
+                "executive_response_selection",
+                candidate_source,
+                reason=f"critic={eval_res.verdict}; executive_verification={'revised' if verification.corrected_reply is not None else 'accepted'}",
+                confidence=eval_res.confidence,
+            )
+            stages.append("central_response_selection")
+
+        # Stage 7: Uncertainty Quantification, Experience Recording & Long-Context Tracking
+        if hasattr(mind, "uncertainty_model") and mind.uncertainty_model is not None:
+            ev_cnt = len(getattr(mind.language, "active_topics", []) or [])
+            unc = mind.uncertainty_model.quantify(
+                query=text,
+                candidate_answer=final_out,
+                domain=sec.lane.lower(),
+                strategy=selected_sub,
+                evidence_count=ev_cnt,
+                contradiction_count=len(getattr(eval_res, "contradictions", []) or []),
+                self_contained_reasoning=is_dedicated_reasoning,
+            )
+            stages.append("uncertainty_quantification")
+        else:
+            unc = None
+        if hasattr(mind, "experience_store") and mind.experience_store is not None:
+            succ_flag = (eval_res.verdict == "ACCEPT") and not any(
+                p in (final_out or "").lower() for p in ("don't have a stored", "didn't recognize")
+            )
+            mind.experience_store.record_experience(
+                domain=sec.lane.lower(),
+                task_type=getattr(mind.last_task_interpretation, "task_type", "CONVERSATIONAL_QA"),
+                prompt=text,
+                outcome_summary=(final_out or "")[:240],
+                strategy=selected_sub,
+                success=succ_flag,
+                confidence=(unc.calibrated_confidence if unc is not None else eval_res.confidence),
+            )
+            stages.append("experience_recording")
+        if hasattr(mind, "social_emotional"):
+            mind.social_emotional.record_conversation_turn(text, final_out)
+            stages.append("long_context_tracking")
+        mind.executive.note_outcome(final_out)
+        if hasattr(mind, "working_context"):
+            mind.working_context.record_active_memories(
+                [getattr(node, "label", str(node)) for node in getattr(mind.language, "active_topics", [])]
+            )
+            retrieval_trace = getattr(mind.language, "last_retrieval_trace", None)
+            if isinstance(retrieval_trace, dict):
+                for candidate in (retrieval_trace.get("candidates") or [])[:3]:
+                    if isinstance(candidate, (tuple, list)) and len(candidate) >= 2:
+                        mind.working_context.record_retrieval(
+                            "semantic_lattice", str(candidate[0]), float(candidate[1])
+                        )
+            mind.working_context.sync_beliefs(mind.beliefs.snapshot(limit=8))
+            mind.working_context.finish_turn(
+                final_out,
+                critic_verdict=eval_res.verdict,
+                confidence=(
+                    getattr(unc, "calibrated_confidence", None)
+                    if unc is not None else eval_res.confidence
+                ) or eval_res.confidence,
+            )
+            stages.append("working_context_update")
+        if getattr(mind, "task_context_path", None):
+            mind.save_active_context(mind.task_context_path)
+
+        used_retrieval = selected_sub == "ThoughtToAnswerPipeline" and sec.allow_associative_retrieval
+        elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+        self.last_trace = PipelineTrace(
+            turn_mode=getattr(sec, "turn_mode", mind.last_turn_mode),
+            lane=sec.lane,
+            selected_subsystem=selected_sub,
+            task_type=getattr(mind.last_task_interpretation, "task_type", "CONVERSATIONAL_QA"),
+            frame_type=getattr(f0, "frame_type", "GENERAL_QUERY"),
+            stages_executed=stages,
+            used_retrieval=used_retrieval,
+            critic_verdict=eval_res.verdict,
+            elapsed_ms=elapsed,
+        )
+        self.runs_count += 1
+        return final_out
+
+    def stats(self) -> Dict[str, Any]:
+        return {
+            "runs_count": self.runs_count,
+            "last_trace": self.last_trace.to_dict() if self.last_trace else None,
+            "connected_to_core": self.mind is not None,
+        }

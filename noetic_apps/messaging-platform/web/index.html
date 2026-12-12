@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Messaging Platform</title><link rel="stylesheet" href="/styles.css"></head>
+<body>
+<div class="wa-shell">
+  <aside class="wa-sidebar">
+    <div class="wa-header"><div><strong id="app-title">Messaging</strong><div class="muted" id="app-sub">Local Encrypted SQLite</div></div></div>
+    <form id="channel-form" class="wa-new-chat"><input id="new-channel" placeholder="New chat or group..." required><button type="submit">+</button></form>
+    <input id="chat-search" class="wa-search" type="search" placeholder="Search chats...">
+    <div id="channel-list" class="wa-channels"></div>
+  </aside>
+  <section class="wa-main">
+    <header class="wa-chat-header"><div><h2 id="active-channel-name">General</h2><span id="active-channel-topic" class="muted"></span></div><div class="sender-box">Sender: <input id="sender-name" value="You"></div></header>
+    <div id="messages" class="wa-messages"></div>
+    <form id="msg-form" class="wa-composer"><input id="msg-input" placeholder="Type a message..." autocomplete="off" required><button type="submit">Send</button></form>
+  </section>
+</div>
+<script src="/app.js"></script>
+</body></html>

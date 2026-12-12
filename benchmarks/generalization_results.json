@@ -1,0 +1,26 @@
+{
+  "suite": "held-out generalization (100 probes)",
+  "passed": 100,
+  "total": 100,
+  "accuracy_pct": 100.0,
+  "elapsed_s": 1.31,
+  "by_category": {
+    "Deduction": {
+      "passed": 30,
+      "total": 30
+    },
+    "Belief revision": {
+      "passed": 60,
+      "total": 60
+    },
+    "Arithmetic": {
+      "passed": 5,
+      "total": 5
+    },
+    "Routing": {
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "failures": []
+}

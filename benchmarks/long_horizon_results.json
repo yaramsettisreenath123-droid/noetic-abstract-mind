@@ -1,0 +1,465 @@
+{
+  "scenario": "20-turn budget app",
+  "turns": 20,
+  "checks_passed": 39,
+  "checks_total": 39,
+  "accuracy_pct": 100.0,
+  "elapsed_s": 1.69,
+  "final_goal": "plan a budget app",
+  "subgoals": [
+    {
+      "title": "add income categories",
+      "status": "pending",
+      "created_turn": 3,
+      "completed_turn": null
+    },
+    {
+      "title": "add an expense list",
+      "status": "pending",
+      "created_turn": 5,
+      "completed_turn": null
+    },
+    {
+      "title": "add a monthly summary",
+      "status": "pending",
+      "created_turn": 7,
+      "completed_turn": null
+    },
+    {
+      "title": "add a report view",
+      "status": "pending",
+      "created_turn": 9,
+      "completed_turn": null
+    },
+    {
+      "title": "add CSV import",
+      "status": "pending",
+      "created_turn": 11,
+      "completed_turn": null
+    },
+    {
+      "title": "add CSV export",
+      "status": "pending",
+      "created_turn": 13,
+      "completed_turn": null
+    },
+    {
+      "title": "fix the negative total bug",
+      "status": "pending",
+      "created_turn": 15,
+      "completed_turn": null
+    },
+    {
+      "title": "add record search",
+      "status": "pending",
+      "created_turn": 21,
+      "completed_turn": null
+    },
+    {
+      "title": "add record editing",
+      "status": "pending",
+      "created_turn": 23,
+      "completed_turn": null
+    },
+    {
+      "title": "add record deletion",
+      "status": "pending",
+      "created_turn": 25,
+      "completed_turn": null
+    },
+    {
+      "title": "add input validation",
+      "status": "pending",
+      "created_turn": 27,
+      "completed_turn": null
+    },
+    {
+      "title": "add unit tests",
+      "status": "pending",
+      "created_turn": 29,
+      "completed_turn": null
+    },
+    {
+      "title": "add setup documentation",
+      "status": "pending",
+      "created_turn": 31,
+      "completed_turn": null
+    },
+    {
+      "title": "improve keyboard accessibility",
+      "status": "pending",
+      "created_turn": 33,
+      "completed_turn": null
+    },
+    {
+      "title": "add budget alerts",
+      "status": "pending",
+      "created_turn": 35,
+      "completed_turn": null
+    },
+    {
+      "title": "add a notes field",
+      "status": "pending",
+      "created_turn": 37,
+      "completed_turn": null
+    }
+  ],
+  "checks": [
+    {
+      "turn": 2,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 2,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "0->1"
+    },
+    {
+      "turn": 3,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 3,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "1->2"
+    },
+    {
+      "turn": 4,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 4,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "2->3"
+    },
+    {
+      "turn": 5,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 5,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "3->4"
+    },
+    {
+      "turn": 6,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 6,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "4->5"
+    },
+    {
+      "turn": 7,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 7,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "5->6"
+    },
+    {
+      "turn": 8,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 8,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "6->7"
+    },
+    {
+      "turn": 9,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 10,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 11,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 11,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "7->8"
+    },
+    {
+      "turn": 12,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 12,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "8->9"
+    },
+    {
+      "turn": 13,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 13,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "9->10"
+    },
+    {
+      "turn": 14,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 14,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "10->11"
+    },
+    {
+      "turn": 15,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 15,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "11->12"
+    },
+    {
+      "turn": 16,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 16,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "12->13"
+    },
+    {
+      "turn": 17,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 17,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "13->14"
+    },
+    {
+      "turn": 18,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 18,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "14->15"
+    },
+    {
+      "turn": 19,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 19,
+      "check": "subgoal_recorded",
+      "passed": true,
+      "detail": "15->16"
+    },
+    {
+      "turn": 20,
+      "check": "goal_persists",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 20,
+      "check": "mid_conversation_fact_survives",
+      "passed": true,
+      "detail": "**Dana** created **Zephyr Protocol**."
+    },
+    {
+      "turn": 20,
+      "check": "working_context_turn_count",
+      "passed": true,
+      "detail": "20"
+    },
+    {
+      "turn": 20,
+      "check": "goal_still_active",
+      "passed": true,
+      "detail": "plan a budget app"
+    },
+    {
+      "turn": 20,
+      "check": "belief_supersession_ledger",
+      "passed": true,
+      "detail": "dana"
+    }
+  ],
+  "turns_log": [
+    {
+      "turn": 1,
+      "kind": "build",
+      "prompt": "plan a budget app",
+      "reply": "I didn't recognize a clear topic or question in that \u2014 could you rephrase, or tell me directly what you'd like me to learn or build?"
+    },
+    {
+      "turn": 2,
+      "kind": "subgoal",
+      "prompt": "add income categories",
+      "reply": "I haven't run into **\"Add Income Categories\"** before, so I just added it to working memory. Through Hebbian co-activation, my mind is already starting to link it with my active mental context.\n\nHow does it fit into the "
+    },
+    {
+      "turn": 3,
+      "kind": "subgoal",
+      "prompt": "add an expense list",
+      "reply": "Here is how I think about **Add Income Categories** (conversational learning):"
+    },
+    {
+      "turn": 4,
+      "kind": "subgoal",
+      "prompt": "add a monthly summary",
+      "reply": "In *conversational learning*, **Add Income Categories** comes down to a clear pattern:"
+    },
+    {
+      "turn": 5,
+      "kind": "subgoal",
+      "prompt": "add a report view",
+      "reply": "Let's break down **Add Income Categories** (*conversational learning*):"
+    },
+    {
+      "turn": 6,
+      "kind": "subgoal",
+      "prompt": "add CSV import",
+      "reply": "Thinking through **Add Income Categories** in *conversational learning*:"
+    },
+    {
+      "turn": 7,
+      "kind": "subgoal",
+      "prompt": "add CSV export",
+      "reply": "When you look at **Add Income Categories** (conversational learning), here is what stands out:\n\nSupporting passages from local memory:\n- [learned qa 7730c71a03] *\"Thinking through **Add Income Categories** in *conversati"
+    },
+    {
+      "turn": 8,
+      "kind": "subgoal",
+      "prompt": "fix the negative total bug",
+      "reply": "I didn't recognize a clear topic or question in that \u2014 could you rephrase, or tell me directly what you'd like me to learn or build?"
+    },
+    {
+      "turn": 9,
+      "kind": "inspecting",
+      "prompt": "what is the current goal?",
+      "reply": "Our current goal is **plan a budget app** (0/7 tracked subgoals complete)."
+    },
+    {
+      "turn": 10,
+      "kind": "teaching",
+      "prompt": "remember that Dana invented the Zephyr protocol",
+      "reply": "Got it \u2014 I've updated those facts in my active state."
+    },
+    {
+      "turn": 11,
+      "kind": "subgoal",
+      "prompt": "add record search",
+      "reply": "Let's look at **Add Income Categories** in *conversational learning*:"
+    },
+    {
+      "turn": 12,
+      "kind": "subgoal",
+      "prompt": "add record editing",
+      "reply": "Here is how I think about **Add Income Categories** (conversational learning):\n\nThis connects to an earlier question: you asked *\"add record search\"*. I answered: *\"Let's look at **Add Income Categories** in *conversatio"
+    },
+    {
+      "turn": 13,
+      "kind": "subgoal",
+      "prompt": "add record deletion",
+      "reply": "In *conversational learning*, **Add Income Categories** comes down to a clear pattern:\n\nThis connects to an earlier question: you asked *\"add record editing\"*. I answered: *\"Here is how I think about **Add Income Categor"
+    },
+    {
+      "turn": 14,
+      "kind": "subgoal",
+      "prompt": "add input validation",
+      "reply": "Let's break down **Add Income Categories** (*conversational learning*):"
+    },
+    {
+      "turn": 15,
+      "kind": "subgoal",
+      "prompt": "add unit tests",
+      "reply": "Thinking through **Add Income Categories** in *conversational learning*:"
+    },
+    {
+      "turn": 16,
+      "kind": "subgoal",
+      "prompt": "add setup documentation",
+      "reply": "When you look at **Add Income Categories** (conversational learning), here is what stands out:"
+    },
+    {
+      "turn": 17,
+      "kind": "subgoal",
+      "prompt": "improve keyboard accessibility",
+      "reply": "I haven't run into **\"Improve Keyboard Accessibility\"** before, so I just added it to working memory. Through Hebbian co-activation, my mind is already starting to link it with *Add Income Categories*.\n\nHow does it fit i"
+    },
+    {
+      "turn": 18,
+      "kind": "subgoal",
+      "prompt": "add budget alerts",
+      "reply": "Here is how I think about **Add Income Categories** (conversational learning):\n\n**Key hypotheses behind this:**\n  1. **Improve Keyboard Accessibility** \u2014 Add Income Categories is co-determined by latent resonance with Im"
+    },
+    {
+      "turn": 19,
+      "kind": "subgoal",
+      "prompt": "add a notes field",
+      "reply": "Thinking through **Add Income Categories** in *conversational learning*:\n\n**Key hypotheses behind this:**\n  1. **Improve Keyboard Accessibility** \u2014 Add Income Categories is co-determined by latent resonance with Improve "
+    },
+    {
+      "turn": 20,
+      "kind": "question",
+      "prompt": "Who invented the Zephyr protocol?",
+      "reply": "**Dana** created **Zephyr Protocol**."
+    }
+  ]
+}

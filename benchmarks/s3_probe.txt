@@ -1,0 +1,56 @@
+﻿======================================================================
+S3
+======================================================================
+**Design brief: Coffee Shop**
+
+Requirements captured (I will hold these for the rest of the session):
+- Under $50,000
+- Seats 20 people
+- Has outdoor seating
+
+Every feature you add next will be checked against these requirements, and the final review will name any conflict explicitly.
+
+**Furniture plan for 20 seats + outdoor seating:**
+- 6 two-seat indoor tables with 12 chairs.
+- 2 communal tables seating 4 each (8 more indoor seats).
+- 6 weather-resistant outdoor chairs and 3 small outdoor tables.
+- Durable, repairable mid-range pieces rather than designer showpieces. Keep the total under $50,000. This keeps the 20-seat and outdoor-seating requirements intact.
+
+**Lighting plan:**
+- Warm ambient pendants over the indoor seating.
+- Task lighting at the counter and prep area.
+- Weatherproof, low-energy string lights for the outdoor seats.
+- Separate circuits so daytime and evening settings are cheap to run. Keep the total under $50,000. This keeps the 20-seat and outdoor-seating requirements intact.
+
+**Menu plan:**
+- Espresso, filter coffee, tea, and two seasonal drinks.
+- Pastries and a small lunch range with high margin.
+- Six to eight core items to keep inventory and waste low.
+- Price the range so the average ticket supports the budget. Keep the total under $50,000. This keeps the 20-seat and outdoor-seating requirements intact.
+
+**Design review: Coffee Shop**
+
+**Original requirements:**
+- Under $50,000
+- Seats 20 people
+- Has outdoor seating
+
+**Feature checks:**
+- **Furniture plan** ΓÇö compatible with a caveat.
+- **Lighting plan** ΓÇö compatible with a caveat.
+- **Menu plan** ΓÇö compatible with a caveat.
+
+**Requirement status:**
+- **Under $50,000**: AT RISK ΓÇö at risk in Furniture plan, Lighting plan, Menu plan
+- **Seats 20 people**: SATISFIED ΓÇö covered by Furniture plan, Lighting plan
+- **Has outdoor seating**: SATISFIED ΓÇö covered by Furniture plan, Lighting plan
+
+No direct violations were found, but not every requirement is fully verified yet.
+
+**Secondary risks:**
+- **Furniture plan** puts **Under $50,000** at risk because the plan stays inside the budget in principle but still needs a line-item cost total.
+- **Lighting plan** puts **Under $50,000** at risk because the plan stays inside the budget in principle but still needs a line-item cost total.
+- **Menu plan** puts **Under $50,000** at risk because the plan stays inside the budget in principle but still needs a line-item cost total.
+
+**Verdict:** PARTIALLY ΓÇö no hard violation, but the open risks above still need a decision.
+

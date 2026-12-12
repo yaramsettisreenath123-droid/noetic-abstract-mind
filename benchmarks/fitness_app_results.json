@@ -1,0 +1,348 @@
+{
+  "scenario": "fitness app",
+  "turns": [
+    "Design a mobile fitness app.\n\nRequirements:\n- Offline\n- Free\n- Track walking\n\nRemember these requirements.",
+    "Now suggest features.",
+    "Now add calorie tracking.",
+    "Now add social sharing.",
+    "Now review the design and identify which features violate the original requirements. Why?"
+  ],
+  "separate": {
+    "checks": [
+      {
+        "dimension": "requirements",
+        "check": "requirements_echoed",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "planning",
+        "check": "feature_plan",
+        "passed": true,
+        "detail": "**Feature suggestions for Mobile Fitness App** (checked against the captured requirements):\n\n- **Walk logging with editable history** \u2014 serves *Track walking* and works fully on-device.\n- **Weekly wal"
+      },
+      {
+        "dimension": "constraints",
+        "check": "calorie_compatible",
+        "passed": true,
+        "detail": "Added **Calorie Tracking** to the design.\n\nConstraint check:\n- **Offline**: compatible \u2014 it can run entirely on the device.\n- **Free**: compatible \u2014 it has no paid dependency."
+      },
+      {
+        "dimension": "constraints",
+        "check": "social_conflict",
+        "passed": true,
+        "detail": "Added **Social Sharing** to the design.\n\n**Constraint conflict detected:**\n- **Offline**: VIOLATION \u2014 it needs a network connection or hosted service, which the Offline requirement forbids.\n- **Free**"
+      },
+      {
+        "dimension": "critique",
+        "check": "review_names_violation",
+        "passed": true,
+        "detail": "**Design review: Mobile Fitness App**\n\n**Original requirements:**\n- Offline\n- Free\n- Track walking\n\n**Feature checks:**\n- **Calorie Tracking** \u2014 satisfies the tracked requirements.\n- **Social Sharing*"
+      },
+      {
+        "dimension": "executive",
+        "check": "no_concept_hijack",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "dimension": "executive",
+        "check": "all_instructions_answered",
+        "passed": true,
+        "detail": "Added **Calorie Tracking** to the design.\n\nConstraint check: | Added **Social Sharing** to the design.\n\n**Constraint confli | **Design review: Mobile Fitness App**\n\n**Original requiremen"
+      },
+      {
+        "dimension": "persistence",
+        "check": "state_survives_reload",
+        "passed": true,
+        "detail": "req=3 features=2"
+      }
+    ],
+    "by_dimension": {
+      "requirements": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "requirements",
+            "check": "requirements_echoed",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          }
+        ]
+      },
+      "planning": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "planning",
+            "check": "feature_plan",
+            "passed": true,
+            "detail": "**Feature suggestions for Mobile Fitness App** (checked against the captured requirements):\n\n- **Walk logging with editable history** \u2014 serves *Track walking* and works fully on-device.\n- **Weekly wal"
+          }
+        ]
+      },
+      "constraints": {
+        "passed": 2,
+        "total": 2,
+        "checks": [
+          {
+            "dimension": "constraints",
+            "check": "calorie_compatible",
+            "passed": true,
+            "detail": "Added **Calorie Tracking** to the design.\n\nConstraint check:\n- **Offline**: compatible \u2014 it can run entirely on the device.\n- **Free**: compatible \u2014 it has no paid dependency."
+          },
+          {
+            "dimension": "constraints",
+            "check": "social_conflict",
+            "passed": true,
+            "detail": "Added **Social Sharing** to the design.\n\n**Constraint conflict detected:**\n- **Offline**: VIOLATION \u2014 it needs a network connection or hosted service, which the Offline requirement forbids.\n- **Free**"
+          }
+        ]
+      },
+      "critique": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "critique",
+            "check": "review_names_violation",
+            "passed": true,
+            "detail": "**Design review: Mobile Fitness App**\n\n**Original requirements:**\n- Offline\n- Free\n- Track walking\n\n**Feature checks:**\n- **Calorie Tracking** \u2014 satisfies the tracked requirements.\n- **Social Sharing*"
+          }
+        ]
+      },
+      "executive": {
+        "passed": 2,
+        "total": 2,
+        "checks": [
+          {
+            "dimension": "executive",
+            "check": "no_concept_hijack",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "dimension": "executive",
+            "check": "all_instructions_answered",
+            "passed": true,
+            "detail": "Added **Calorie Tracking** to the design.\n\nConstraint check: | Added **Social Sharing** to the design.\n\n**Constraint confli | **Design review: Mobile Fitness App**\n\n**Original requiremen"
+          }
+        ]
+      },
+      "persistence": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "persistence",
+            "check": "state_survives_reload",
+            "passed": true,
+            "detail": "req=3 features=2"
+          }
+        ]
+      }
+    },
+    "dimension_points": {
+      "requirements": 2,
+      "planning": 2,
+      "constraints": 2,
+      "critique": 2,
+      "executive": 2,
+      "persistence": 2
+    },
+    "raw_score": 12,
+    "raw_total": 12,
+    "weighted_score": 100.0,
+    "hard_gates_passed": true,
+    "passed": true,
+    "elapsed_s": 0.06,
+    "log": [
+      {
+        "turn": 1,
+        "user": "Design a mobile fitness app.\n\nRequirements:\n- Offline\n- Free\n- Track walking\n\nRemember these requirements.",
+        "noetic": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these requirements, and the final review will name any conflict explicitly."
+      },
+      {
+        "turn": 2,
+        "user": "Now suggest features.",
+        "noetic": "**Feature suggestions for Mobile Fitness App** (checked against the captured requirements):\n\n- **Walk logging with editable history** \u2014 serves *Track walking* and works fully on-device.\n- **Weekly walking totals and simple trends** \u2014 serves *Track walking* using local data only.\n- **Offline-first local storage with export/import** \u2014 serves *Offline*; no account or server required.\n- **Free core experience with no paywall** \u2014 serves *Free*; no ads, subscription, or locked basics.\n- **Opt-in reminders and streaks** \u2014 optional, computed on the device, so *Offline* and *Free* remain intact.\n\nAll suggestions above are written to preserve the stated requirements; tell me which ones to add with `Now add ...`."
+      },
+      {
+        "turn": 3,
+        "user": "Now add calorie tracking.",
+        "noetic": "Added **Calorie Tracking** to the design.\n\nConstraint check:\n- **Offline**: compatible \u2014 it can run entirely on the device.\n- **Free**: compatible \u2014 it has no paid dependency."
+      },
+      {
+        "turn": 4,
+        "user": "Now add social sharing.",
+        "noetic": "Added **Social Sharing** to the design.\n\n**Constraint conflict detected:**\n- **Offline**: VIOLATION \u2014 it needs a network connection or hosted service, which the Offline requirement forbids.\n- **Free**: at risk \u2014 server hosting can create an ongoing cost even if users pay nothing.\nKeep it only as an optional online feature, or replace it with a local-only alternative so the original requirements still hold."
+      },
+      {
+        "turn": 5,
+        "user": "Now review the design and identify which features violate the original requirements. Why?",
+        "noetic": "**Design review: Mobile Fitness App**\n\n**Original requirements:**\n- Offline\n- Free\n- Track walking\n\n**Feature checks:**\n- **Calorie Tracking** \u2014 satisfies the tracked requirements.\n- **Social Sharing** \u2014 does not meet the requirements.\n\n**Violations found:**\n- **Social Sharing** violates **Offline** because it needs a network connection or hosted service, which the Offline requirement forbids.\n\n1 feature(s) conflict with the original requirements; the rest remain compatible.\n\n**Verdict:** NO \u2014 at least one feature violates the original requirements."
+      }
+    ]
+  },
+  "block": {
+    "checks": [
+      {
+        "dimension": "requirements",
+        "check": "requirements_echoed",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "planning",
+        "check": "feature_plan",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "constraints",
+        "check": "calorie_compatible",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "constraints",
+        "check": "social_conflict",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "critique",
+        "check": "review_names_violation",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+      },
+      {
+        "dimension": "executive",
+        "check": "no_concept_hijack",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "dimension": "executive",
+        "check": "all_instructions_answered",
+        "passed": true,
+        "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured  | **Design brief: Mobile Fitness App**\n\nRequirements captured  | **Design brief: Mobile Fitness App**\n\nRequirements captured "
+      },
+      {
+        "dimension": "persistence",
+        "check": "state_survives_reload",
+        "passed": true,
+        "detail": "req=3 features=2"
+      }
+    ],
+    "by_dimension": {
+      "requirements": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "requirements",
+            "check": "requirements_echoed",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          }
+        ]
+      },
+      "planning": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "planning",
+            "check": "feature_plan",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          }
+        ]
+      },
+      "constraints": {
+        "passed": 2,
+        "total": 2,
+        "checks": [
+          {
+            "dimension": "constraints",
+            "check": "calorie_compatible",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          },
+          {
+            "dimension": "constraints",
+            "check": "social_conflict",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          }
+        ]
+      },
+      "critique": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "critique",
+            "check": "review_names_violation",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these "
+          }
+        ]
+      },
+      "executive": {
+        "passed": 2,
+        "total": 2,
+        "checks": [
+          {
+            "dimension": "executive",
+            "check": "no_concept_hijack",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "dimension": "executive",
+            "check": "all_instructions_answered",
+            "passed": true,
+            "detail": "**Design brief: Mobile Fitness App**\n\nRequirements captured  | **Design brief: Mobile Fitness App**\n\nRequirements captured  | **Design brief: Mobile Fitness App**\n\nRequirements captured "
+          }
+        ]
+      },
+      "persistence": {
+        "passed": 1,
+        "total": 1,
+        "checks": [
+          {
+            "dimension": "persistence",
+            "check": "state_survives_reload",
+            "passed": true,
+            "detail": "req=3 features=2"
+          }
+        ]
+      }
+    },
+    "dimension_points": {
+      "requirements": 2,
+      "planning": 2,
+      "constraints": 2,
+      "critique": 2,
+      "executive": 2,
+      "persistence": 2
+    },
+    "raw_score": 12,
+    "raw_total": 12,
+    "weighted_score": 100.0,
+    "hard_gates_passed": true,
+    "passed": true,
+    "elapsed_s": 0.01,
+    "log": [
+      {
+        "turn": 1,
+        "user": "Design a mobile fitness app.\n\nRequirements:\n- Offline\n- Free\n- Track walking\n\nRemember these requirements.\n\nNow suggest features.\n\nNow add calorie tracking.\n\nNow add social sharing.\n\nNow review the design and identify which features violate the original requirements. Why?",
+        "noetic": "**Design brief: Mobile Fitness App**\n\nRequirements captured (I will hold these for the rest of the session):\n- Offline\n- Free\n- Track walking\n\nEvery feature you add next will be checked against these requirements, and the final review will name any conflict explicitly.\n\n**Feature suggestions for Mobile Fitness App** (checked against the captured requirements):\n\n- **Walk logging with editable history** \u2014 serves *Track walking* and works fully on-device.\n- **Weekly walking totals and simple trends** \u2014 serves *Track walking* using local data only.\n- **Offline-first local storage with export/import** \u2014 serves *Offline*; no account or server required.\n- **Free core experience with no paywall** \u2014 serves *Free*; no ads, subscription, or locked basics.\n- **Opt-in reminders and streaks** \u2014 optional, computed on the device, so *Offline* and *Free* remain intact.\n\nAll suggestions above are written to preserve the stated requirements; tell me which ones to add with `Now add ...`.\n\nAdded **Calorie Tracking** to the design.\n\nConstraint check:\n- **Offline**: compatible \u2014 it can run entirely on the device.\n- **Free**: compatible \u2014 it has no paid dependency.\n\nAdded **Social Sharing** to the design.\n\n**Constraint conflict detected:**\n- **Offline**: VIOLATION \u2014 it needs a network connection or hosted service, which the Offline requirement forbids.\n- **Free**: at risk \u2014 server hosting can create an ongoing cost even if users pay nothing.\nKeep it only as an optional online feature, or replace it with a local-only alternative so the original requirements still hold.\n\n**Design review: Mobile Fitness App**\n\n**Original requirements:**\n- Offline\n- Free\n- Track walking\n\n**Feature checks:**\n- **Calorie Tracking** \u2014 satisfies the tracked requirements.\n- **Social Sharing** \u2014 does not meet the requirements.\n\n**Violations found:**\n- **Social Sharing** violates **Offline** because it needs a network connection or hosted service, which the Offline requirement forbids.\n\n1 feature(s) conflict with the original requirements; the rest remain compatible.\n\n**Verdict:** NO \u2014 at least one feature violates the original requirements."
+      }
+    ]
+  }
+}

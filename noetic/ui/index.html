@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Noetic Abstract Mind // Visual Brain Canvas</title>
+  <style>
+    :root {
+      --bg: #090c10;
+      --card-bg: rgba(18, 23, 33, 0.85);
+      --border: rgba(56, 75, 110, 0.35);
+      --text: #e6edf3;
+      --text-dim: #8b949e;
+      --cyan: #38bdf8;
+      --green: #4ade80;
+      --gold: #fbbf24;
+      --purple: #c084fc;
+      --red: #f87171;
+      --pink: #f472b6;
+      --accent: #6366f1;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Header */
+    header {
+      background: var(--card-bg);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      background: linear-gradient(90deg, #38bdf8, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .metrics-bar {
+      display: flex;
+      gap: 14px;
+      font-size: 0.8rem;
+    }
+    .graph-search { display: flex; align-items: center; gap: 6px; margin-left: auto; margin-right: 16px; }
+    .graph-search input {
+      width: min(26vw, 260px); background: rgba(255,255,255,0.07); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 9px; color: var(--text); outline: none;
+    }
+    .graph-search input:focus { border-color: var(--cyan); }
+    .graph-search button {
+      background: var(--accent); color: white; border: 0; border-radius: 6px;
+      padding: 7px 10px; cursor: pointer;
+    }
+    #graphStatus { color: var(--text-dim); font-size: 0.72rem; white-space: nowrap; }
+    .stat-pill {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .stat-val { font-weight: 700; color: var(--cyan); }
+
+    /* Layout */
+    .app-body {
+      display: grid;
+      grid-template-columns: 320px minmax(420px, 1fr) 380px;
+      flex: 1;
+      height: calc(100vh - 54px);
+      position: relative;
+    }
+    .sidebar-left {
+      background: var(--card-bg); border-right: 1px solid var(--border); padding: 14px;
+      display: flex; flex-direction: column; gap: 12px; overflow-y: auto; z-index: 5;
+    }
+    .card { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 11px; }
+    .card-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin-bottom: 8px; }
+    .dial-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+    .dial-box { background: rgba(0,0,0,0.25); padding: 7px 3px; border-radius: 6px; }
+    .dial-num { font-size: 1rem; font-weight: 700; }
+    .dial-label { font-size: 0.6rem; color: var(--text-dim); margin-top: 2px; }
+    .wm-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .wm-tag { background: rgba(99,102,241,0.2); border: 1px solid rgba(99,102,241,0.4); color: #c7d2fe; font-size: 0.68rem; padding: 2px 7px; border-radius: 4px; }
+    .events-log { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.7rem; }
+    .event-item { padding: 6px 8px; border-left: 3px solid var(--cyan); background: rgba(255,255,255,0.02); color: var(--text); }
+    .event-type { font-size: 0.62rem; color: var(--cyan); text-transform: uppercase; }
+    .sidebar-right { background: var(--card-bg); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; z-index: 5; }
+    .chat-header { padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; }
+    .chat-messages { flex: 1; min-height: 0; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 94%; padding: 9px 10px; border-radius: 8px; font-size: 0.8rem; line-height: 1.45; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: #4f46e5; color: white; }
+    .msg.ai { align-self: flex-start; background: rgba(255,255,255,0.06); border: 1px solid var(--border); }
+    .quick-prompts { padding: 7px 10px; display: flex; gap: 6px; overflow-x: auto; border-top: 1px solid var(--border); }
+    .qp-btn { white-space: nowrap; background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--cyan); font-size: 0.68rem; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+    .chat-input-bar { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
+    .chat-input-bar input {
+      flex: 1; min-width: 0; background: rgba(255,255,255,0.07); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); outline: none;
+    }
+    .chat-input-bar input:focus { border-color: var(--cyan); }
+    .chat-input-bar button {
+      background: var(--accent); color: white; border: 0; border-radius: 6px; padding: 0 14px; cursor: pointer;
+    }
+
+    /* Center Canvas: Visual Brain */
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at center, #111827 0%, #030712 100%);
+    }
+    canvas#brainCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .canvas-overlay-ctrls {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      display: flex;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      color: var(--text-dim);
+    }
+
+    /* Inspector Box */
+    .node-inspector {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      width: 280px;
+      max-height: 400px;
+      overflow-y: auto;
+      font-size: 0.78rem;
+      display: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header>
+    <div class="brand">
+      <div style="width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 10px #38bdf8;"></div>
+      <h1>NOETIC ABSTRACT MIND</h1>
+      <span style="font-size:.75rem;color:var(--text-dim)">// Non-Linear Neural & Metacognitive Core</span>
+    </div>
+    <form class="graph-search" onsubmit="event.preventDefault(); searchGraph();">
+      <input id="graphSearch" type="search" placeholder="Search concepts…" aria-label="Search graph concepts">
+      <button type="submit">Search</button>
+      <span id="graphStatus" role="status"></span>
+    </form>
+    <div class="metrics-bar">
+      <div class="stat-pill">NODES SHOWN: <span class="stat-val" id="topConcepts">--</span></div>
+      <div class="stat-pill">LINKS SHOWN: <span class="stat-val" id="topSynapses">--</span></div>
+      <div class="stat-pill">DOMAINS: <span class="stat-val" id="topDomains">--</span></div>
+      <div class="stat-pill">EPISODES: <span class="stat-val" id="topEpisodes">--</span></div>
+    </div>
+  </header>
+
+  <!-- Main Application Body -->
+  <div class="app-body">
+
+    <aside class="sidebar-left">
+      <div class="card">
+        <div class="card-title">Metacognitive Telemetry</div>
+        <div class="dial-group">
+          <div class="dial-box"><div class="dial-num" style="color:var(--cyan)" id="metricLoad">0.0</div><div class="dial-label">LOAD</div></div>
+          <div class="dial-box"><div class="dial-num" style="color:var(--gold)" id="metricEntropy">0.0</div><div class="dial-label">ENTROPY</div></div>
+          <div class="dial-box"><div class="dial-num" style="color:var(--red)" id="metricDissonance">0.0</div><div class="dial-label">DISSONANCE</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Dominant Thought</div>
+        <div id="dominantThought" style="font-weight:600;color:#cbd5e1;font-size:.84rem">Resting</div>
+        <div id="selfReflectionText" style="font-size:.72rem;color:var(--text-dim);margin-top:4px;line-height:1.4">Waiting for activation…</div>
+      </div>
+      <div class="card"><div class="card-title">Working Memory</div><div class="wm-pills" id="wmContainer"></div></div>
+      <div class="card" style="flex:1;display:flex;flex-direction:column">
+        <div class="card-title">Recent State Shifts</div>
+        <div class="events-log" id="eventsContainer"></div>
+      </div>
+    </aside>
+
+    <!-- Center: Interactive Brain Canvas -->
+    <div class="canvas-container">
+      <canvas id="brainCanvas"></canvas>
+
+      <div class="canvas-overlay-ctrls">
+        <span>Click node to inspect</span> • 
+        <span>Drag to reposition</span> • 
+        <span>Scroll wheel to zoom</span>
+      </div>
+
+      <!-- Node Inspector Popover -->
+      <div class="node-inspector" id="nodeInspector">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <h3 id="inspTitle" style="font-size: 0.95rem; color: var(--cyan);">Concept</h3>
+          <button onclick="closeInspector()" style="background:none; border:none; color:var(--text-dim); cursor:pointer;">✕</button>
+        </div>
+        <div id="inspDomain" style="color: var(--gold); font-size: 0.72rem; margin-bottom: 6px;"></div>
+        <div id="inspLevel" style="color: var(--purple); font-size: 0.7rem; margin-bottom: 8px;"></div>
+        <div style="font-weight:600; font-size:0.7rem; color:var(--text-dim); margin-top:6px;">STRUCTURAL ROLES:</div>
+        <div id="inspRoles" style="font-size: 0.72rem; margin-top: 2px;"></div>
+        <div style="font-weight:600; font-size:0.7rem; color:var(--text-dim); margin-top:8px;">SYNAPTIC CONNECTIONS:</div>
+        <div id="inspLinks" style="font-size: 0.7rem; margin-top: 2px;"></div>
+      </div>
+    </div>
+
+    <aside class="sidebar-right">
+      <div class="chat-header">CONVERSATIONAL CORTEX <span style="float:right;color:var(--green);font-size:.68rem">● READY</span></div>
+      <div class="chat-messages" id="chatMessages">
+        <div class="msg ai">I am Noetic Mind. I process questions through local memory, cross-domain analogies, and reasoning. Ask me something, teach me a fact, or explore the graph.</div>
+      </div>
+      <div class="quick-prompts">
+        <button class="qp-btn" onclick="sendQuick('fetch dataset from hugging face')">Ingest Data</button>
+        <button class="qp-btn" onclick="sendQuick('parse code: def factorial(n): return 1 if n&lt;=1 else n*factorial(n-1)')">Parse Code</button>
+        <button class="qp-btn" onclick="sendQuick('how is the kidney like a zero trust firewall?')">Analogy</button>
+        <button class="qp-btn" onclick="sendQuick('solve: prevent cascading outages in distributed systems')">Solve</button>
+        <button class="qp-btn" onclick="sendQuick('what can you do')">Help</button>
+        <button class="qp-btn" onclick="sendQuick('explain your reasoning')">Reasoning</button>
+        <button class="qp-btn" onclick="sendQuick('sympy: x^2 = 9')">SymPy</button>
+        <button class="qp-btn" onclick="sendQuick('z3: x &gt; 3 and x &lt; 8')">Z3</button>
+      </div>
+      <form class="chat-input-bar" onsubmit="event.preventDefault(); sendMessage();">
+        <input type="text" id="chatInput" placeholder="Ask, teach, or explore…" aria-label="Message Noetic">
+        <button type="submit">Send</button>
+      </form>
+    </aside>
+
+  </div>
+
+  <script>
+    // Domain Palette
+    const DOMAIN_COLORS = {
+      universal_archetype: "#c084fc",
+      human_anatomy: "#38bdf8",
+      immunology: "#06b6d4",
+      neuroscience: "#a855f7",
+      cybersecurity: "#f43f5e",
+      computing: "#ec4899",
+      astrophysics: "#eab308",
+      quantum_physics: "#fbbf24",
+      ecology: "#22c55e",
+      economics: "#f97316",
+      psychology: "#8b5cf6",
+      general: "#94a3b8"
+    };
+
+    let nodes = [];
+    let edges = [];
+    let pulses = []; // { source, target, progress, color }
+    let selectedNode = null;
+    let hoveredNode = null;
+    let layoutSteps = 0;
+    const MAX_LAYOUT_STEPS = 45;
+
+    // Viewport transform
+    let zoom = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let isDragging = false;
+    let dragNode = null;
+    let startX, startY;
+
+    const canvas = document.getElementById('brainCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      canvas.width = canvas.parentElement.clientWidth;
+      canvas.height = canvas.parentElement.clientHeight;
+      if (panX === 0 && panY === 0) {
+        panX = canvas.width / 2;
+        panY = canvas.height / 2;
+      }
+    }
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      scheduleRender();
+    });
+    resizeCanvas();
+
+    // Fetch graph data and settle its initial layout for a bounded number of frames.
+    async function loadGraph() {
+      try {
+        const res = await fetch('/api/graph');
+        const data = await res.json();
+        
+        // Seed positions by abstraction layer; bounded force layout finishes the arrangement.
+        const groups = new Map();
+        data.nodes.forEach(n => {
+          if (!groups.has(n.level)) groups.set(n.level, []);
+          groups.get(n.level).push(n);
+        });
+        nodes = [];
+        for (const [level, group] of groups) {
+          const radius = level === 'ARCHETYPE' ? 80 : (level === 'SCHEMA' ? 190 : 320);
+          group.forEach((n, i) => {
+            const angle = (i / Math.max(1, group.length)) * Math.PI * 2;
+            nodes.push({
+              ...n,
+              x: Math.cos(angle) * radius,
+              y: Math.sin(angle) * radius,
+              vx: 0,
+              vy: 0,
+              radius: level === 'ARCHETYPE' ? 16 : (level === 'SCHEMA' ? 11 : 7),
+              color: DOMAIN_COLORS[n.domain] || DOMAIN_COLORS.general
+            });
+          });
+        }
+
+        const nodeMap = new Map(nodes.map(n => [n.id, n]));
+        edges = data.edges.map(e => ({
+          ...e,
+          sourceNode: nodeMap.get(e.source),
+          targetNode: nodeMap.get(e.target)
+        })).filter(e => e.sourceNode && e.targetNode);
+
+        document.getElementById('topConcepts').innerText = nodes.length;
+        document.getElementById('topSynapses').innerText = edges.length;
+        document.getElementById('topDomains').innerText = new Set(nodes.map(n => n.domain)).size;
+        layoutSteps = 0;
+        scheduleRender();
+        loadState();
+      } catch (err) {
+        console.error("Failed to load graph", err);
+      }
+    }
+
+    async function loadState() {
+      try {
+        const response = await fetch('/api/state');
+        updateStateUI(await response.json());
+      } catch (error) {
+        console.warn('Could not load cognitive status:', error);
+      }
+    }
+
+    function updateStateUI(state) {
+      document.getElementById('metricLoad').textContent = Number(state.cognitive_load || 0).toFixed(2);
+      document.getElementById('metricEntropy').textContent = Number(state.internal_entropy || 0).toFixed(2);
+      document.getElementById('metricDissonance').textContent = Number(state.dissonance_level || 0).toFixed(2);
+      document.getElementById('dominantThought').textContent = state.dominant_thought || 'Resting';
+      document.getElementById('selfReflectionText').textContent = state.self_reflection || '';
+      document.getElementById('topEpisodes').textContent = state.total_episodes || 0;
+      const memory = document.getElementById('wmContainer');
+      memory.replaceChildren();
+      (state.working_memory || []).forEach(id => {
+        const node = nodes.find(item => item.id === id);
+        const tag = document.createElement('span');
+        tag.className = 'wm-tag';
+        tag.textContent = node ? node.label : id;
+        memory.appendChild(tag);
+      });
+      const events = document.getElementById('eventsContainer');
+      events.replaceChildren();
+      (state.recent_internal_changes || []).slice(-8).reverse().forEach(event => {
+        const item = document.createElement('div');
+        item.className = 'event-item';
+        item.textContent = `${event.type}: ${event.description}`;
+        events.appendChild(item);
+      });
+    }
+
+    let renderPending = false;
+    function scheduleRender() {
+      if (renderPending) return;
+      renderPending = true;
+      requestAnimationFrame(() => {
+        renderPending = false;
+        render();
+      });
+    }
+
+    function stepPhysics() {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i], b = nodes[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+          if (distance < 350) {
+            const force = (350 - distance) / (distance * 25);
+            a.vx -= dx * force; a.vy -= dy * force;
+            b.vx += dx * force; b.vy += dy * force;
+          }
+        }
+      }
+      for (const edge of edges) {
+        const dx = edge.targetNode.x - edge.sourceNode.x;
+        const dy = edge.targetNode.y - edge.sourceNode.y;
+        const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+        const target = edge.is_hierarchical ? 90 : 130;
+        const force = (distance - target) * 0.012 * edge.weight;
+        edge.sourceNode.vx += (dx / distance) * force;
+        edge.sourceNode.vy += (dy / distance) * force;
+        edge.targetNode.vx -= (dx / distance) * force;
+        edge.targetNode.vy -= (dy / distance) * force;
+      }
+      for (const node of nodes) {
+        node.vx = (node.vx - node.x * 0.003) * 0.88;
+        node.vy = (node.vy - node.y * 0.003) * 0.88;
+        if (node !== dragNode) {
+          node.x += node.vx;
+          node.y += node.vy;
+        }
+      }
+    }
+
+    // Draw on demand; only animate while activation pulses are moving.
+    function render() {
+      if (layoutSteps < MAX_LAYOUT_STEPS) {
+        stepPhysics();
+        layoutSteps += 1;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(panX, panY);
+      ctx.scale(zoom, zoom);
+
+      // Draw Edges
+      for (let e of edges) {
+        ctx.beginPath();
+        ctx.moveTo(e.sourceNode.x, e.sourceNode.y);
+        ctx.lineTo(e.targetNode.x, e.targetNode.y);
+
+        if (e.relation === 'analogous_to') {
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.4)";
+          ctx.setLineDash([4, 4]);
+        } else if (e.is_hierarchical) {
+          ctx.strokeStyle = "rgba(192, 132, 252, 0.35)";
+          ctx.setLineDash([]);
+        } else {
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+          ctx.setLineDash([]);
+        }
+        ctx.lineWidth = Math.max(1, e.weight * 2.2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Draw Pulses (Spreading Activation Waves)
+      for (let p of pulses) {
+        const px = p.source.x + (p.target.x - p.source.x) * p.progress;
+        const py = p.source.y + (p.target.y - p.source.y) * p.progress;
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fillStyle = p.color || "#38bdf8";
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = p.color || "#38bdf8";
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // Draw Nodes
+      for (let n of nodes) {
+        const isHovered = (n === hoveredNode);
+        const isSelected = (n === selectedNode);
+
+        // Glow ring for archetypes or active nodes
+        if (n.level === 'ARCHETYPE' || n.activation > 0.4 || isHovered || isSelected) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.radius + (isHovered ? 8 : 5), 0, Math.PI * 2);
+          ctx.fillStyle = n.color + "33";
+          ctx.fill();
+        }
+
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fillStyle = n.color;
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? "#fff" : (isHovered ? "#38bdf8" : "rgba(255,255,255,0.2)");
+        ctx.lineWidth = isSelected ? 3 : 1.5;
+        ctx.stroke();
+
+        // Node Label
+        if (zoom > 0.65 || n.level === 'ARCHETYPE' || isHovered || isSelected) {
+          ctx.font = `${n.level === 'ARCHETYPE' ? 'bold 11px' : '9px'} sans-serif`;
+          ctx.fillStyle = isHovered ? "#fff" : "#cbd5e1";
+          ctx.textAlign = "center";
+          ctx.fillText(n.label, n.x, n.y + n.radius + 12);
+        }
+      }
+
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        pulses[i].progress += 0.035;
+        if (pulses[i].progress >= 1) pulses.splice(i, 1);
+      }
+      ctx.restore();
+      if (pulses.length || layoutSteps < MAX_LAYOUT_STEPS) scheduleRender();
+    }
+
+    // Spreading Activation Wave Trigger
+    function triggerActivationWave(activeNodeIds, color = "#38bdf8") {
+      const idSet = new Set(activeNodeIds);
+      edges.forEach(e => {
+        if (idSet.has(e.source) || idSet.has(e.target)) {
+          pulses.push({
+            source: e.sourceNode,
+            target: e.targetNode,
+            progress: 0.0,
+            color: color
+          });
+        }
+      });
+      if (pulses.length) scheduleRender();
+    }
+
+    // Mouse Interaction
+    function getMousePos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.clientX - rect.left;
+      const clientY = e.clientY - rect.top;
+      return {
+        x: (clientX - panX) / zoom,
+        y: (clientY - panY) / zoom,
+        rawX: clientX,
+        rawY: clientY
+      };
+    }
+
+    canvas.addEventListener('mousedown', e => {
+      const pos = getMousePos(e);
+      let clicked = null;
+      for (let n of nodes) {
+        let dx = n.x - pos.x;
+        let dy = n.y - pos.y;
+        if (Math.sqrt(dx * dx + dy * dy) <= n.radius + 5) {
+          clicked = n;
+          break;
+        }
+      }
+      if (clicked) {
+        dragNode = clicked;
+        selectNode(clicked);
+      } else {
+        isDragging = true;
+        startX = pos.rawX - panX;
+        startY = pos.rawY - panY;
+      }
+      scheduleRender();
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      const pos = getMousePos(e);
+      if (dragNode) {
+        dragNode.x = pos.x;
+        dragNode.y = pos.y;
+        scheduleRender();
+      } else if (isDragging) {
+        panX = pos.rawX - startX;
+        panY = pos.rawY - startY;
+        scheduleRender();
+      } else {
+        let hovered = null;
+        for (let n of nodes) {
+          let dx = n.x - pos.x;
+          let dy = n.y - pos.y;
+          if (Math.sqrt(dx * dx + dy * dy) <= n.radius + 5) {
+            hovered = n;
+            break;
+          }
+        }
+        const changed = hoveredNode !== hovered;
+        hoveredNode = hovered;
+        canvas.style.cursor = hovered ? "pointer" : "default";
+        if (changed) scheduleRender();
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+      dragNode = null;
+      scheduleRender();
+    });
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.88;
+      zoom = Math.max(0.2, Math.min(3.5, zoom * zoomFactor));
+      scheduleRender();
+    });
+
+    // Inspector
+    function selectNode(n) {
+      selectedNode = n;
+      const box = document.getElementById('nodeInspector');
+      document.getElementById('inspTitle').innerText = n.label;
+      document.getElementById('inspDomain').innerText = `DOMAIN: ${n.domain.toUpperCase()}`;
+      document.getElementById('inspLevel').innerText = `LEVEL: ${n.level}`;
+
+      const rolesDiv = document.getElementById('inspRoles');
+      rolesDiv.innerHTML = "";
+      if (n.structural_roles && Object.keys(n.structural_roles).length > 0) {
+        for (let [k, v] of Object.entries(n.structural_roles)) {
+          rolesDiv.innerHTML += `<div><strong>${k}:</strong> ${v}</div>`;
+        }
+      } else {
+        rolesDiv.innerHTML = "<div style='color:var(--text-dim);'>No assigned structural roles.</div>";
+      }
+
+      const linksDiv = document.getElementById('inspLinks');
+      linksDiv.innerHTML = "";
+      const connectedEdges = edges.filter(e => e.source === n.id || e.target === n.id);
+      connectedEdges.slice(0, 6).forEach(e => {
+        const other = e.source === n.id ? e.targetNode.label : e.sourceNode.label;
+        linksDiv.innerHTML += `<div>${e.relation} ➔ <strong>${other}</strong></div>`;
+      });
+
+      box.style.display = 'block';
+      scheduleRender();
+    }
+
+    function closeInspector() {
+      document.getElementById('nodeInspector').style.display = 'none';
+      selectedNode = null;
+      scheduleRender();
+    }
+
+    function searchGraph() {
+      const query = document.getElementById('graphSearch').value.trim().toLowerCase();
+      if (!query) return;
+      const matches = nodes.filter(n => n.label.toLowerCase().includes(query) || n.id.toLowerCase().includes(query));
+      matches.sort((a, b) => Number(b.label.toLowerCase() === query) - Number(a.label.toLowerCase() === query));
+      if (!matches.length) {
+        document.getElementById('graphStatus').textContent = 'No match in the loaded graph.';
+        return;
+      }
+      const node = matches[0];
+      panX = canvas.width / 2 - node.x * zoom;
+      panY = canvas.height / 2 - node.y * zoom;
+      selectedNode = node;
+      selectNode(node);
+      document.getElementById('graphStatus').textContent = node.label;
+      scheduleRender();
+    }
+
+    function appendMessage(text, sender) {
+      const box = document.getElementById('chatMessages');
+      const message = document.createElement('div');
+      message.className = `msg ${sender}`;
+      message.textContent = text;
+      box.appendChild(message);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      input.disabled = true;
+      appendMessage(text, 'user');
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text })
+        });
+        const data = await response.json();
+        appendMessage(data.reply || 'No reply was returned.', 'ai');
+        if (data.state) updateStateUI(data.state);
+        await loadGraph();
+        if (data.active_nodes && data.active_nodes.length) {
+          triggerActivationWave(data.active_nodes, '#38bdf8');
+        }
+      } catch (error) {
+        appendMessage(`Could not reach Noetic: ${error.message}`, 'ai');
+      } finally {
+        input.disabled = false;
+        input.focus();
+      }
+    }
+
+    function sendQuick(prompt) {
+      document.getElementById('chatInput').value = prompt;
+      sendMessage();
+    }
+
+    // Startup
+    loadGraph();
+  </script>
+</body>
+</html>

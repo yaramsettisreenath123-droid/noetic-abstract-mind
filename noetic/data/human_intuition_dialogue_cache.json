@@ -1,0 +1,1307 @@
+{
+  "sources": [
+    {
+      "id": "hi_empathetic_dialogues",
+      "name": "EmpatheticDialogues (Facebook)",
+      "domain": "human_empathy_dialogue",
+      "url": "https://huggingface.co/datasets/Adapting/empathetic_dialogues_v2",
+      "summary": "Multi-turn empathetic human conversations grounded in real emotional situations."
+    },
+    {
+      "id": "hi_oasst1",
+      "name": "OpenAssistant (oasst1)",
+      "domain": "human_dialogue",
+      "url": "https://huggingface.co/datasets/OpenAssistant/oasst1",
+      "summary": "Crowdsourced multi-turn human-to-assistant conversation trees for natural conversational flow."
+    },
+    {
+      "id": "hi_hellaswag",
+      "name": "HellaSwag Commonsense Intuition",
+      "domain": "commonsense_intuition",
+      "url": "https://huggingface.co/datasets/Rowan/hellaswag",
+      "summary": "Commonsense physical and social intuition benchmark predicting natural everyday situation endings."
+    },
+    {
+      "id": "hi_go_emotions",
+      "name": "GoEmotions (27 Fine-Grained Emotions)",
+      "domain": "emotion_pragmatics",
+      "url": "https://huggingface.co/datasets/google-research-datasets/go_emotions",
+      "summary": "58k human comments annotated across 27 fine-grained emotions (curiosity, annoyance, gratitude, confusion, caring)."
+    },
+    {
+      "id": "hi_fig_qa",
+      "name": "FigQA Figurative Language & Metaphor",
+      "domain": "pragmatics_intuition",
+      "url": "https://huggingface.co/datasets/nightingal3/fig-qa",
+      "summary": "Figurative language and implied meaning benchmark separating literal words from human intent."
+    },
+    {
+      "id": "hi_helpsteer2",
+      "name": "HelpSteer2 Human Preference Alignment",
+      "domain": "human_alignment",
+      "url": "https://huggingface.co/datasets/nvidia/HelpSteer2",
+      "summary": "Human-ranked prompt-response pairs scored for helpfulness, correctness, coherence, and natural tone."
+    },
+    {
+      "id": "hi_human_behavior_atlas",
+      "name": "Human Behavior Atlas (16 Multimodal Sources)",
+      "domain": "human_cognition",
+      "url": "https://huggingface.co/datasets/HumanBehaviorAtlas/human_behavior_atlas",
+      "summary": "Unified multimodal human behavior benchmark combining MOSEI, IntentQA, MELD, CREMA-D, and SIQ2 for emotion and social intelligence."
+    }
+  ],
+  "turns": [
+    {
+      "prompt": "['Childrens place is the best for kids clothes', 'Oh really? i have never been there. do they have good collection?', 'They do! Is inexpesive and good quality. I dont buy from anywhere else']",
+      "reply": "sounds nice. i am going to check that out myself",
+      "emotion": "faithful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am so mad at the republicans.']",
+      "reply": "I am too actually. I don't care for them at all!",
+      "emotion": "angry",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am feeling happy I can afford what I need for the past few months.', \"That's good, have you been having trouble?\", \"Oh yes, I've been poor most of my life. It's nice to be able to get something if you need it.\"]",
+      "reply": "I'll say. You can appreciate it that much more. What made the difference, if I may ask?",
+      "emotion": "joyful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I saw my friend projectile vomit on the rollercoaster. The smell still haunts me...']",
+      "reply": "Oh lord, you might make me vomit right now!",
+      "emotion": "disgusted",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I was happy to see my aunt at Christmas. I had not seen her in a long time']",
+      "reply": "That's awesome. Are you and your aunt close?",
+      "emotion": "grateful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['There was some weird scraping noise at my window earlier.']",
+      "reply": "Don't go check! lol",
+      "emotion": "terrified",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I have an interview tomorrow morning. I think I will definitely get a job offer because of my qualifications.']",
+      "reply": "I hope you do well",
+      "emotion": "confident",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am getting everything together for my meeting tomorrow', 'What is your meeting about?', 'A team meeting and I am presenting']",
+      "reply": "Oh wow! How nerve wrecking!",
+      "emotion": "prepared",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I work as a Paramedic and I try to approach each patient as if they were my grandmother.', \"That's wonderful! It sounds like you really care about each patient.\", 'I try to! It can be difficult sometimes which is why I try to have that mindset...']",
+      "reply": "I bet! I bet that job would be a lot on your physically as well as mentally.",
+      "emotion": "caring",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My son threw a pillow at my daughter while she was eating some pasta. She had on a really cute outfit. Of course it is stained now.', 'Oh no! Spaghetti sauce is so tough to get out', 'I know. I think i died a little inside when I saw her clothes.']",
+      "reply": "Lol i am sorry about that! hopefully you can get it out",
+      "emotion": "furious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['It was for science but I had notes i had brought.', 'Thats not right. How did you feel?', 'No we are allowed to bring notes it was just a surprise test. I felt happy about being able to bring mine.']",
+      "reply": "That's good. How did you do?",
+      "emotion": "prepared",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I did not want to go to jury duty. It just made me nervous', 'Yea you should just make an excuse and ask for excusal, like me!', 'Yeah I wish I would have done that']",
+      "reply": "Save it for next time!",
+      "emotion": "anxious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I went into that interviewing knowing i could answer any question they threw at me']",
+      "reply": "Yeah - do you think it went well then?",
+      "emotion": "prepared",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am so mad! I took my car in to the dealership for an oil change and find out I need new brakes! They want to charge me $800 for just the rear brakes!']",
+      "reply": "That is insane.  You might want to take it elsewhere.",
+      "emotion": "angry",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"I return to work in September to a new role. I'm excited but anxious.\", 'congratulations! that is exciting. How long have you been waiting for this.', \"I got the new role in June, so not too long. It's within my organization.\"]",
+      "reply": "Very cool. I wish you all the best.",
+      "emotion": "anticipating",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am so happy with my life right now!']",
+      "reply": "thats great! how come?",
+      "emotion": "content",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I was so mad when I came out of the salon with different hair color than I asked for']",
+      "reply": "What color did it end up being?",
+      "emotion": "devastated",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am hopeful I will get a better paying job soon, I could really use the money']",
+      "reply": "What is you job now?",
+      "emotion": "hopeful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"I am so ready for my final on Friday, Math ain't going to get this guy down\"]",
+      "reply": "oh do you have summer classes?",
+      "emotion": "confident",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am so thankful that I am able to stay home with my child.', 'I am so thankful that I am able to stay home with my child.', 'That is a blessing, i would like to do that']",
+      "reply": "It really is!",
+      "emotion": "grateful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I won $400 in a raffle!']",
+      "reply": "Oh my gosh! You are so lucky! What was the raffle?",
+      "emotion": "anticipating",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['We have a new manager at work and it isnt going well.']",
+      "reply": "what is your job position?",
+      "emotion": "annoyed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am trying to sell my house for 89k dollars, I have been in a bad financial situation, my nephew knows it, and now he is trying to buy my house just for 75k, trying to take advance of my situation']",
+      "reply": "Wow, that's terrible. Why would he do that to you?",
+      "emotion": "sad",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I finally found a music streaming link that plays fairly new music and not just the same thing repeatedly.']",
+      "reply": "That is nice, the ones I use play the same songs over and over!",
+      "emotion": "joyful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"So the first time I ever went to donate blood, after I signed up I instantly regretted it. I was soo worried about that big needle, and when it finally came time? It wasn't even a big deal, it was soo easy.\"]",
+      "reply": "Everything is harder until we do it. And am proud of you for donating blood. It is one of the good habit of this human race i would say.",
+      "emotion": "apprehensive",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am mortified. I was going to the bank and tried to open the door. I kept pulling and pulling until I realized I was supposed to push. Unfortunately, a bunch of people saw me.']",
+      "reply": "I had a similar experience the other day at the gas station. It's terrible when that stuff happens.",
+      "emotion": "embarrassed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My lemur pooped on the rug last night.', 'You have a lemur as a pet?', 'I do! That little rascal poops every 5 minutes on the dot! I was so angry!']",
+      "reply": "I am sorry about your situation.",
+      "emotion": "furious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['A homeless woman asked me for money for food and I said no.']",
+      "reply": "Oh, how come?",
+      "emotion": "guilty",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I had a fantasy draft today, i researched alot for it']",
+      "reply": "I've never tried that, do you bet money on it?",
+      "emotion": "prepared",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['We have a new manager at work and it isnt going well.', 'what is your job position?', 'I do sales work, but he always lies to us and takes our bonus money.']",
+      "reply": "That's very bad",
+      "emotion": "annoyed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"I'm looking forward to next year. My finances will be straightened out by then.\", \"That's great! Have you been doing ok this year?\", \"No, it's been real tough, and it still is. I'm trying not to get evicted and not sure if I'll make it or not.\"]",
+      "reply": "That's really rough. Im sorry. I hope everything goes well for you",
+      "emotion": "hopeful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My friend got a scholarship last year that he was barely able to get, it was quite a large amount of money.']",
+      "reply": "Nice. What scholarship?",
+      "emotion": "guilty",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"My son made me breakfast in bed today, I'm so glad he's my son\", 'Pretty good! how old is your son?', \"He's 8 so it wasn't a fancy spread but he sure did try!\"]",
+      "reply": "Yeah, you got the best son in the world!",
+      "emotion": "grateful",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I was pretty confident that I was going to place in the top ten of the marathon', 'And did you?', 'I did.  I actually cacme in 3rd!']",
+      "reply": "Great job!",
+      "emotion": "confident",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My small dog lunged and killed a baby bird that had fallen out of its nest.']",
+      "reply": "Did anyone else see what happened?",
+      "emotion": "devastated",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['i am gunna be so bummed if the braves dont make a run this year!']",
+      "reply": "Who are the braves?",
+      "emotion": "devastated",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['MY summer was so boring', 'Every summer for me is too hot to go outside.', 'Everyone took vacations. I had to work']",
+      "reply": "I would have left right now!",
+      "emotion": "jealous",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['my husband I are fixing my parents house.', 'Well that is very nice of you.  Is it a pretty big project?', 'yes it is, but we are helping it to look better everyday!']",
+      "reply": "That is great.  I sure they are very thankful for the lep",
+      "emotion": "proud",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I won tickets to see my favorite band in concert the other day!']",
+      "reply": "That's freakin awesome! I never win anything, go you! What band is it?",
+      "emotion": "surprised",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"I really hate the house we're in, but we finally found one we really like!\"]",
+      "reply": "Are you excited to move out?",
+      "emotion": "excited",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"Mom's going to be mad, I stole some dinosaur toys\"]",
+      "reply": "Maybe she will go easy on you, if this isn't something you do often.",
+      "emotion": "guilty",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"Even though I knew I was gonna do bad on the physics final and that I didn't need to do well, I was still really nervous walking into it.\", 'yea i know how that feels', 'It really does not feel good.']",
+      "reply": "yea it feels extra bad",
+      "emotion": "anxious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['the toilet got clogged and there was poop everywhere, and I had to clean it up.']",
+      "reply": "That's pretty gross. Were there other people around? I'm always more nervous about that when people are around.",
+      "emotion": "disgusted",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I just got my vacation approved by work. I leave next week. Im getting real antsy though.', 'Oh where are you going? Is it a long trip?', 'Im going to the beach. It is about 6 hours away. Its all I can think about. I hope I dont forget anything.']",
+      "reply": "Make a list and start packing for it a couple days in advance!",
+      "emotion": "anxious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "[\"I've got a job interview next week. I'm feeling a little uneasy about it.\"]",
+      "reply": "Interviews can be nerve wrecking.",
+      "emotion": "anxious",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I recently traveled by plane and I loved seeing the city I love at night, the view was beautiful.']",
+      "reply": "I love flying!  Was it your first time on an airplane?",
+      "emotion": "surprised",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['Another year, Another disappointed me, no father no nothing.']",
+      "reply": "That sounds so sad.  I'm sorry you aren't feeling happy.  What is going on?",
+      "emotion": "disappointed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I won a Starbucks gift card in class recently.']",
+      "reply": "That's very lucky, how much was it for?",
+      "emotion": "excited",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I used to be afraid of the dark but now I am not so much, I had a nightlight for a long time']",
+      "reply": "Why were you afraid?",
+      "emotion": "afraid",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I felt pretty good about this past weekend. I had a date I was looking forward to it']",
+      "reply": "Oh how did it go?",
+      "emotion": "confident",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I am currently waiting for my grades to be released. I took a final on Monday. Ive been pacing around like crazy waiting to hear what I made.', 'Good luck! Hope you do well', 'Thanks. I really need the time to hurry up and pass.']",
+      "reply": "I'm sure you'll get a good grade if you prepared well",
+      "emotion": "anticipating",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My neighbor always interrupts me when I talk.', \"I'm sorry to hear that. Do you know why your neighbor does that to you?\", \"I'm not sure but it is very irritating to me.\"]",
+      "reply": "I think you should just continue talking over your neighbor. Maybe that will get your neighbor to stop.",
+      "emotion": "annoyed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['I once put my shoe on only to realize that there was a dead animal in it.']",
+      "reply": "Oh yuck! What was it?",
+      "emotion": "disgusted",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My coworker just got a huge raise.']",
+      "reply": "Are you happy for him?",
+      "emotion": "jealous",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "['My daughter is already procrastinating in school', \"That's not good. Procrastination can lead to a lot of stress.\", 'I know. Its the first week of school.']",
+      "reply": "Hopefully she will learn quickly that it's better to get her school work done quickly",
+      "emotion": "disappointed",
+      "source": "empathetic_dialogues"
+    },
+    {
+      "prompt": "Can you explain contrastive learning in machine learning in simple terms for someone new to the field of ML?",
+      "reply": "Can you write a formal letter to introduce Jeff Bezos to a customer?",
+      "emotion": "helpful",
+      "source": "oasst1"
+    },
+    {
+      "prompt": "Can you tell me more?  What would you recommend as a basic set of equipment to get started with?  How much will it cost?",
+      "reply": "You want a camera, tripod, and tracking mount. Those run about 700, 150, and 300 to 2k, respectively. You may also add items like an intervalometer or light pollution filter.\n\n[1] https://en.wikipedia.org/wiki/Astrophotography\nWhat else do you need?",
+      "emotion": "helpful",
+      "source": "oasst1"
+    },
+    {
+      "prompt": "I want to start doing astrophotography as a hobby, any suggestions what could i do?",
+      "reply": "buy a telescope\ngo to the planetarium\nbuy a specificaly designed star catching camera",
+      "emotion": "helpful",
+      "source": "oasst1"
+    },
+    {
+      "prompt": "Is SEO relevant in 2023?",
+      "reply": "Yes it is. Although, it is declining in popularity since the introduction of Large Language Models (LLMs) and their explosion onto the scene. They have taken the internet by storm. Even google has had a hard time keeping up.",
+      "emotion": "helpful",
+      "source": "oasst1"
+    },
+    {
+      "prompt": "hi there! i’m becoming a life coach, and i need help getting started. for my research, i would like you to act as a life coach so i have some direction. could you do that for me?",
+      "reply": "Of course! I'd be happy to help you out. To start, could you tell me a bit more about what you're looking to get out of this experience? Are there any specific areas of life you'd like to focus on, or topics you'd like to explore?",
+      "emotion": "helpful",
+      "source": "helpsteer2"
+    }
+  ],
+  "empathetic_samples": [
+    {
+      "situation": "I have always been a big fan of childrens place, I will never shop anywhere else",
+      "emotion": "faithful",
+      "prompt": "['Childrens place is the best for kids clothes', 'Oh really? i have never been there. do they have good collection?', 'They do! Is inexpesive and good quality. I dont buy from anywhere else']",
+      "reply": "sounds nice. i am going to check that out myself"
+    },
+    {
+      "situation": "I am piss-off",
+      "emotion": "angry",
+      "prompt": "['I am so mad at the republicans.']",
+      "reply": "I am too actually. I don't care for them at all!"
+    },
+    {
+      "situation": "I am feeling happy I can afford what I need for the past few months. It's nice to be able to get something if you need it.",
+      "emotion": "joyful",
+      "prompt": "['I am feeling happy I can afford what I need for the past few months.', \"That's good, have you been having trouble?\", \"Oh yes, I've been poor most of my life. It's nice to be able to get something if you need it.\"]",
+      "reply": "I'll say. You can appreciate it that much more. What made the difference, if I may ask?"
+    },
+    {
+      "situation": "I saw my friend projectile vomit on the rollercoaster. The smell still haunts me...",
+      "emotion": "disgusted",
+      "prompt": "['I saw my friend projectile vomit on the rollercoaster. The smell still haunts me...']",
+      "reply": "Oh lord, you might make me vomit right now!"
+    },
+    {
+      "situation": "I was very happy when I got to see my aunt at Christmas. I had no seen her in a long time",
+      "emotion": "grateful",
+      "prompt": "['I was happy to see my aunt at Christmas. I had not seen her in a long time']",
+      "reply": "That's awesome. Are you and your aunt close?"
+    },
+    {
+      "situation": "I heard a noise outside my window! I hope nobody is out there waiting to kill me!",
+      "emotion": "terrified",
+      "prompt": "['There was some weird scraping noise at my window earlier.']",
+      "reply": "Don't go check! lol"
+    },
+    {
+      "situation": "I have a job interview tomorrow morning. I'm pretty sure I will get the job because I have exactly the qualifications they are looking for.",
+      "emotion": "confident",
+      "prompt": "['I have an interview tomorrow morning. I think I will definitely get a job offer because of my qualifications.']",
+      "reply": "I hope you do well"
+    },
+    {
+      "situation": "I am getting everything together for my meeting tomorroe",
+      "emotion": "prepared",
+      "prompt": "['I am getting everything together for my meeting tomorrow', 'What is your meeting about?', 'A team meeting and I am presenting']",
+      "reply": "Oh wow! How nerve wrecking!"
+    },
+    {
+      "situation": "I work as a Paramedic and so I run on many different patients each shift. Each patient I run on, I always try to treat them as if they were my grandmother.",
+      "emotion": "caring",
+      "prompt": "['I work as a Paramedic and I try to approach each patient as if they were my grandmother.', \"That's wonderful! It sounds like you really care about each patient.\", 'I try to! It can be difficult sometimes which is why I try to have that mindset...']",
+      "reply": "I bet! I bet that job would be a lot on your physically as well as mentally."
+    },
+    {
+      "situation": "My daughter ruined her outfit.",
+      "emotion": "furious",
+      "prompt": "['My son threw a pillow at my daughter while she was eating some pasta. She had on a really cute outfit. Of course it is stained now.', 'Oh no! Spaghetti sauce is so tough to get out', 'I know. I think i died a little inside when I saw her clothes.']",
+      "reply": "Lol i am sorry about that! hopefully you can get it out"
+    },
+    {
+      "situation": "I went to class and I brought extra supplies since I knew we had a test.",
+      "emotion": "prepared",
+      "prompt": "['It was for science but I had notes i had brought.', 'Thats not right. How did you feel?', 'No we are allowed to bring notes it was just a surprise test. I felt happy about being able to bring mine.']",
+      "reply": "That's good. How did you do?"
+    },
+    {
+      "situation": "I did not want to go to jury duty. It just made me nervous",
+      "emotion": "anxious",
+      "prompt": "['I did not want to go to jury duty. It just made me nervous', 'Yea you should just make an excuse and ask for excusal, like me!', 'Yeah I wish I would have done that']",
+      "reply": "Save it for next time!"
+    },
+    {
+      "situation": "I went into that interviewing knowing i could answer any question they threw at me",
+      "emotion": "prepared",
+      "prompt": "['I went into that interviewing knowing i could answer any question they threw at me']",
+      "reply": "Yeah - do you think it went well then?"
+    },
+    {
+      "situation": "I am so mad!  I took my car in to the dealership for an oil change and find out I need new brakes!  They want to charge me $800 for just the rear brakes!",
+      "emotion": "angry",
+      "prompt": "['I am so mad! I took my car in to the dealership for an oil change and find out I need new brakes! They want to charge me $800 for just the rear brakes!']",
+      "reply": "That is insane.  You might want to take it elsewhere."
+    },
+    {
+      "situation": "I return to work in September to a new role. I'm excited but anxious.",
+      "emotion": "anticipating",
+      "prompt": "[\"I return to work in September to a new role. I'm excited but anxious.\", 'congratulations! that is exciting. How long have you been waiting for this.', \"I got the new role in June, so not too long. It's within my organization.\"]",
+      "reply": "Very cool. I wish you all the best."
+    },
+    {
+      "situation": "I am feeling this way in my life right now. I am so happy.",
+      "emotion": "content",
+      "prompt": "['I am so happy with my life right now!']",
+      "reply": "thats great! how come?"
+    },
+    {
+      "situation": "I was so mad when I came out of the salon with different hair color than I asked ofr",
+      "emotion": "devastated",
+      "prompt": "['I was so mad when I came out of the salon with different hair color than I asked for']",
+      "reply": "What color did it end up being?"
+    },
+    {
+      "situation": "I am hopeful I will get a better paying job soon, I could really use the money",
+      "emotion": "hopeful",
+      "prompt": "['I am hopeful I will get a better paying job soon, I could really use the money']",
+      "reply": "What is you job now?"
+    },
+    {
+      "situation": "I have been studying a month for a test and I am ready to knock it out of the park.",
+      "emotion": "confident",
+      "prompt": "[\"I am so ready for my final on Friday, Math ain't going to get this guy down\"]",
+      "reply": "oh do you have summer classes?"
+    },
+    {
+      "situation": "I am grateful that I am able to stay home with my child.",
+      "emotion": "grateful",
+      "prompt": "['I am so thankful that I am able to stay home with my child.', 'I am so thankful that I am able to stay home with my child.', 'That is a blessing, i would like to do that']",
+      "reply": "It really is!"
+    },
+    {
+      "situation": "I won $400 in a raffle. I can't wait to get it!",
+      "emotion": "anticipating",
+      "prompt": "['I won $400 in a raffle!']",
+      "reply": "Oh my gosh! You are so lucky! What was the raffle?"
+    },
+    {
+      "situation": "I am so annoyed by my new manager at work. He always lies to us.",
+      "emotion": "annoyed",
+      "prompt": "['We have a new manager at work and it isnt going well.']",
+      "reply": "what is your job position?"
+    },
+    {
+      "situation": "I am trying to sell my house for 89k dollars, I have been in a bad financial situation, my nephew knows it, and now he is trying to buy my house just for 75k, trying to take advance of my situation",
+      "emotion": "sad",
+      "prompt": "['I am trying to sell my house for 89k dollars, I have been in a bad financial situation, my nephew knows it, and now he is trying to buy my house just for 75k, trying to take advance of my situation']",
+      "reply": "Wow, that's terrible. Why would he do that to you?"
+    },
+    {
+      "situation": "I finally found a music streaming link that plays fairly new music and not just the same thing repeatedly.",
+      "emotion": "joyful",
+      "prompt": "['I finally found a music streaming link that plays fairly new music and not just the same thing repeatedly.']",
+      "reply": "That is nice, the ones I use play the same songs over and over!"
+    },
+    {
+      "situation": "The first time I donated blood, I instantly regretted signing up. I was so nervous of the big needle, but when I finally donated it was totally nothing.",
+      "emotion": "apprehensive",
+      "prompt": "[\"So the first time I ever went to donate blood, after I signed up I instantly regretted it. I was soo worried about that big needle, and when it finally came time? It wasn't even a big deal, it was soo easy.\"]",
+      "reply": "Everything is harder until we do it. And am proud of you for donating blood. It is one of the good habit of this human race i would say."
+    },
+    {
+      "situation": "I am mortified.  I was going to the bank and tried to open the door.  I kept pulling and pulling until I realized I was supposed to push.  Unfortunately, a bunch of people saw me.",
+      "emotion": "embarrassed",
+      "prompt": "['I am mortified. I was going to the bank and tried to open the door. I kept pulling and pulling until I realized I was supposed to push. Unfortunately, a bunch of people saw me.']",
+      "reply": "I had a similar experience the other day at the gas station. It's terrible when that stuff happens."
+    },
+    {
+      "situation": "My lemur pooped on the rug last night. I was so mad!",
+      "emotion": "furious",
+      "prompt": "['My lemur pooped on the rug last night.', 'You have a lemur as a pet?', 'I do! That little rascal poops every 5 minutes on the dot! I was so angry!']",
+      "reply": "I am sorry about your situation."
+    },
+    {
+      "situation": "I homeless woman asked me for money to buy food and I said no.  I felt bad afterward.",
+      "emotion": "guilty",
+      "prompt": "['A homeless woman asked me for money for food and I said no.']",
+      "reply": "Oh, how come?"
+    },
+    {
+      "situation": "I had a fantasy draft today. After all my research i felt i was ready",
+      "emotion": "prepared",
+      "prompt": "['I had a fantasy draft today, i researched alot for it']",
+      "reply": "I've never tried that, do you bet money on it?"
+    },
+    {
+      "situation": "I am so annoyed by my new manager at work. He always lies to us.",
+      "emotion": "annoyed",
+      "prompt": "['We have a new manager at work and it isnt going well.', 'what is your job position?', 'I do sales work, but he always lies to us and takes our bonus money.']",
+      "reply": "That's very bad"
+    },
+    {
+      "situation": "I'm looking forward to next year when my finances will be so much better.",
+      "emotion": "hopeful",
+      "prompt": "[\"I'm looking forward to next year. My finances will be straightened out by then.\", \"That's great! Have you been doing ok this year?\", \"No, it's been real tough, and it still is. I'm trying not to get evicted and not sure if I'll make it or not.\"]",
+      "reply": "That's really rough. Im sorry. I hope everything goes well for you"
+    },
+    {
+      "situation": "When my friend got a scholarship that I didnt I felt jealous but i felt bad that I was jealous and not as happy for him",
+      "emotion": "guilty",
+      "prompt": "['My friend got a scholarship last year that he was barely able to get, it was quite a large amount of money.']",
+      "reply": "Nice. What scholarship?"
+    },
+    {
+      "situation": "My son made me breakfast in bed today.",
+      "emotion": "grateful",
+      "prompt": "[\"My son made me breakfast in bed today, I'm so glad he's my son\", 'Pretty good! how old is your son?', \"He's 8 so it wasn't a fancy spread but he sure did try!\"]",
+      "reply": "Yeah, you got the best son in the world!"
+    },
+    {
+      "situation": "I was pretty confident that I was going to place in the top ten of the marathon",
+      "emotion": "confident",
+      "prompt": "['I was pretty confident that I was going to place in the top ten of the marathon', 'And did you?', 'I did.  I actually cacme in 3rd!']",
+      "reply": "Great job!"
+    },
+    {
+      "situation": "My small dog lunged and killed a baby bird that had fallen out of its nest.  I know it was his instinct, but it was rough to watch.",
+      "emotion": "devastated",
+      "prompt": "['My small dog lunged and killed a baby bird that had fallen out of its nest.']",
+      "reply": "Did anyone else see what happened?"
+    },
+    {
+      "situation": "the braves are having a great season. i am gunna be so bummed if they dont make a run",
+      "emotion": "devastated",
+      "prompt": "['i am gunna be so bummed if the braves dont make a run this year!']",
+      "reply": "Who are the braves?"
+    },
+    {
+      "situation": "Everyone took awesome vacations this summer. I was too busy working",
+      "emotion": "jealous",
+      "prompt": "['MY summer was so boring', 'Every summer for me is too hot to go outside.', 'Everyone took vacations. I had to work']",
+      "reply": "I would have left right now!"
+    },
+    {
+      "situation": "When my husband began fixing on my parents house and now we live in the house and are helping it to look better everyday.",
+      "emotion": "proud",
+      "prompt": "['my husband I are fixing my parents house.', 'Well that is very nice of you.  Is it a pretty big project?', 'yes it is, but we are helping it to look better everyday!']",
+      "reply": "That is great.  I sure they are very thankful for the lep"
+    },
+    {
+      "situation": "I won tickets to see my favorite band in concert!",
+      "emotion": "surprised",
+      "prompt": "['I won tickets to see my favorite band in concert the other day!']",
+      "reply": "That's freakin awesome! I never win anything, go you! What band is it?"
+    },
+    {
+      "situation": "I hate the house we're in, but we found one we really like.  We're putting an offer down probably tomorrow!",
+      "emotion": "excited",
+      "prompt": "[\"I really hate the house we're in, but we finally found one we really like!\"]",
+      "reply": "Are you excited to move out?"
+    }
+  ],
+  "oasst_samples": [
+    {
+      "prompt": "Can you explain contrastive learning in machine learning in simple terms for someone new to the field of ML?",
+      "reply": "Can you write a formal letter to introduce Jeff Bezos to a customer?"
+    },
+    {
+      "prompt": "Can you tell me more?  What would you recommend as a basic set of equipment to get started with?  How much will it cost?",
+      "reply": "You want a camera, tripod, and tracking mount. Those run about 700, 150, and 300 to 2k, respectively. You may also add items like an intervalometer or light pollution filter.\n\n[1] https://en.wikipedia.org/wiki/Astrophotography\nWhat else do you need?"
+    },
+    {
+      "prompt": "I want to start doing astrophotography as a hobby, any suggestions what could i do?",
+      "reply": "buy a telescope\ngo to the planetarium\nbuy a specificaly designed star catching camera"
+    },
+    {
+      "prompt": "Is SEO relevant in 2023?",
+      "reply": "Yes it is. Although, it is declining in popularity since the introduction of Large Language Models (LLMs) and their explosion onto the scene. They have taken the internet by storm. Even google has had a hard time keeping up."
+    }
+  ],
+  "hellaswag_samples": [
+    {
+      "activity": "Removing ice from car",
+      "context": "Then, the man writes over the snow covering the window of a car, and a woman wearing winter clothes smiles. then",
+      "correct_ending": ", the man continues removing the snow on his car."
+    },
+    {
+      "activity": "Baking cookies",
+      "context": "A female chef in white uniform shows a stack of baking pans in a large kitchen presenting them. the pans",
+      "correct_ending": "are filled with pastries and loaded into the oven."
+    },
+    {
+      "activity": "Baking cookies",
+      "context": "A female chef in white uniform shows a stack of baking pans in a large kitchen presenting them. The pans are filled with pastries and loaded into the oven. a knife",
+      "correct_ending": "is used to cut cylinder shaped dough into rounds."
+    },
+    {
+      "activity": "Baking cookies",
+      "context": "A tray of potatoes is loaded into the oven and removed. A large tray of cake is flipped over and placed on counter. a large tray of meat",
+      "correct_ending": "is prepared then it is removed from the oven by a helper when done."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "The man in the center is demonstrating a hairstyle on the person wearing the blue shirt. the man in the blue shirt",
+      "correct_ending": "sits on the chair next to the sink."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "The man in the blue shirt sits on the chair next to the sink. The other man begins washing his hair. he",
+      "correct_ending": "scrubs in the shampoo and then washes it off."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "The man in the blue shirt sits on the chair next to the sink. The other man begins washing his hair. He scrubs in the shampoo and then washes it off. he",
+      "correct_ending": "then combs it and blow dries his hair after styling it with gel."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "He scrubs in the shampoo and then washes it off. He then combs it and blow dries his hair after styling it with gel. he",
+      "correct_ending": "uses an electric clipper to groom the sideburns and the temples."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "He then combs it and blow dries his hair after styling it with gel. He uses an electric clipper to groom the sideburns and the temples. he",
+      "correct_ending": "also trims the back and sides of his head with the clippers."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "He uses an electric clipper to groom the sideburns and the temples. He also trims the back and sides of his head with the clippers. he",
+      "correct_ending": "uses scissors to trim the hair and give it a finished look."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "He also trims the back and sides of his head with the clippers. He uses scissors to trim the hair and give it a finished look. the model",
+      "correct_ending": "uses some hair gel to style his hair after the haircut."
+    },
+    {
+      "activity": "Getting a haircut",
+      "context": "He uses scissors to trim the hair and give it a finished look. The model uses some hair gel to style his hair after the haircut. the host of the show",
+      "correct_ending": "then explains how the hair was cut and styled and gives information about his website."
+    },
+    {
+      "activity": "Arm wrestling",
+      "context": "Two bodybuilder women are seated at a table. they",
+      "correct_ending": "are arm wrestling, vieing to win."
+    },
+    {
+      "activity": "Arm wrestling",
+      "context": "Two bodybuilder women are seated at a table. They are arm wrestling, vieing to win. when there",
+      "correct_ending": "is a victor, the two women shake hands."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "This is a tutorial on how to start a campfire. it",
+      "correct_ending": "shows the campfire burning on the ground."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "This is a tutorial on how to start a campfire. It shows the campfire burning on the ground. it",
+      "correct_ending": "starts with the things you will need to begin with."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "It shows the campfire burning on the ground. It starts with the things you will need to begin with. a designated place and some rocks",
+      "correct_ending": "arranged in a circle to create a pit."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "Some crumpled newspaper and a lighter along with a bucket of water. A man begins demonstrating how to place the newspaper and twigs on top of that. he",
+      "correct_ending": "then creates a pyramid shaped structure."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "A man begins demonstrating how to place the newspaper and twigs on top of that. He then creates a pyramid shaped structure. he",
+      "correct_ending": "takes his lighter and lights the newspaper in several places to start the fire."
+    },
+    {
+      "activity": "Starting a campfire",
+      "context": "He takes his lighter and lights the newspaper in several places to start the fire. The bonfire starts burning and continues to burn. he",
+      "correct_ending": "adds a few more twigs to keep the flames burning."
+    },
+    {
+      "activity": "Painting",
+      "context": ". a lady named linda, creator of paint along",
+      "correct_ending": "is demonstrating how to do an acrylic painting."
+    },
+    {
+      "activity": "Painting",
+      "context": "A lady named linda, creator of paint along is demonstrating how to do an acrylic painting. she",
+      "correct_ending": "starts with a one inch flat brush and yellow and white acrylic paint."
+    },
+    {
+      "activity": "Painting",
+      "context": "A lady named linda, creator of paint along is demonstrating how to do an acrylic painting. She starts with a one inch flat brush and yellow and white acrylic paint. she",
+      "correct_ending": "makes x patterns across the canvas with the yellow color."
+    },
+    {
+      "activity": "Painting",
+      "context": "She starts with a one inch flat brush and yellow and white acrylic paint. She makes x patterns across the canvas with the yellow color. she",
+      "correct_ending": "continues the same pattern on the top part of the canvas."
+    },
+    {
+      "activity": "Painting",
+      "context": "She makes x patterns across the canvas with the yellow color. She continues the same pattern on the top part of the canvas. then she",
+      "correct_ending": "draws straight lines across the canvas with an orange color."
+    },
+    {
+      "activity": "Painting",
+      "context": "She then takes a liner brush to do some finer detailing on the painting such as branches of a tree. she",
+      "correct_ending": "takes a flatter brush to demonstrate a dabbing technique with excess paint to show flower petals."
+    },
+    {
+      "activity": "Dodgeball",
+      "context": "A large group of people are seen standing around a large gymnasium playing a game of dodge ball with one another. one man",
+      "correct_ending": "performs an impressive flip that leads to a man speaking to the camera and showing more shots of impressive dodgeball play."
+    },
+    {
+      "activity": "Brushing teeth",
+      "context": "A little boy walk toward the sink. the boy",
+      "correct_ending": "stands on front the sink and puts toothpaste on the brush, and then brush the teeth."
+    },
+    {
+      "activity": "Brushing teeth",
+      "context": "A little boy walk toward the sink. The boy stands on front the sink and puts toothpaste on the brush, and then brush the teeth. then",
+      "correct_ending": ", the boy rinse his mouth and then show teeth and dry mouth."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "A woman with long, black, curly hair is wearing casual wear, talking, and squatting on a roof. the woman",
+      "correct_ending": "then stands up and walks to a part of the roof where she lifts up a black shingle on the roof."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "The woman then stands up and walks to a part of the roof where she lifts up a black shingle on the roof. the woman",
+      "correct_ending": "is now on standing on the ground in front of the house smiling and talking."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "A large truck pulls up to the house and a man begins to unload shingles onto the roof. the woman",
+      "correct_ending": "is back on the roof with a shovel and is shoveling off all of the old shingles then she dumps them in a large dumpster."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "The woman is back on the roof with a shovel and is shoveling off all of the old shingles then she dumps them in a large dumpster. men",
+      "correct_ending": "are now laying out long pieces of black material and nailing them into the roof, as well as nailing the shingles down."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "Men are now laying out long pieces of black material and nailing them into the roof, as well as nailing the shingles down. the roof",
+      "correct_ending": "is done and a view of the entire house is shown to show off the finished roof."
+    },
+    {
+      "activity": "Fixing the roof",
+      "context": "The roof is done and a view of the entire house is shown to show off the finished roof. the woman",
+      "correct_ending": "is standing in front of the home, smiling while talking."
+    },
+    {
+      "activity": "Beer pong",
+      "context": "We see an opening title screen. A person walks up stairs into a room and sees beer poured from a keg and people talking. people",
+      "correct_ending": "stand and play beer pong while others watch."
+    },
+    {
+      "activity": "Beer pong",
+      "context": "People stand and play beer pong while others watch. A man tries to blow a ball out of a cup. a man",
+      "correct_ending": "hits the ball away from the cup."
+    },
+    {
+      "activity": "Playing accordion",
+      "context": "A man is seen speaking to the camera while holding a large accordion in his hands. the man",
+      "correct_ending": "then demonstrates how to properly play the instrument while moving his hands up and down."
+    },
+    {
+      "activity": "Hitting a pinata",
+      "context": ". a little girl in a room standing in front of some chairs",
+      "correct_ending": "is hitting a dora pinata."
+    },
+    {
+      "activity": "Hitting a pinata",
+      "context": "A little girl in a room standing in front of some chairs is hitting a dora pinata. she",
+      "correct_ending": "hits it a few times and then its someone else's turn."
+    }
+  ],
+  "go_emotions_samples": [
+    {
+      "text": "WHY THE FUCK IS BAYLESS ISOING",
+      "emotions": [
+        "anger"
+      ]
+    },
+    {
+      "text": "To make her feel threatened",
+      "emotions": [
+        "fear"
+      ]
+    },
+    {
+      "text": "Dirty Southern Wankers",
+      "emotions": [
+        "annoyance"
+      ]
+    },
+    {
+      "text": "OmG pEyToN iSn'T gOoD eNoUgH tO hElP uS iN tHe PlAyOfFs! Dumbass Broncos fans circa December 2015.",
+      "emotions": [
+        "surprise"
+      ]
+    },
+    {
+      "text": "Yes I heard abt the f bombs! That has to be why. Thanks for your reply:) until then hubby and I will anxiously wait 😝",
+      "emotions": [
+        "gratitude"
+      ]
+    },
+    {
+      "text": "We need more boards and to create a bit more space for [NAME]. Then we’ll be good.",
+      "emotions": [
+        "desire",
+        "optimism"
+      ]
+    },
+    {
+      "text": "Damn youtube and outrage drama is super lucrative for reddit",
+      "emotions": [
+        "admiration"
+      ]
+    },
+    {
+      "text": "Demographics? I don’t know anybody under 35 who has cable tv.",
+      "emotions": [
+        "confusion"
+      ]
+    },
+    {
+      "text": "Aww... she'll probably come around eventually, I'm sure she was just jealous of [NAME]... I mean, what woman wouldn't be! lol",
+      "emotions": [
+        "amusement",
+        "approval"
+      ]
+    },
+    {
+      "text": "R/sleeptrain Might be time for some sleep training. Take a look and try to feel out what's right for your family.",
+      "emotions": [
+        "caring"
+      ]
+    },
+    {
+      "text": "[NAME] - same fucking problem, slightly better command of the English language.",
+      "emotions": [
+        "annoyance"
+      ]
+    },
+    {
+      "text": "Shit, I guess I accidentally bought a Pay-Per-View boxing match",
+      "emotions": [
+        "annoyance",
+        "embarrassment"
+      ]
+    },
+    {
+      "text": "Thank you friend",
+      "emotions": [
+        "gratitude"
+      ]
+    },
+    {
+      "text": "Fucking coward.",
+      "emotions": [
+        "anger"
+      ]
+    },
+    {
+      "text": "Maybe that’s what happened to the great white at Houston zoo",
+      "emotions": [
+        "confusion",
+        "realization"
+      ]
+    },
+    {
+      "text": "i got a bump and a bald spot. i feel dumb <3",
+      "emotions": [
+        "embarrassment"
+      ]
+    },
+    {
+      "text": "Stupidly stubborn / stubbornly stupid",
+      "emotions": [
+        "anger"
+      ]
+    },
+    {
+      "text": "I miss them being alive",
+      "emotions": [
+        "grief",
+        "sadness"
+      ]
+    },
+    {
+      "text": "Super, thanks",
+      "emotions": [
+        "gratitude"
+      ]
+    },
+    {
+      "text": "Troll, bro. They know they're saying stupid shit. The motherfucker does nothing but stink up libertarian subs talking shit",
+      "emotions": [
+        "anger"
+      ]
+    },
+    {
+      "text": "All sounds possible except the key, I can't see how it was missed in the first search.",
+      "emotions": [
+        "confusion"
+      ]
+    },
+    {
+      "text": "Ok, then what the actual fuck is your plan?",
+      "emotions": [
+        "anger",
+        "curiosity"
+      ]
+    },
+    {
+      "text": "What does FPTP have to do with the referendum?",
+      "emotions": [
+        "confusion"
+      ]
+    },
+    {
+      "text": "Happy to be able to help.",
+      "emotions": [
+        "joy"
+      ]
+    },
+    {
+      "text": "Famous for his 3-4 Defense",
+      "emotions": [
+        "admiration"
+      ]
+    },
+    {
+      "text": "Pretty sure I’ve seen this. He swings away with the harness he is wearing. Still looks painful but I think he lives",
+      "emotions": [
+        "sadness"
+      ]
+    },
+    {
+      "text": "aw, thanks! I appreciate that!",
+      "emotions": [
+        "admiration",
+        "gratitude"
+      ]
+    },
+    {
+      "text": "Thanks! I love watching him every week",
+      "emotions": [
+        "gratitude",
+        "love"
+      ]
+    },
+    {
+      "text": "It's crazy how far Photoshop has come. Underwater bridges?!! NEVER!!!",
+      "emotions": [
+        "curiosity",
+        "excitement"
+      ]
+    },
+    {
+      "text": "I wouldn't let a sweet potato dictate decisions, ever.",
+      "emotions": [
+        "disapproval"
+      ]
+    },
+    {
+      "text": "It's true though. He either gets no shirt and freezes to death or wears a stupid looking butchers cape. I hope he gets something better next season",
+      "emotions": [
+        "optimism"
+      ]
+    },
+    {
+      "text": "You can always kneel.",
+      "emotions": [
+        "approval"
+      ]
+    },
+    {
+      "text": "Very interesting. Thx",
+      "emotions": [
+        "excitement",
+        "gratitude"
+      ]
+    },
+    {
+      "text": "This isn't really wholesome",
+      "emotions": [
+        "disapproval"
+      ]
+    },
+    {
+      "text": "Thanks DB, I'll see if I can find the book",
+      "emotions": [
+        "gratitude"
+      ]
+    },
+    {
+      "text": "LOL. Super cute!",
+      "emotions": [
+        "admiration",
+        "amusement"
+      ]
+    },
+    {
+      "text": "I just shit my pants. Then walk away. Embarrassing enough he won't press or follow you.",
+      "emotions": [
+        "embarrassment"
+      ]
+    },
+    {
+      "text": "This...has 9k upvotes. Wow.",
+      "emotions": [
+        "excitement"
+      ]
+    },
+    {
+      "text": "Awesome. Thanks!",
+      "emotions": [
+        "admiration",
+        "gratitude"
+      ]
+    },
+    {
+      "text": "And then they say, “HAHAHAHHA IT WAS RIGHT THERE WOW!”",
+      "emotions": [
+        "amusement"
+      ]
+    },
+    {
+      "text": "Twilight... STILL a better love story than The Last Jedi!",
+      "emotions": [
+        "admiration"
+      ]
+    }
+  ],
+  "fig_qa_samples": [
+    {
+      "phrase": "Her word had the strength of titanium.",
+      "meaning": "Her promises can be believed."
+    },
+    {
+      "phrase": "Her word had the strength of a wine glass.",
+      "meaning": "Her promises cannot be trusted."
+    },
+    {
+      "phrase": "His kisses have the passion of lovers meeting after a long separation.",
+      "meaning": "His kisses are demonstrative and intense."
+    },
+    {
+      "phrase": "His kisses have the passion of a couple in a loveless marriage.",
+      "meaning": "His kiss is unemotional."
+    },
+    {
+      "phrase": "This winter is as cold as my mother-in-law towards me",
+      "meaning": "It's very cold"
+    },
+    {
+      "phrase": "This winter is as cold as Death Valley at noon",
+      "meaning": "It's pretty warm"
+    },
+    {
+      "phrase": "The dog was as grumpy as an old man",
+      "meaning": "he was mean"
+    },
+    {
+      "phrase": "The dog was as grumpy as a kindergarten teacher",
+      "meaning": "he was nice"
+    },
+    {
+      "phrase": "The voyage was as long as a lifetime",
+      "meaning": "The voyage was very long"
+    },
+    {
+      "phrase": "The voyage was as long as the blink of an eye",
+      "meaning": "The voyage as short."
+    },
+    {
+      "phrase": "He had all the wealth of a tycoon",
+      "meaning": "He was rich."
+    },
+    {
+      "phrase": "He had all the wealth of a hobo",
+      "meaning": "He was poor."
+    },
+    {
+      "phrase": "It smells like a freshly baked cookies on Christmas morning",
+      "meaning": "It smells great"
+    },
+    {
+      "phrase": "It smells like a cesspool sitting in the hot sun",
+      "meaning": "It smells awful"
+    },
+    {
+      "phrase": "The conversation is a bank vault",
+      "meaning": "The conversation is worthwhile."
+    },
+    {
+      "phrase": "The conversation is a 25 cent off coupon",
+      "meaning": "The conversation is meaningless."
+    },
+    {
+      "phrase": "The motivational push was a bulldozer",
+      "meaning": "The motivational push was very motivating."
+    },
+    {
+      "phrase": "The motivational push was a light breeze",
+      "meaning": "The motivational push didn't work well."
+    },
+    {
+      "phrase": "Money is a helpful stranger",
+      "meaning": "Money is good"
+    },
+    {
+      "phrase": "Money is a murderer",
+      "meaning": "Money is bad"
+    },
+    {
+      "phrase": "The conversation was the OJ Simpson trial",
+      "meaning": "The conversation was long"
+    },
+    {
+      "phrase": "The conversation was a cigarette break",
+      "meaning": "The conversation was short"
+    },
+    {
+      "phrase": "The seas on the voyage were glass",
+      "meaning": "The seas were calm"
+    },
+    {
+      "phrase": "The seas on the voyage were a rock quarry",
+      "meaning": "The seas were rough"
+    },
+    {
+      "phrase": "The student was as helpful as medicine",
+      "meaning": "he was a big help"
+    },
+    {
+      "phrase": "The student was as helpful as a punch in the face",
+      "meaning": "he was not needed"
+    },
+    {
+      "phrase": "Their relationship has the heat of Miami in August",
+      "meaning": "Their relationship is passionate"
+    },
+    {
+      "phrase": "Their relationship has the heat of an igloo.",
+      "meaning": "Their relationship is lacking passion."
+    },
+    {
+      "phrase": "The voyage will be a walk through fire.",
+      "meaning": "The voyage will be difficult and arduous."
+    },
+    {
+      "phrase": "The voyage will be a walk through flowers.",
+      "meaning": "The voyage will be pleasant."
+    },
+    {
+      "phrase": "For him, earning money was oxygen.",
+      "meaning": "Making money kept him alive."
+    },
+    {
+      "phrase": "For him, earning money was a rope around his neck.",
+      "meaning": "Making money was killing him."
+    },
+    {
+      "phrase": "The speaker was as quiet as a newborn baby.",
+      "meaning": "The speaker was very quiet."
+    },
+    {
+      "phrase": "The speaker was as quiet as a freight train.",
+      "meaning": "The speaker was actually rather loud."
+    },
+    {
+      "phrase": "The man was as cool as ice",
+      "meaning": "The man was very cool."
+    },
+    {
+      "phrase": "The man was as cool as sunburn",
+      "meaning": "The man wasn't cool at all."
+    },
+    {
+      "phrase": "The wedding planner was an imposter.",
+      "meaning": "The wedding planner did a horrible job planning the wedding."
+    },
+    {
+      "phrase": "The wedding planner was a magician.",
+      "meaning": "The wedding planner did wonderfully planning the wedding."
+    },
+    {
+      "phrase": "The dancer moved like a butterfly",
+      "meaning": "the dancer is graceful"
+    },
+    {
+      "phrase": "The dancer moved like a horse.",
+      "meaning": "The dancer is lead footed"
+    }
+  ],
+  "helpsteer2_samples": [
+    {
+      "prompt": "hi there! i’m becoming a life coach, and i need help getting started. for my research, i would like you to act as a life coach so i have some direction. could you do that for me?",
+      "reply": "Of course! I'd be happy to help you out. To start, could you tell me a bit more about what you're looking to get out of this experience? Are there any specific areas of life you'd like to focus on, or topics you'd like to explore?",
+      "helpfulness": 4,
+      "coherence": 4
+    }
+  ]
+}

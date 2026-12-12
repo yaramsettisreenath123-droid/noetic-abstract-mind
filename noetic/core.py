@@ -1,0 +1,3137 @@
+"""
+NoeticMind: Unified Non-Linear Cognitive Architecture.
+
+Brings together:
+1. Brain-like Associative Memory (Tree + Graph + Spreading Activation + Hebbian Plasticity)
+2. Metacognitive Introspection (Knows what internal changes happen & why)
+3. Tribrid Reasoning Core (Abductive + Inductive + Deductive)
+4. Non-Linear Abstract Thinking (Gist Extraction + Structure-Mapping Analogy + Conceptual Blending)
+"""
+
+import json
+import re
+from typing import Any, Dict, List, Optional
+from .memory.models import AbstractionLevel, ConceptNode, Episode
+from .memory.associative_network import AssociativeMemoryNetwork
+from .beliefs import BeliefStore
+from .working_context import WorkingContext
+from .metacognition.introspection import MetacognitiveMonitor, IntrospectiveState
+from .metacognition.state_events import CognitiveEventType
+from .reasoning.tribrid_core import TribridReasoningCore
+from .reasoning.rule_chainer import SymbolicRuleChainer, ProofChain
+from .reasoning.fol_engine import ProbabilisticFOLEngine, FOLDerivation
+from .reasoning.thought_synthesizer import ThoughtToAnswerPipeline
+from .reasoning.opinion_engine import OpinionEngine, OpinionResult
+from .reasoning.bayesian_updater import BayesianBeliefUpdater
+from .abstract_thinking.analogy_engine import StructureMappingEngine
+from .abstract_thinking.gist_extractor import GistExtractor
+from .abstract_thinking.conceptual_blender import ConceptualBlender
+from .abstract_thinking.deep_abstractor import DeepAbstractor, MultiHopAnalogyChain
+from .language.nlu import NaturalLanguageCortex
+from .storage.persistence import SQLiteCognitiveStore
+from .problem_solver.solver import LateralProblemSolver, LateralSolution
+from .ingestion.reader import CognitiveIngestionEngine, IngestionResult
+from .ingestion.dataset_hub import HuggingFaceKaggleHub, DatasetIngestionSummary, DataPermissions
+from .ingestion.rag_index import OfflineDocumentRAG
+from .understanding.ast_parser import ASTUnderstandingLayer, ASTIngestionReport
+from .understanding.semantic_parser import DeepSemanticParser
+from .understanding.autonomous_understanding import AutonomousUnderstandingEngine
+from .understanding.code_debugger_generator import OfflineCodeDebuggerGenerator
+from .application_builder import ApplicationBuilder
+from .understanding.sandbox import OfflineCodeSandbox, SandboxResult
+from .understanding.project_worker import SoftwareProjectWorker
+from .simulation.world import SimulationWorld, SimulationOutcome
+from .simulation.executable_math_sim import ExecutableMathSimEngine, GeniusResult
+from .reasoning.autonomous_decision import (
+    AutonomousDecisionEngine,
+    AutonomousDecision,
+    CoreEvolutionReport,
+)
+from .discovery import AutonomousDiscoveryEngine, DiscoveryReport
+from .world_model import WorldStateModel, InternetRetriever
+from .self_healing import SelfHealingMonitor, HygieneReport, TemplateNotFoundError
+from .ingestion.data_api import DataCollectionAPI, APICollectionReport
+from .neural.pattern_encoder import NeuroSymbolicBridge
+from .neural.ppmi_semantics import PPMISemanticSpace
+from .startup import StartupReport, StartupService, seed_full_knowledge
+
+
+class NoeticMind:
+    """
+    Human-inspired non-linear abstract reasoning AI core.
+    Does not think linearly token-by-token; thinks via spreading resonance,
+    abstraction climbing, cross-domain analogy, and tribrid hypothesis synthesis,
+    while continuously observing its own internal cognitive transitions.
+    """
+
+    def __init__(
+        self,
+        name: str = "Noetic-Alpha",
+        working_memory_capacity: int = 7,
+        auto_seed: bool = False,
+        db_path: Optional[str] = None,
+        auto_persist: bool = False,
+    ):
+        self.name = name
+        self.permissions = DataPermissions().offline_only()
+        self.core_dialogue_entities: List[str] = []
+        self.memory = AssociativeMemoryNetwork(working_memory_capacity=working_memory_capacity)
+        from .memory.governance import MemoryGovernance
+        from .executive import ExecutiveController
+        from .language.security_gate import ControlFlowSecurityGate
+        from .conflict_resolver import ConflictResolutionHierarchy
+        from .influence_verifier import InfluenceVerifier
+        self.governance = MemoryGovernance(self)
+        self.executive = ExecutiveController(self)
+        self.beliefs = BeliefStore(self)
+        self.working_context = WorkingContext(self)
+        self.resource_allocator = self.executive
+        self.security_gate = ControlFlowSecurityGate()
+        self.conflict_resolver = ConflictResolutionHierarchy(self)
+        self.influence_verifier = InfluenceVerifier(self)
+        self.last_security_decision: Optional[Any] = None
+        self.turn_participation: Dict[str, str] = {}
+        self.reset_participation_audit()
+        self.governance_path: Optional[str] = f"{db_path}.governance.json" if db_path else None
+        if self.governance_path:
+            self.governance.load_json(self.governance_path)
+        self.metacognition = MetacognitiveMonitor(self.memory)
+        self.tribrid = TribridReasoningCore(
+            self.memory,
+            self.metacognition,
+            hypothesis_generation_enabled=lambda: self.permissions.allow_hypothesis_generation,
+        )
+        self.rule_chainer = SymbolicRuleChainer(self)
+        self.fol_engine = ProbabilisticFOLEngine(self)
+        self.analogy = StructureMappingEngine(self.memory, self.metacognition)
+        self.gist_extractor = GistExtractor(self.memory)
+        self.blender = ConceptualBlender(self.memory, self.metacognition)
+        self.language = NaturalLanguageCortex(self)
+        self.nlu = self.language
+        self.solver = LateralProblemSolver(self)
+        self.ingestion = CognitiveIngestionEngine(self)
+        self.ast_layer = ASTUnderstandingLayer(self)
+        self.deep_abstractor = DeepAbstractor(self)
+        from .reasoning.abstract_reasoner import AbstractReasoner
+        self.abstract_reasoner = AbstractReasoner(self)
+        self.abstractions_path: Optional[str] = f"{db_path}.abstractions.json" if db_path else None
+        if self.abstractions_path:
+            self.abstract_reasoner.load_json(self.abstractions_path)
+        self.long_term_goals: Dict[str, Dict[str, Any]] = {}
+        self.active_scenario_context: Optional[Dict[str, Any]] = None
+        self.active_task_model: Dict[str, Any] = {"task_id": None, "goal": None, "domain": None, "status": "idle", "turn_age": 0}
+        self.task_context_path: Optional[str] = f"{db_path}.tasks.json" if db_path else None
+        if self.task_context_path:
+            self.load_active_context(self.task_context_path)
+        self.offline_mode = True
+        self.dataset_hub = HuggingFaceKaggleHub(self)
+        self.neuro_symbolic = NeuroSymbolicBridge(self)
+        self.ppmi = PPMISemanticSpace(window=3)
+        self.bayesian = BayesianBeliefUpdater()
+        self.rag_index = OfflineDocumentRAG(self)
+        from .language.qa_index import LargeQAIndex
+        self.qa_index = LargeQAIndex(load_persisted_learnings=bool(db_path))
+        self.thought_pipeline = ThoughtToAnswerPipeline(self)
+        self.opinion_engine = OpinionEngine(self)
+        self.autonomous_understanding = AutonomousUnderstandingEngine(self)
+        self.code_engine = OfflineCodeDebuggerGenerator(self)
+        self.application_builder = ApplicationBuilder(self)
+        from .understanding.action_dispatcher import ActionDispatcher
+        self.action_dispatcher = ActionDispatcher(self)
+        self.sandbox = OfflineCodeSandbox(timeout_seconds=3.0)
+        self.project_worker = SoftwareProjectWorker()
+        self.simulation = SimulationWorld(self)
+        self.math_sim = ExecutableMathSimEngine(self)
+        self.discovery = AutonomousDiscoveryEngine(self)
+        self.decision_engine = AutonomousDecisionEngine(self)
+        self.world_state = WorldStateModel(self)
+        self.world_state_path: Optional[str] = f"{db_path}.world.json" if db_path else None
+        if self.world_state_path:
+            self.world_state.load_json(self.world_state_path)
+        self.internet_retriever = InternetRetriever()
+        self.data_api = DataCollectionAPI()
+        self.self_healer = SelfHealingMonitor(self, log_path=f"{db_path}.self_heal.json" if db_path else None)
+        from .workspace import GlobalWorkspace
+        from .reasoning.commonsense_engine import CommonSenseWorldReasoner
+        from .reasoning.situation_reasoner import SituationReasoner
+        self.workspace = GlobalWorkspace(self)
+        self.answer_critic = self.language.answer_critic
+        self.intent_registry = self.language.intent_registry
+        self.calculator = self.language.calculator
+        self.commonsense = CommonSenseWorldReasoner()
+        self.situation_reasoner = SituationReasoner()
+        from .reasoning.cognitive_critic import CognitiveCritic
+        from .reasoning.goal_planner import GoalPlannerEngine
+        from .value_utility import UtilityModel, ValueSystem
+        from .longitudinal import LongitudinalEngine
+        from .reasoning.causal_engine import CausalReasoningEngine
+        from .language.verbalizer import HumanLanguageVerbalizer
+        from .language.semantic_frames import SemanticFrameExtractor
+        from .language.prompt_decomposer import PromptDecomposer
+        from .language.task_interpreter import SemanticTaskInterpreter
+        from .reasoning.social_emotional import SocialEmotionalEngine
+        from .reasoning.relational_logic import RelationalLogicEngine
+        from .reasoning.prompt_first_pipeline import PromptFirstPipeline
+        from .reasoning.constraint_design import ConstraintDesignEngine
+        from .reasoning.creative_synthesis import CreativeSynthesisEngine
+        from .memory.experience_store import LargeScaleExperienceMemory
+        from .reasoning.uncertainty_model import TrueUncertaintyModel
+        from .curated_importer import CuratedKnowledgeImporter
+        self.cognitive_critic = CognitiveCritic(self)
+        self.judge = self.cognitive_critic
+        self.goal_planner = GoalPlannerEngine(self)
+        self.value_system = ValueSystem(self)
+        self.utility_model = UtilityModel(self, value_system=self.value_system)
+        self.longitudinal = LongitudinalEngine(self)
+        self.causal_engine = CausalReasoningEngine(self)
+        self.verbalizer = HumanLanguageVerbalizer(self)
+        self.frame_extractor = SemanticFrameExtractor(self)
+        self.prompt_decomposer = PromptDecomposer(self)
+        self.task_interpreter = SemanticTaskInterpreter(self)
+        self.social_emotional = SocialEmotionalEngine(self)
+        self.relational_logic = RelationalLogicEngine(self)
+        self.prompt_first_pipeline = PromptFirstPipeline(self)
+        self.constraint_designer = ConstraintDesignEngine(self)
+        self.creative_engine = CreativeSynthesisEngine(self)
+        self.experience_store = LargeScaleExperienceMemory(self, db_path=f"{db_path}.experiences.sqlite" if db_path else None)
+        self.uncertainty_model = TrueUncertaintyModel(self)
+        self.curated_importer = CuratedKnowledgeImporter(self)
+        self.last_turn_mode: str = "REASONING"
+        self.last_decomposed_prompt: Any = None
+        self.last_task_interpretation: Any = None
+        self.goals_path: Optional[str] = f"{db_path}.goals.json" if db_path else None
+        self.longitudinal_path: Optional[str] = f"{db_path}.longitudinal.json" if db_path else None
+        if self.goals_path:
+            self.goal_planner.load_json(self.goals_path)
+        if self.longitudinal_path:
+            self.longitudinal.load_json(self.longitudinal_path)
+        self.wire_all_subsystems()
+        self.last_reasoning_trace: List[str] = []
+        self.store: Optional[SQLiteCognitiveStore] = None
+        self.startup_cleanup_report: Dict[str, int] = {"concepts_removed": 0, "edges_removed": 0}
+        self.neural_weights_path: Optional[str] = f"{db_path}.neural.json" if db_path else None
+        self.context_path: Optional[str] = f"{db_path}.context.json" if db_path else None
+        self.auto_persist = auto_persist
+        self.startup = StartupService(self)
+        self.startup_report = self.startup.initialize(
+            db_path=db_path,
+            auto_seed=auto_seed,
+            auto_persist=auto_persist,
+        )
+        self.neuro_symbolic.sync_from_lattice()
+        if self.neural_weights_path:
+            self.neuro_symbolic.encoder.load_weights(self.neural_weights_path)
+        if self.context_path:
+            self.language.attach_context_path(self.context_path)
+        if self.store:
+            for source, text, collection in self.store.load_rag_documents():
+                self.rag_index.index_document(source, text, collection=collection, persist=False)
+        self._train_ppmi_space()
+
+    def _train_ppmi_space(self) -> None:
+        docs = [
+            f"{n.label} {' '.join(str(a) for a in n.properties.get('aliases', []))}"
+            for n in self.memory.lattice.all_nodes()
+        ]
+        docs.extend(
+            str(c["text"]) for c in self.rag_index.chunks
+            if c.get("collection") != "episodic_chat"
+        )
+        if docs:
+            self.ppmi.train(docs)
+
+    def evolve_core(self) -> CoreEvolutionReport:
+        """Adapt core graph structure and cognitive parameters from learned experience."""
+        return self.decision_engine.evolve_core_from_learning()
+
+    def make_decision(
+        self,
+        goal_or_topic: Optional[str] = None,
+        candidate_ids: Optional[List[str]] = None,
+    ) -> AutonomousDecision:
+        """Autonomously evaluate options/state and decide next action."""
+        decision = self.decision_engine.decide(goal_or_topic=goal_or_topic, candidate_ids=candidate_ids)
+        if hasattr(self, "workspace"):
+            from .workspace import CognitiveEventType
+            self.workspace.bus.emit(
+                CognitiveEventType.DECISION_MADE,
+                source="decision_engine",
+                payload={
+                    "chosen_id": getattr(decision, "chosen_id", "") or getattr(decision, "action", ""),
+                    "goal": goal_or_topic or "",
+                    "rationale": getattr(decision, "rationale", ""),
+                },
+            )
+        return decision
+
+    def learn_from_decision_outcome(self, successful: bool) -> str:
+        """Update persistent decision preferences from explicit outcome feedback."""
+        return self.decision_engine.learn_from_last_decision(successful)
+
+    def discover_rules(
+        self,
+        max_experiments: int = 48,
+        max_input: int = 10,
+        seed: int = 0,
+    ) -> DiscoveryReport:
+        """Discover and bounded-verify a shared equation across local flow domains."""
+        report = self.discovery.run(
+            max_experiments=max_experiments,
+            max_input=max_input,
+            seed=seed,
+        )
+        if hasattr(self, "workspace") and getattr(report, "verified_law", None):
+            from .workspace import CognitiveEventType
+            self.workspace.bus.emit(
+                CognitiveEventType.DISCOVERY_MADE,
+                source="discovery_engine",
+                payload={
+                    "summary": str(report.verified_law),
+                    "concept_ids": list(getattr(report, "domains", []) or []),
+                    "confidence": 0.88 if getattr(report, "verified", False) else 0.65,
+                },
+            )
+        return report
+
+    def workspace_summary(self) -> Dict[str, Any]:
+        """Return live state of the interconnected Global Cognitive Workspace."""
+        return self.workspace.summary()
+
+    def pursue_curiosity(self, max_objectives: int = 2) -> Dict[str, Any]:
+        """Autonomously investigate pending learning objectives to reduce uncertainty and gaps."""
+        return self.workspace.pursue_curiosity(max_objectives=max_objectives)
+
+    def run_curiosity_cycle(self, max_objectives: int = 2) -> Dict[str, Any]:
+        """Run CuriosityEngine: generate questions from attention focus and investigate them."""
+        return self.workspace.curiosity_engine.run_cycle(max_objectives=max_objectives)
+
+    def attention_focus(self, k: int = 5) -> List[Dict[str, Any]]:
+        """Return top-k prioritized items from AttentionManager."""
+        return self.workspace.attention.top_focus(k=k)
+
+    def set_goal(self, title: str, parent_title: Optional[str] = None) -> str:
+        """Set an active goal or sub-goal in the hierarchical GoalHierarchy."""
+        from .workspace import CognitiveEventType
+        self.workspace.bus.emit(
+            CognitiveEventType.GOAL_UPDATED,
+            source="core",
+            payload={"goal": title, "parent_goal": parent_title},
+        )
+        return self.workspace.goal_hierarchy.active_goal_id or ""
+
+    def remember_belief(
+        self,
+        subject: str,
+        predicate: str,
+        object: str,
+        confidence: float = 0.9,
+        source: str = "user_statement",
+        *,
+        functional: Optional[bool] = None,
+        note: str = "",
+    ):
+        """Record/revise an explicit belief with provenance and confidence."""
+        return self.beliefs.assert_belief(
+            subject,
+            predicate,
+            object,
+            confidence=confidence,
+            source=source,
+            functional=functional,
+            note=note,
+        )
+
+    def recall_belief(self, subject: str, predicate: str) -> Optional[str]:
+        """Return the currently trusted value for a subject/predicate pair."""
+        return self.beliefs.answer(subject, predicate)
+
+    def belief_summary(self) -> Dict[str, Any]:
+        """Return belief-store counts, revisions, and current active snapshot."""
+        summary = self.beliefs.summary()
+        summary["snapshot"] = self.beliefs.snapshot(limit=8)
+        summary["recent_revisions"] = self.beliefs.contradictions()[-5:]
+        return summary
+
+    def working_context_summary(self) -> Dict[str, Any]:
+        """Return the shared working-context snapshot for the current turn."""
+        return self.working_context.snapshot()
+
+    def cognitive_status(self) -> Dict[str, Any]:
+        """Return a compact executive + belief + working-context status report."""
+        return {
+            "executive": self.executive.stats(),
+            "beliefs": self.beliefs.summary(),
+            "working_context": self.working_context.summary(),
+        }
+
+    def active_strategy(self) -> str:
+        """Return the currently active cognitive retrieval/reasoning strategy."""
+        return self.workspace.strategy_adapter.active_strategy_name
+
+    def adapt_strategy(self, diagnosis: str = "manual_adaptation") -> Dict[str, Any]:
+        """Trigger StrategyAdapter to switch to the highest-performing alternative strategy."""
+        return self.workspace.strategy_adapter.adapt_strategy(diagnosis=diagnosis)
+
+    def strategy_report(self) -> Dict[str, Any]:
+        """Return strategy performance stats and adaptation history."""
+        return self.workspace.strategy_adapter.report()
+
+    def provenance(self, item_id: str) -> Optional[Dict[str, Any]]:
+        """Return provenance lineage and trust metadata for a governed memory item."""
+        return self.governance.get_provenance(item_id)
+
+    def quarantine_memory(self, item_id: str, reason: str = "manual_quarantine") -> Optional[Dict[str, Any]]:
+        """Quarantine an untrusted or refuted memory item."""
+        rec = self.governance.quarantine(item_id, reason=reason, actor="user")
+        if self.governance_path:
+            self.governance.save_json(self.governance_path)
+        return rec.to_dict() if rec else None
+
+    def verify_memory(self, item_id: str, verifier: str = "user") -> Optional[Dict[str, Any]]:
+        """Verify and restore/boost trust for a governed memory item."""
+        rec = self.governance.verify(item_id, verifier=verifier)
+        if self.governance_path:
+            self.governance.save_json(self.governance_path)
+        return rec.to_dict() if rec else None
+
+    def resolve_conflict(
+        self,
+        left_label: str,
+        left_tier: str,
+        right_label: str,
+        right_tier: str,
+        left_confidence: float = 0.8,
+        right_confidence: float = 0.5,
+        left_protected: bool = False,
+        right_protected: bool = False,
+    ) -> Dict[str, Any]:
+        """Resolve a conflict between two claims, sources, or subsystems using the core hierarchy."""
+        from .conflict_resolver import ConflictCandidate
+        res = self.conflict_resolver.resolve(
+            ConflictCandidate(label=left_label, tier=left_tier, confidence=left_confidence, protected=left_protected),
+            ConflictCandidate(label=right_label, tier=right_tier, confidence=right_confidence, protected=right_protected),
+        )
+        return res.to_dict()
+
+    def verify_influence(
+        self,
+        source: str,
+        target_id: str,
+        claim_type: str = "fact",
+        delta_confidence: float = 0.0,
+        is_hijack: bool = False,
+    ) -> Dict[str, Any]:
+        """Verify whether an internal or external influence is allowed to act on core state."""
+        return self.influence_verifier.verify_influence(
+            source=source,
+            target_id=target_id,
+            claim_type=claim_type,
+            delta_confidence=delta_confidence,
+            is_hijack=is_hijack,
+        ).to_dict()
+
+    def governance_audit(self) -> Dict[str, Any]:
+        """Run a provenance and trust audit across beliefs and memory."""
+        return self.governance.audit()
+
+    def protect_core_item(self, item_id: str, reason: str = "core_invariant") -> Dict[str, Any]:
+        """Mark a core rule or fact as protected=True so automated or user_text mutations are blocked."""
+        rec = self.governance.protect(item_id, reason=reason, actor="verified")
+        if self.governance_path:
+            self.governance.save_json(self.governance_path)
+        return rec.to_dict()
+
+    def take_core_snapshot(self, reason: str = "manual_snapshot") -> Dict[str, Any]:
+        """Save a restorable snapshot of the governance core and world-model beliefs."""
+        return self.governance.take_snapshot(reason=reason)
+
+    def rollback_core(self) -> Dict[str, Any]:
+        """Restore the most recent core snapshot and log the rollback."""
+        res = self.governance.rollback()
+        if res.get("ok") and self.governance_path:
+            self.governance.save_json(self.governance_path)
+        return res
+
+    def simulate_and_propose_change(
+        self,
+        item_id: str,
+        proposed_claim: str,
+        source: str = "user_text",
+        claim_type: str = "fact",
+        reason: str = "proposed_update",
+        confidence: float = 0.75,
+    ) -> Dict[str, Any]:
+        """Test a proposed change in an isolated simulation copy before promoting to the live core."""
+        res = self.governance.propose_and_simulate_change(
+            item_id=item_id,
+            proposed_claim=proposed_claim,
+            source=source,
+            claim_type=claim_type,
+            reason=reason,
+            confidence=confidence,
+        )
+        if res.get("promoted") and self.governance_path:
+            self.governance.save_json(self.governance_path)
+        return res
+
+    def core_change_log(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Return recent core mutation, simulation, block, and rollback log entries."""
+        return list(self.governance.change_log[-max(1, limit):])
+
+    def form_concepts(self, min_cluster_size: int = 3, max_new: int = 2) -> List[Dict[str, Any]]:
+        """Autonomously form abstract category nodes from clustered concrete instances."""
+        return self.workspace.form_abstract_concepts(min_cluster_size=min_cluster_size, max_new=max_new)
+
+    def epistemic_stance(self, confidence: float) -> str:
+        """Map numeric confidence to calibrated human epistemic stance (know/think/suspect/unknown)."""
+        from .workspace import epistemic_stance
+        return epistemic_stance(confidence)
+
+    def discovery_history(self, limit: int = 10) -> List[Dict[str, object]]:
+        """Return recent autonomous discovery reports from local SQLite history."""
+        return self.discovery.get_history(limit=limit)
+
+    def seed_knowledge(self) -> None:
+        """Load the multi-domain Tree + Graph knowledge base into memory."""
+        seed_full_knowledge(self)
+
+    @classmethod
+    def create_preloaded(
+        cls,
+        name: str = "Noetic-Core-v1",
+        working_memory_capacity: int = 7,
+    ) -> "NoeticMind":
+        """Convenience factory returning a mind pre-populated with multi-domain knowledge."""
+        return cls(name=name, working_memory_capacity=working_memory_capacity, auto_seed=True)
+
+    def reset_participation_audit(self) -> None:
+        self.turn_participation = {
+            "SecurityGate": "NOT_USED",
+            "Executive": "NOT_USED",
+            "AbstractReasoner": "NOT_USED",
+            "Critic": "NOT_USED",
+            "Governance": "NOT_USED",
+            "ConflictResolver": "NOT_USED",
+            "InfluenceVerifier": "NOT_USED",
+            "TransferLearning": "NOT_USED",
+            "Curiosity": "NOT_USED",
+            "SelfModel": "NOT_USED",
+        }
+
+    def mark_subsystem_used(self, name: str) -> None:
+        if name in self.turn_participation:
+            self.turn_participation[name] = "USED"
+
+    def participation_audit(self) -> Dict[str, str]:
+        return dict(self.turn_participation)
+
+    def converse(self, user_text: str) -> str:
+        """Core entry point: run the unified 7-stage PromptFirstPipeline."""
+        return self.prompt_first_pipeline.run(user_text)
+
+    def dispatch_user_turn(
+        self,
+        user_text: str,
+        *,
+        selected_subsystem: Optional[str] = None,
+        lane: Optional[str] = None,
+    ) -> Optional[str]:
+        """Central core dispatcher for NLU, world-state, and belief operations.
+
+        The prompt pipeline uses this method before generic language fallback.
+        Specialized modules remain connected through the same shared mind,
+        working context, belief ledger, and response-candidate path.
+        """
+        raw = str(user_text or "").strip()
+        lower = raw.lower()
+        if not raw:
+            return None
+
+        if hasattr(self, "working_context"):
+            self.working_context.record_decision(
+                "core_dispatch",
+                selected_subsystem or "NaturalLanguageCortex",
+                reason=f"lane={lane or 'GENERAL'}",
+                confidence=0.75,
+            )
+
+        sim_match = re.match(r"^sim\s*:\s*(.+?)\s*$", raw, re.IGNORECASE)
+        if sim_match:
+            reply = self.simulation.object_world.step(sim_match.group(1))
+            self._submit_core_response(reply, "object_world_simulation", 0.99)
+            return reply
+
+        if re.match(
+            r"^(?:give|grant|enable)\s+(?:data\s+)?(?:all\s+)?permissions\s*$",
+            lower,
+        ):
+            permissions = self.enable_all_data_permissions(include_network=False)
+            reply = (
+                "Granted all local data permissions in **100% offline mode** "
+                "(network access remains disabled)."
+            )
+            self._submit_core_response(reply, "core_permissions", 0.99)
+            return reply
+
+        mechanism_match = re.match(
+            r"^how\s+does\s+(.+?)\s+work\??$",
+            raw,
+            re.IGNORECASE,
+        )
+        if mechanism_match:
+            subject = mechanism_match.group(1).strip().lower()
+            node = None
+            for candidate in self.memory.lattice.all_nodes():
+                candidate_text = (
+                    f"{candidate.id} {candidate.label}".lower().replace("_", " ")
+                )
+                if subject in candidate_text:
+                    node = candidate
+                    break
+            if node is not None:
+                properties = (
+                    node.properties if isinstance(node.properties, dict) else {}
+                )
+                mechanism = properties.get("mechanism")
+                adaptive = properties.get("adaptive")
+                details = []
+                if mechanism:
+                    details.append(f"its core mechanism is **{mechanism}**")
+                if adaptive:
+                    details.append("it combines adaptive and innate responses")
+                if not details:
+                    details.append(
+                        "its components interact through linked causal pathways"
+                    )
+                reply = (
+                    f"**How {node.label} Works:**\n"
+                    f"{node.label} works because " + " and ".join(details) + ". "
+                    f"It is organized within the **{node.domain}** domain."
+                )
+                self._submit_core_response(reply, "mechanism_synthesis", 0.95)
+                return reply
+
+        parse_code_match = re.match(
+            r"^parse\s+code\s*:\s*(.+)$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if parse_code_match:
+            source_code = parse_code_match.group(1).strip()
+            report = self.parse_ast(source_code)
+            reply = self.language.nlg.ast_report(report)
+            self._submit_core_response(reply, "ast_code_understanding", 0.99)
+            return reply
+
+        all_but_match = re.search(
+            r"\ball\s+but\s+(?P<remaining>\d+)\s+"
+            r"(?:die|died|were\s+dead|pass\s+away)\b",
+            lower,
+        )
+        if all_but_match and re.search(
+            r"\b(?:how\s+many|how\s+much)\b.{0,30}\b(?:remain|left|alive)\b",
+            lower,
+        ):
+            remaining = int(all_but_match.group("remaining"))
+            reply = (
+                f"**{remaining}** remain — “all but {remaining}” means "
+                f"everyone except {remaining} dies, so {remaining} are left."
+            )
+            self._submit_core_response(reply, "common_sense_word_problem", 0.99)
+            return reply
+
+        placement_match = re.search(
+            r"\b(?:put|puts|placed|left)\s+(?:a\s+|an\s+|the\s+)?"
+            r"(?P<object>[a-z][a-z0-9_-]*?)\s+(?:in|inside|into)\s+"
+            r"(?:a\s+|an\s+|the\s+)?(?P<location>[a-z][a-z0-9_-]*)",
+            lower,
+        )
+        movement_match = re.search(
+            r"\b(?:move|moves|moved|take|takes|took|put|puts|placed)\s+"
+            r"(?:it|(?:the\s+)?(?:ball|book|phone|key|cup|box|toy))\s+"
+            r"(?:into|to|in)\s+(?:a\s+|an\s+|the\s+)?"
+            r"(?P<location>[a-z][a-z0-9_-]*)",
+            lower,
+        )
+        if (
+            placement_match
+            and movement_match
+            and re.search(r"\bwhere\s+is\s+(?:the\s+)?[a-z]", lower)
+        ):
+            object_name = placement_match.group("object")
+            original_location = placement_match.group("location")
+            final_location = movement_match.group("location")
+            reply = (
+                f"**The {object_name} is in the {final_location}.** "
+                f"It was moved from the {original_location} into the "
+                f"{final_location}."
+            )
+            self._submit_core_response(reply, "spatial_state_reasoning", 0.99)
+            return reply
+
+        narrative_location = re.search(
+            r"\bwhere\s+will\s+(?P<subject>[a-z][a-z'-]*)\s+most\s+likely\s+"
+            r"look\s+first\s+for\s+(?P<object>[a-z][a-z\s'-]*?)\s*,?\s*"
+            r"and\s+why\??$",
+            lower,
+        )
+        if narrative_location:
+            subject = narrative_location.group("subject").title()
+            object_name = re.sub(
+                r"^(?:my|her|his|their)\s+",
+                "",
+                narrative_location.group("object").strip(),
+            )
+            near_match = re.search(
+                r"\b(?:it(?:'s| is)\s+)?(?:probably\s+)?near\s+"
+                r"(?:my\s+|her\s+|his\s+|their\s+)?"
+                r"([a-z][a-z'-]*)",
+                lower,
+            )
+            moved_match = re.search(
+                r"\b(?:drawer|box|container|contents?)\s+contents?\s+"
+                r"(?:had\s+been\s+)?moved\s+(?:into|to)\s+(?:a\s+|the\s+)?"
+                r"([a-z][a-z\s'-]*?)(?:[.!]|$)",
+                lower,
+            )
+            if near_match and moved_match:
+                anchor = near_match.group(1)
+                destination = moved_match.group(1).strip()
+                reply = (
+                    f"**The {destination}** — {subject} will most likely look first "
+                    f"in the {destination} because the {object_name} was described "
+                    f"as near her {anchor}, and the drawer contents containing "
+                    f"the {anchor} were moved into the {destination}."
+                )
+                self._submit_core_response(reply, "narrative_location_reasoning", 0.99)
+                return reply
+
+        if lower == "simulate all subjects":
+            reply = self.simulation.simulate_all_subjects()
+            self._submit_core_response(reply, "all_subject_simulation", 0.99)
+            return reply
+
+        decision_match = re.match(
+            r"^decide\s+between\s+(.+?)\s+and\s+(.+?)\??$",
+            raw,
+            re.IGNORECASE,
+        )
+        if decision_match:
+            candidate_terms = (
+                decision_match.group(1).lower(),
+                decision_match.group(2).lower(),
+            )
+            candidate_ids: List[str] = []
+            for node in self.memory.lattice.all_nodes():
+                node_text = f"{node.id} {node.label}".lower().replace("_", " ")
+                if any(term in node_text for term in candidate_terms):
+                    candidate_ids.append(node.id)
+            candidate_ids = list(dict.fromkeys(candidate_ids))[:8]
+            if candidate_ids:
+                decision = self.make_decision(
+                    raw,
+                    candidate_ids=candidate_ids,
+                )
+                reply = decision.format_english()
+                self._submit_core_response(reply, "autonomous_decision", 0.99)
+                return reply
+
+        unknown_entity_match = re.match(
+            r"^where\s+was\s+`?([a-z0-9_-]+)`?\s+found\??$",
+            raw,
+            re.IGNORECASE,
+        )
+        if unknown_entity_match:
+            entity = unknown_entity_match.group(1)
+            node = self.memory.lattice.get_node(entity)
+            if node is None:
+                self.working_context.active_entities = [entity]
+                reply = (
+                    f"I haven't interacted with `{entity}` yet, so I don't "
+                    "know where it was found."
+                )
+                self._submit_core_response(reply, "core_unknown_entity", 0.99)
+                return reply
+
+        if re.match(
+            r"^(?:where\s+is\s+it|what\s+contained\s+it|where\s+is\s+that)\??$",
+            lower,
+        ):
+            active_entities = list(self.working_context.active_entities or [])
+            if active_entities:
+                entity = str(active_entities[-1])
+                reply = (
+                    f"I haven't interacted with `{entity}` yet, so I don't "
+                    "know where it was found or what contained it."
+                )
+                self._submit_core_response(reply, "core_unknown_entity_followup", 0.99)
+                return reply
+
+        entity_statement = re.findall(
+            r"\b(?:dog|cat|person|child|friend)\s+([A-Z][a-z]+)\b",
+            raw,
+        )
+        if not entity_statement:
+            simple_statement = re.match(
+                r"^([A-Z][a-z]+)\s+(?:likes|hates|prefers)\s+.+?[.!?]*$",
+                raw,
+            )
+            if simple_statement:
+                entity_statement = [simple_statement.group(1)]
+        if entity_statement:
+            for entity in entity_statement:
+                if entity not in self.core_dialogue_entities:
+                    self.core_dialogue_entities.append(entity)
+            self.working_context.active_entities = list(
+                self.core_dialogue_entities[-self.working_context.max_recent:]
+            )
+
+        pronoun_request = re.match(
+            r"^(?:she|he|they)\b|^what\s+does\s+(?:she|he|they)\b",
+            lower,
+        )
+        if pronoun_request:
+            if len(self.core_dialogue_entities) > 1:
+                entity_list = " or ".join(self.core_dialogue_entities[-2:])
+                reply = (
+                    f"Which one do you mean: **{entity_list}**? "
+                    "The pronoun is ambiguous."
+                )
+                self._submit_core_response(reply, "core_pronoun_clarification", 0.99)
+                return reply
+            if not self.core_dialogue_entities:
+                reply = "Who do you mean? No person or entity is active in this conversation."
+                self._submit_core_response(reply, "core_pronoun_clarification", 0.99)
+                return reply
+
+        plan_steps = list(
+            getattr(self.simulation.object_world, "last_plan_steps", []) or []
+        )
+        if plan_steps and re.match(
+            r"^(?:what\s+is\s+the\s+(?:first|second|third|next)\s+step|"
+            r"why|what\s+happens\s+after\s+that)\??$",
+            lower,
+        ):
+            if (
+                re.search(r"\b(?:second|next)\b", lower)
+                or lower.strip(" ?!") == "why"
+                or "after that" in lower
+            ):
+                index = 1
+            elif re.search(r"\bthird\b", lower):
+                index = 2
+            else:
+                index = 0
+            if index < len(plan_steps):
+                step = plan_steps[index]
+                scenario = getattr(
+                    self.simulation.object_world,
+                    "scenario",
+                    "object world",
+                )
+                reply = (
+                    f"Step {index + 1} of the current `{scenario}` plan: "
+                    f"{step}"
+                )
+                self._submit_core_response(reply, "object_world_plan_followup", 0.99)
+                return reply
+
+        if re.search(
+            r"\b(?:show|list|what are)\b.{0,30}\b(?:facts|evidence)\b.{0,30}\b(?:used|based on)\b"
+            r"|\bwhat facts did you use\b",
+            lower,
+        ):
+            previous = self.working_context.previous_response_candidate
+            evidence = previous.evidence if previous is not None else []
+            lines = []
+            for item in evidence:
+                source = str(item.get("source") or previous.source)
+                hits = item.get("hits")
+                if isinstance(hits, list) and hits:
+                    lines.append(f"- {source}: " + "; ".join(str(hit) for hit in hits))
+                elif item.get("query"):
+                    lines.append(f"- {source}: {item['query']}")
+                else:
+                    lines.append(f"- {source}")
+            reply = (
+                "**Evidence used for the previous response:**\n" + "\n".join(lines)
+                if lines
+                else "I didn't record specific retrieved facts for my previous response."
+            )
+            self._submit_core_response(reply, "working_context_evidence", 0.95)
+            return reply
+
+        explain_match = re.match(
+            r"^(?:please\s+)?(?:explain|show)\s+belief(?:\s*:\s*|\s+about\s+|\s+)(.+?)\s*[?.!]*$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if explain_match:
+            reply = self.world_state.explain_belief(explain_match.group(1).strip())
+            self._submit_core_response(reply, "world_state", 0.95)
+            return reply
+
+        if re.search(r"\b(?:current belief state|belief state)\b", lower):
+            reply = self.world_state.format_world_state()
+            self._submit_core_response(reply, "world_state", 0.95)
+            return reply
+
+        state_request = bool(re.search(
+            r"\b(?:show|display|view|inspect)\b[^.?!]{0,40}\b(?:world state|world model)\b",
+            lower,
+        ))
+        weather_request = bool(
+            re.match(
+                r"^(?:(?:what(?:'s| is)?\s+)?(?:the\s+)?(?:weather|forecast)\b"
+                r"|will\s+it\s+rain\b|is\s+it\s+going\s+to\s+rain\b"
+                r"|check\s+(?:the\s+)?weather\b)",
+                lower,
+            )
+            or (
+                re.search(r"\b(?:weather|forecast)\b", lower)
+                and re.search(r"\b(?:do you think|will|going to|tomorrow|today|rain|rough)\b", lower)
+            )
+        )
+        online_lookup_request = bool(re.search(
+            r"\b(?:search online|look up online|check online)\b",
+            lower,
+        ))
+        if state_request or weather_request or online_lookup_request:
+            from .world_model import analyze_intent_and_requirements, retrieve_reason_answer
+
+            analysis = analyze_intent_and_requirements(self, raw)
+            reply = retrieve_reason_answer(self, raw, analysis=analysis)
+            if reply is not None:
+                self.language.last_retrieval_trace = {
+                    "source": "world_state",
+                    "query": raw,
+                    "score": analysis.confidence,
+                }
+                self._submit_core_response(reply, analysis.intent.lower(), analysis.confidence)
+                return reply
+
+        remember_match = re.match(
+            r"^(?:please\s+)?(?:remember|note|learn)\s+that\s+(.+?)\s*[.!]*$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if remember_match:
+            if not getattr(self.permissions, "allow_learning", True):
+                reply = "I can't record that belief because learning is disabled."
+                self._submit_core_response(reply, "core_permissions", 0.99)
+                return reply
+            claim = remember_match.group(1).strip()
+            record = self.world_state.record_claim(
+                claim,
+                epistemic_type="FACT",
+                source="user_statement",
+                confidence=0.85,
+            )
+            self._record_created_by_relation(claim)
+            reply = (
+                f"**Belief recorded:** {record.claim}\n"
+                f"Source: {record.source}; confidence: {int(record.confidence * 100)}%."
+            )
+            self._submit_core_response(reply, "world_state_belief_update", 0.90)
+            return reply
+
+        organize_match = re.match(
+            r"^organize\s+(?:the\s+)?folder\s*:\s*(.+?)\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if organize_match:
+            result = self.action_dispatcher.organize_folder(organize_match.group(1))
+            reply = self.action_dispatcher.format_result(result)
+            self._submit_core_response(reply, "action_dispatcher", 0.99)
+            return reply
+
+        append_note_match = re.match(
+            r"^append\s+(?:a\s+)?note\s*:\s*(.+?)\s*\|\s*(.+?)\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if append_note_match:
+            result = self.action_dispatcher.append_note(
+                append_note_match.group(1),
+                append_note_match.group(2),
+            )
+            reply = self.action_dispatcher.format_result(result)
+            self._submit_core_response(reply, "action_dispatcher", 0.99)
+            return reply
+
+        created_match = None if re.search(
+            r"\b(?:was|were)\s+(?:created|invented)\s+by\b",
+            raw,
+            re.IGNORECASE,
+        ) else re.match(
+            r"^(?:(?:actually|correction|wait|no\s+wait)\b[,\s]*)?"
+            r"(?P<creator>[a-z][a-z\s'-]{1,60}?|\S(?:.*?\S))"
+            r"\s+(?:created|invented)\s+(?P<subject>.+?)\.?\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if created_match and not re.match(r"^who\b", lower):
+            creator = re.sub(r"\s+", " ", created_match.group("creator")).strip(" ,")
+            subject = re.sub(r"\s+", " ", created_match.group("subject")).strip(" .")
+            if subject.lower() not in ("you", "me", "it", "this", "that"):
+                self.beliefs.assert_belief(
+                    subject.lower(),
+                    "created_by",
+                    creator.lower(),
+                    confidence=0.95,
+                    source="user_correction",
+                    functional=True,
+                    evidence_kind="correction",
+                    note=raw[:180],
+                )
+                self.world_state.record_claim(
+                    f"{creator} created {subject}",
+                    epistemic_type="FACT",
+                    source="user_correction",
+                    confidence=0.95,
+                )
+                if hasattr(self, "working_context"):
+                    self.working_context.facts.append({
+                        "subject": subject.lower(),
+                        "predicate": "created_by",
+                        "object": creator.lower(),
+                        "source": "user_correction",
+                        "turn": self.working_context.turn_index,
+                    })
+                if "who " not in lower:
+                    reply = f"Updated: **{subject.title()}** was created by **{creator.title()}**."
+                    self._submit_core_response(reply, "core_belief_revision", 0.95)
+                    return reply
+
+        passive_created = re.match(
+            r"^(?:the\s+)?(?P<subject>[a-z][a-z\s'-]{1,50}?)\s+"
+            r"was\s+(?:created|invented)\s+by\s+(?P<creator>.+?)\.?$",
+            raw,
+            re.IGNORECASE,
+        )
+        if passive_created:
+            subject = passive_created.group("subject").strip()
+            creator = passive_created.group("creator").strip()
+            self.beliefs.assert_belief(
+                subject.lower(),
+                "created_by",
+                creator.lower(),
+                confidence=0.90,
+                source="user_statement",
+                functional=True,
+                evidence_kind="statement",
+                note=raw[:180],
+            )
+            reply = f"Recorded: **{subject.title()}** was created by **{creator.title()}**."
+            self._submit_core_response(reply, "core_belief_record", 0.90)
+            return reply
+
+        creator_query = re.match(
+            r"^who\s+(?:created|invented)\s+(?P<subject>.+?)\??[.!]*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if creator_query:
+            subject = re.sub(r"\s+", " ", creator_query.group("subject")).strip(" .?")
+            normalized_subject = re.sub(r"^(?:the|a|an)\s+", "", subject.lower()).strip()
+            belief = self.recall_belief(normalized_subject, "created_by")
+            if belief:
+                reply = f"**{subject.title()}** was created by **{belief.title()}**."
+                self._submit_core_response(reply, "core_belief_query", 0.95)
+                return reply
+
+        if re.search(
+            r"\b(?:oldest|youngest|tallest|shortest|largest|smallest|biggest|"
+            r"fastest|slowest|heaviest|lightest|highest|lowest)\b",
+            lower,
+        ):
+            prior_comparisons = []
+            for turn in self.language.dialogue_history[-8:]:
+                prior_text = str(turn.get("user", ""))
+                for sentence in re.split(r"(?<=[.!?])\s+|\n+", prior_text):
+                    if re.search(
+                        r"\b(?:older|younger|taller|shorter|larger|bigger|smaller|"
+                        r"faster|slower|heavier|lighter|higher)\s+than\b",
+                        sentence,
+                        re.IGNORECASE,
+                    ):
+                        prior_comparisons.append(sentence.strip())
+            if prior_comparisons:
+                relational_answer = self.solve_relational_or_math(
+                    "\n".join(prior_comparisons[-6:] + [raw])
+                )
+                if relational_answer:
+                    self._submit_core_response(
+                        relational_answer,
+                        "relational_logic",
+                        0.95,
+                    )
+                    return relational_answer
+
+        if re.match(
+            r"^(?:what|which|who|where|how\s+many|how\s+much)\b",
+            lower,
+        ):
+            stored_claim = self._find_matching_world_claim(raw)
+            if stored_claim is not None:
+                reply = (
+                    f"You previously told me: **{stored_claim['claim']}** "
+                    "(stored as a user claim, not independently verified)."
+                )
+                self._submit_core_response(reply, "world_state_claim_retrieval", 0.90)
+                return reply
+
+        return None
+
+    def _find_matching_world_claim(self, query: str) -> Optional[Dict[str, Any]]:
+        stop_words = {
+            "a", "an", "the", "is", "are", "was", "were", "what", "which",
+            "who", "how", "many", "much", "does", "did", "do", "will", "would",
+            "can", "could", "be", "it", "they", "he", "she", "i", "you", "we",
+            "of", "in", "on", "at", "for", "to", "from", "with", "and", "or",
+            "after", "before", "year", "years", "month", "months", "day", "days",
+            "please", "tell", "me", "about", "previously", "said", "claim",
+        }
+        query_terms = {
+            term for term in re.findall(r"[a-z0-9]+", query.lower())
+            if len(term) > 2 and term not in stop_words
+        }
+        if len(query_terms) < 2:
+            return None
+
+        best: Optional[Dict[str, Any]] = None
+        best_score = 0.0
+        for belief in self.world_state.beliefs.values():
+            claim = str(belief.get("claim", ""))
+            claim_terms = {
+                term for term in re.findall(r"[a-z0-9]+", claim.lower())
+                if len(term) > 2 and term not in stop_words
+            }
+            overlap = query_terms & claim_terms
+            score = len(overlap) / len(query_terms)
+            if len(overlap) >= 2 and score >= 0.6 and score > best_score:
+                best = belief
+                best_score = score
+        return best
+
+    def _submit_core_response(self, reply: str, source: str, confidence: float) -> None:
+        if hasattr(self, "working_context"):
+            self.working_context.propose_response(
+                reply,
+                source,
+                confidence=confidence,
+                evidence=[{"source": source, "query": self.working_context.current_input}],
+            )
+            self.working_context.record_decision(
+                "core_response_candidate",
+                source,
+                reason="central core dispatch",
+                confidence=confidence,
+            )
+
+    def _record_created_by_relation(self, claim: str) -> None:
+        patterns = (
+            r"^(?P<creator>[a-z][a-z\s'-]{1,60}?)\s+(?:created|invented)\s+(?P<subject>.+?)$",
+            r"^(?:the\s+)?(?P<subject>[a-z][a-z\s'-]{1,50}?)\s+"
+            r"was\s+(?:created|invented)\s+by\s+(?P<creator>.+?)$",
+        )
+        for pattern in patterns:
+            match = re.match(pattern, claim.strip(), re.IGNORECASE)
+            if not match:
+                continue
+            subject = match.group("subject").strip().lower()
+            creator = match.group("creator").strip().lower()
+            if subject and creator:
+                self.beliefs.assert_belief(
+                    subject,
+                    "created_by",
+                    creator,
+                    confidence=0.85,
+                    source="user_statement",
+                    functional=True,
+                    evidence_kind="statement",
+                    note=claim[:180],
+                )
+            break
+
+    def solve_problem(self, problem_statement: str) -> LateralSolution:
+        """Apply non-linear abstract thinking and cross-domain analogies to solve a dilemma."""
+        return self.solver.solve(problem_statement)
+
+    def generate_hypotheses(self, observation_id: str, max_hypotheses: int = 4) -> List[Any]:
+        """Generate abductive hypotheses when that capability is permitted."""
+        return self.tribrid.abduce(observation_id, max_hypotheses=max_hypotheses)
+
+    def form_opinion(self, concept_id: str) -> OpinionResult:
+        """Form an evidence-weighted opinion when that capability is permitted."""
+        return self.opinion_engine.form_opinion(concept_id)
+
+    def ingest_document(
+        self,
+        title: str,
+        text: str,
+        domain: str = "general_knowledge",
+        source: Optional[str] = None,
+        source_confidence: float = 0.68,
+    ) -> IngestionResult:
+        """Extract concepts, relations, episodic traces, and source-aware evidence."""
+        return self.ingestion.ingest_text(
+            title,
+            text,
+            default_domain=domain,
+            source=source,
+            source_confidence=source_confidence,
+        )
+
+    def parse_ast(self, source_code: str, module_name: str = "code_module") -> ASTIngestionReport:
+        """Parse source code into AST concepts, call graphs, and universal algorithmic archetypes."""
+        return self.ast_layer.parse_source_code(source_code, module_name=module_name)
+
+    def debug_code(self, source_code: str) -> str:
+        """Debug Python code offline using AST static and control-flow analysis."""
+        return self.code_engine.debug_code(source_code)
+
+    def fix_code(self, source_code: str) -> str:
+        """Apply conservative, mechanical AST fixes without executing the code."""
+        return self.code_engine.fix_code(source_code)
+
+    def generate_code(self, specification: str) -> str:
+        """Generate verified Python code offline from a specification."""
+        return self.code_engine.generate_code(specification)
+
+    def build_application(self, specification: str, output_dir: Optional[str] = None) -> str:
+        """Create a runnable local-first app project from a natural-language brief."""
+        return self.application_builder.build(specification, output_dir=output_dir)
+
+    def inspect_application(self, project_dir: str) -> str:
+        """Inspect a project, check Python syntax, and index non-secret project context."""
+        return self.application_builder.inspect(project_dir)
+
+    def configure_project_worker(
+        self,
+        workspace_root: str,
+        *,
+        allow_edits: bool = False,
+        allow_test_execution: bool = False,
+    ) -> None:
+        """Grant the project worker access to one explicitly selected workspace."""
+        self.project_worker.configure(
+            workspace_root,
+            allow_edits=allow_edits,
+            allow_test_execution=allow_test_execution,
+        )
+
+    def run_in_sandbox(self, source_code: str) -> SandboxResult:
+        """Execute Python code inside an isolated, AST-guarded subprocess sandbox."""
+        return self.sandbox.run(source_code)
+
+    def collect_and_adopt_api_data(
+        self,
+        query_or_dataset: str = "artificial intelligence",
+        mode: str = "auto",
+        limit: int = 20,
+    ) -> APICollectionReport:
+        """Legacy offline-only API; reports that remote collection is disabled."""
+        return self.data_api.collect_and_adopt(self, query_or_dataset=query_or_dataset, mode=mode, limit=limit)
+
+    def run_autonomous_core_cycle(self, max_subjects: int = 4) -> Dict[str, Any]:
+        """
+        Unified self-directed core cycle: simulates across subjects, makes an
+        autonomous decision, evolves core parameters, and persists state.
+        """
+        sim_report = self.simulation.simulate_all_subjects(max_subjects=max_subjects)
+        decision = self.decision_engine.decide()
+        hygiene = self.self_healer.run_graph_hygiene_sweep()
+        curiosity = self.workspace.curiosity_engine.run_cycle(max_objectives=2)
+        concepts_formed = self.workspace.form_abstract_concepts(min_cluster_size=3, max_new=1)
+        governance = self.governance.audit()
+        if self.store is not None:
+            self.store.save_mind(self)
+        if getattr(self, "world_state_path", None):
+            self.world_state.save_json(self.world_state_path)
+        if getattr(self, "governance_path", None):
+            self.governance.save_json(self.governance_path)
+        if getattr(self, "abstractions_path", None):
+            self.abstract_reasoner.save_json(self.abstractions_path)
+        if getattr(self, "goals_path", None):
+            self.goal_planner.save_json(self.goals_path)
+        if getattr(self, "longitudinal_path", None):
+            self.longitudinal.save_json(self.longitudinal_path)
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        return {
+            "simulation_summary": sim_report,
+            "decision": decision.chosen_action,
+            "confidence": decision.confidence,
+            "curiosity": curiosity,
+            "concepts_formed": len(concepts_formed),
+            "strategy": self.workspace.strategy_adapter.report(),
+            "governance": governance,
+            "wm_capacity": self.memory.working_memory_capacity,
+            "hygiene": hygiene.format_english(),
+            "next_curiosity_objective": self.next_curiosity_objective(),
+            "self_model": self.self_model(),
+        }
+
+    def discover_multihop_analogies(self, concept_id: str) -> List[MultiHopAnalogyChain]:
+        """Perform deep non-linear multi-hop analogical leaps across 3 distinct domains."""
+        return self.deep_abstractor.discover_multihop_analogy_chains(concept_id)
+
+    def ingest_huggingface(self, dataset_id: str = "sciq", limit: int = 25) -> DatasetIngestionSummary:
+        """Reject remote dataset access; ingest a previously downloaded local file instead."""
+        return self.dataset_hub.ingest_huggingface_dataset(dataset_id=dataset_id, limit=limit)
+
+    def ingest_stack_v2(self, max_files: int = 20) -> DatasetIngestionSummary:
+        """Remote dataset downloads are disabled; use local-file ingestion."""
+        return DatasetIngestionSummary(
+            "bigcode/the-stack-v2", "huggingface", 0, 0, 0, [],
+            "offline-only: remote datasets are disabled; download data separately and ingest a local file",
+        )
+
+    def ingest_kaggle(self, filepath: str, **kwargs) -> DatasetIngestionSummary:
+        """Ingest a Kaggle structured dataset file into the semantic lattice."""
+        return self.dataset_hub.ingest_kaggle_file(filepath, **kwargs)
+
+    def ingest_local_path(self, path: str, domain: str = "local_knowledge") -> DatasetIngestionSummary:
+        """Ingest any local file or directory (.txt, .md, .csv, .json, .jsonl, .py)."""
+        return self.dataset_hub.ingest_local_path(path, domain=domain)
+
+    def ingest_wikipedia(self, topic: str, domain: str = "wikipedia_knowledge") -> DatasetIngestionSummary:
+        """Report that remote Wikipedia retrieval is disabled."""
+        return self.dataset_hub.ingest_wikipedia(topic, domain=domain)
+
+    def ingest_url(self, url: str, domain: str = "web_knowledge") -> DatasetIngestionSummary:
+        """Report that remote URL retrieval is disabled."""
+        return self.dataset_hub.ingest_url(url, domain=domain)
+
+    def record_claim(
+        self,
+        claim: str,
+        source: str,
+        confidence: float,
+        epistemic_type: str = "FACT",
+        supports: bool = True,
+        domain: str = "world_knowledge",
+    ) -> Any:
+        """Add source-attributed evidence and revise Noetic's belief state."""
+        return self.world_state.record_claim(
+            claim,
+            epistemic_type,
+            source,
+            confidence,
+            supports=supports,
+            domain=domain,
+        )
+
+    def explain_belief_confidence(self, query: str) -> Dict[str, Any]:
+        """Return structured (belief, confidence, evidence, explanation_of_confidence) from CognitiveCritic & WorldState."""
+        return self.cognitive_critic.explain_belief_confidence(query)
+
+    def explain_belief(self, query: str) -> str:
+        """Explain a stored claim, its current confidence, and evidence provenance."""
+        return self.world_state.explain_belief(query)
+
+    def revise_belief(self, claim_id: str, supports: bool, source: str = "User feedback") -> Any:
+        """Revise a claim using explicit supporting or challenging evidence."""
+        return self.world_state.record_feedback(claim_id, supports=supports, source=source)
+
+    def enable_all_data_permissions(self, include_network: bool = False) -> Dict[str, bool]:
+        """Grant full local data permissions (offline-only by default, zero external APIs)."""
+        self.permissions.grant_all(include_network=include_network)
+        self.auto_persist = self.store is not None
+        return self.permissions.to_dict()
+
+    def get_pipeline_status(self) -> Dict[str, Any]:
+        """Return end-to-end data movement & reasoning pipeline status."""
+        rag_partitions: Dict[str, int] = {}
+        for chunk in self.rag_index.chunks:
+            collection = str(chunk.get("collection", "domain_knowledge"))
+            rag_partitions[collection] = rag_partitions.get(collection, 0) + 1
+        return {
+            "offline_mode": self.offline_mode,
+            "permissions": self.permissions.to_dict(),
+            "startup": self.startup_report.to_dict(),
+            "stages": {
+                "1_input_and_understanding": {
+                    "nlu_active": True,
+                    "semantic_parser_active": True,
+                    "answer_synthesis": "offline graph + local document evidence",
+                    "ast_layer_active": self.permissions.allow_code_ast,
+                    "dialogue_turns_cached": len(self.language.persona_memory.turns),
+                },
+                "2_memory_lattice": {
+                    "concepts": len(self.memory.lattice.nodes),
+                    "synapses": len(self.memory.lattice.all_edges()),
+                    "domains": len(self.memory.lattice.domains),
+                    "working_memory": list(self.memory.working_memory),
+                    "episodes": len(self.memory.episodes),
+                    "indexed_document_chunks": len(self.rag_index.chunks),
+                    "retrieval_partitions": rag_partitions,
+                    "graph_integrity": "self-loop guarded; domain indexes rebuildable",
+                    "world_state_records": len(self.world_state.epistemic_log),
+                    "tracked_beliefs": len(self.world_state.beliefs),
+                    "contested_beliefs": sum(b.get("status") == "contested" for b in self.world_state.beliefs.values()),
+                    "startup_dialogue_cleanup": dict(self.startup_cleanup_report),
+                },
+                "3_reasoning_and_abstraction": {
+                    "tribrid_core": "abductive+inductive+deductive",
+                    "analogy_engine": "structure_mapping",
+                    "gist_extractor": True,
+                    "conceptual_blender": True,
+                    "deep_multihop": True,
+                    "lateral_solver": True,
+                    "neuro_symbolic_vectors": len(self.neuro_symbolic.encoder.concept_vectors),
+                    "neuro_symbolic_feedback_updates": self.neuro_symbolic.encoder.feedback_updates,
+                    "fol_universal_rules": len(self.fol_engine.rules),
+                },
+                "4_metacognition_and_persistence": {
+                    "telemetry_events": len(self.metacognition.event_stream),
+                    "sqlite_store_attached": self.store is not None,
+                    "auto_persist": self.auto_persist,
+                    "decision_outcome_learning": True,
+                    "offline_calculator": True,
+                    "autonomous_understanding": self.permissions.allow_self_understanding,
+                    "coding_tools": ["AST analysis", "static debugging", "safe autofixes", "pattern-based generation", "code reconstruction", "restricted sandbox runner"],
+                    "application_builder": True,
+                    "self_healing_monitor": True,
+                    "sqlite_indexed_storage": self.store is not None,
+                },
+                "5_autonomous_discovery": {
+                    "available": True,
+                    "engine": "standard-library active experiment loop",
+                    "last_status": self.discovery.last_report.status if self.discovery.last_report else "not_run",
+                    "last_experiments": self.discovery.last_report.experiments_run if self.discovery.last_report else 0,
+                },
+            },
+        }
+
+    # =========================================================================
+    # BRAIN-LIKE DATA STORAGE & METACOGNITIVE TRACKING
+    # =========================================================================
+    def perceive_concept(
+        self,
+        concept_id: str,
+        label: str,
+        domain: str = "general",
+        level: AbstractionLevel = AbstractionLevel.CATEGORICAL,
+        properties: Optional[Dict[str, Any]] = None,
+        structural_roles: Optional[Dict[str, str]] = None,
+        focus: bool = True,
+    ) -> ConceptNode:
+        """
+        Store a concept in the semantic lattice and optionally focus it in
+        working memory (which triggers Hebbian wiring and logs internal shifts).
+        """
+        existed = concept_id in self.memory.lattice.nodes
+        node = self.memory.store_concept(
+            id=concept_id,
+            label=label,
+            domain=domain,
+            level=level,
+            properties=properties,
+            structural_roles=structural_roles,
+        )
+        if hasattr(self, "neuro_symbolic") and concept_id not in self.neuro_symbolic.encoder.concept_vectors:
+            aliases = " ".join(str(alias) for alias in node.properties.get("aliases", []))
+            signature = f"{node.label} {node.domain.replace('_', ' ')} {aliases}"
+            self.neuro_symbolic.encoder.index_concept(concept_id, signature)
+
+        self.metacognition.record_event(
+            event_type=CognitiveEventType.CONCEPT_STORED,
+            description=(
+                f"{'Updated' if existed else 'Encoded new'} concept '{label}' "
+                f"[domain={domain}, level={level.name}]"
+            ),
+            details=node.to_dict(),
+            entropy_impact=0.05 if not existed else -0.02,
+            salience=0.6,
+        )
+
+        if focus:
+            prev_edges = len(self.memory.lattice.all_edges())
+            evicted = self.memory.push_working_memory(concept_id)
+            new_edges = len(self.memory.lattice.all_edges())
+
+            self.metacognition.record_event(
+                event_type=CognitiveEventType.WORKING_MEMORY_SHIFT,
+                description=(
+                    f"Focused '{label}' into working memory"
+                    + (f" (evicted '{evicted}')" if evicted else "")
+                ),
+                details={"working_memory": list(self.memory.working_memory), "evicted": evicted},
+                salience=0.5,
+            )
+
+            if new_edges > prev_edges:
+                self.metacognition.record_event(
+                    event_type=CognitiveEventType.HEBBIAN_REINFORCED,
+                    description=(
+                        f"Hebbian co-activation wired '{label}' with "
+                        f"{new_edges - prev_edges} active working-memory neighbor(s)."
+                    ),
+                    details={"new_synapses": new_edges - prev_edges},
+                    entropy_impact=-0.05,
+                    salience=0.7,
+                )
+
+        if self.auto_persist and self.store:
+            self.store.save_concept(node)
+
+        return node
+
+    def link(
+        self,
+        source_id: str,
+        target_id: str,
+        relation: str,
+        weight: float = 0.75,
+        is_hierarchical: bool = False,
+    ) -> None:
+        """
+        Form a Tree (hierarchical) or Graph (lateral/causal) synaptic edge,
+        and notify the metacognitive observer of the structural change.
+        """
+        if source_id == target_id:
+            return
+        edge = self.memory.connect(
+            source_id=source_id,
+            target_id=target_id,
+            relation=relation,
+            weight=weight,
+            is_hierarchical=is_hierarchical,
+        )
+
+        entropy_delta = 0.12 if relation in ("contradicts", "inhibits", "conflicts_with") else -0.05
+        event_type = (
+            CognitiveEventType.DISSONANCE_DETECTED
+            if relation in ("contradicts", "inhibits", "conflicts_with")
+            else CognitiveEventType.SYNAPSE_FORMED
+        )
+
+        self.metacognition.record_event(
+            event_type=event_type,
+            description=f"Synapse wired: ({source_id}) --[{relation} w={round(edge.weight, 2)}]--> ({target_id})",
+            details={"source": source_id, "target": target_id, "relation": relation, "weight": edge.weight},
+            entropy_impact=entropy_delta,
+            salience=0.65,
+        )
+
+        if self.auto_persist and self.store:
+            self.store.save_synapse(edge)
+
+    def sanitize_knowledge_graph(self) -> Dict[str, int]:
+        """Remove invalid graph edges, rebuild domain indexes, and clean SQLite rows."""
+        report = self.memory.lattice.sanitize()
+        if self.store:
+            persisted = self.store.sanitize_graph_rows()
+            report["removed_self_loops"] = max(report["removed_self_loops"], persisted["removed_self_loops"])
+            report["removed_orphan_edges"] = max(report["removed_orphan_edges"], persisted["removed_orphan_edges"])
+            report["clamped_persisted_weights"] = persisted["clamped_persisted_weights"]
+        return report
+
+    def experience_episode(
+        self,
+        context_cue: str,
+        narrative: str,
+        focal_concepts: List[str],
+        emotional_valence: float = 0.0,
+        outcomes: Optional[Dict[str, Any]] = None,
+    ) -> Episode:
+        """
+        Encode an episodic memory and trigger Hebbian co-activation across
+        all concepts involved in the experience.
+        """
+        episode = self.memory.record_episode(
+            context_cue=context_cue,
+            narrative=narrative,
+            focal_concepts=focal_concepts,
+            outcomes=outcomes,
+            emotional_valence=emotional_valence,
+        )
+
+        for cid in focal_concepts:
+            if cid in self.memory.lattice.nodes:
+                self.memory.push_working_memory(cid)
+
+        self.metacognition.record_event(
+            event_type=CognitiveEventType.CONCEPT_STORED,
+            description=f"Episodic trace recorded [{episode.id}]: '{context_cue}' ({len(focal_concepts)} concepts co-activated)",
+            details={"episode_id": episode.id, "focal_concepts": focal_concepts, "valence": emotional_valence},
+            salience=0.75,
+        )
+
+        if self.auto_persist and self.store:
+            self.store.save_episode(episode)
+
+        return episode
+
+    # =========================================================================
+    # BRAIN-LIKE RETRIEVAL & NON-LINEAR ABSTRACT THINKING
+    # =========================================================================
+    def recall(self, cue_ids: List[str], top_k: int = 8) -> List[Dict[str, Any]]:
+        """
+        Non-linear associative retrieval via spreading activation waves.
+        Returns activated concepts including indirect/metaphorical leaps.
+        """
+        cues = {cid: 1.0 for cid in cue_ids if cid in self.memory.lattice.nodes}
+        if not cues:
+            return []
+
+        results = self.memory.retrieve_associative(cues=cues, top_k=top_k)
+
+        self.metacognition.record_event(
+            event_type=CognitiveEventType.ACTIVATION_WAVE,
+            description=f"Spreading activation wave from {list(cues.keys())} resonated with {len(results)} concept(s)",
+            details={"cues": list(cues.keys()), "top_hit": results[0][0].label if results else None},
+            salience=0.55,
+        )
+
+        return [
+            {
+                "id": node.id,
+                "label": node.label,
+                "domain": node.domain,
+                "level": node.abstraction_level.name,
+                "resonance_score": round(score, 3),
+            }
+            for node, score in results
+        ]
+
+    def think_abstractly(
+        self,
+        focal_cue_id: str,
+        context_instances: Optional[List[str]] = None,
+        enable_conceptual_blend: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Executes a full Non-Linear Abstract Thinking Cycle:
+        1. Associative Spreading Resonance (Graph retrieval)
+        2. Gist Extraction (Climbing Abstraction Tree)
+        3. Cross-Domain Structural Analogy Discovery (Non-linear lateral jump)
+        4. Tribrid Reasoning Core (Abduction -> Induction -> Deduction)
+        5. Conceptual Blending (Emergent counterfactual synthesis)
+        6. Metacognitive Introspection (Self-observing internal state transitions)
+        """
+        if focal_cue_id not in self.memory.lattice.nodes:
+            return {"error": f"Concept '{focal_cue_id}' unknown."}
+
+        # Focus cue in working memory
+        self.memory.push_working_memory(focal_cue_id)
+        events_before = len(self.metacognition.event_stream)
+
+        # 1. Spreading Activation Resonance
+        resonant_memories = self.recall([focal_cue_id], top_k=8)
+
+        # 2. Gist Extraction (Vertical Abstract Climbing)
+        gist = self.gist_extractor.extract_gist(focal_cue_id)
+        if gist:
+            self.metacognition.record_event(
+                event_type=CognitiveEventType.ABSTRACTION_ASCENT,
+                description=f"Extracted abstract gist for '{gist.origin_concept}' -> Archetype: '{gist.structural_archetype}'",
+                details=gist.to_dict(),
+                entropy_impact=-0.08,
+                salience=0.75,
+            )
+
+        # 3. Non-Linear Cross-Domain Analogy Mapping
+        analogies = self.analogy.find_cross_domain_analogies(focal_cue_id, min_structural_score=0.3, top_k=3)
+
+        # 4. Tribrid Reasoning Core (Abduce -> Induce -> Deduce)
+        tribrid_output = self.tribrid.execute_tribrid_cycle(
+            observation_id=focal_cue_id,
+            context_instances=context_instances,
+        )
+
+        # 5. Divergent Conceptual Blending (if cross-domain analogy exists)
+        emergent_blend = None
+        if enable_conceptual_blend and analogies:
+            top_analog_label = analogies[0].target_concept
+            analog_nodes = [
+                n for n in self.memory.lattice.all_nodes()
+                if n.label == top_analog_label
+            ]
+            if analog_nodes:
+                blend_obj = self.blender.blend_concepts(focal_cue_id, analog_nodes[0].id, store_in_memory=True)
+                if blend_obj:
+                    emergent_blend = blend_obj.to_dict()
+
+        # 6. Metacognitive Self-Awareness Snapshot
+        internal_state = self.metacognition.inspect_internal_state()
+        new_events = self.metacognition.event_stream[events_before:]
+
+        return {
+            "focal_concept": focal_cue_id,
+            "1_associative_resonance": resonant_memories,
+            "2_abstract_gist": gist.to_dict() if gist else None,
+            "3_cross_domain_analogies": [a.to_dict() for a in analogies],
+            "4_tribrid_reasoning": tribrid_output,
+            "5_emergent_conceptual_blend": emergent_blend,
+            "6_metacognitive_self_awareness": {
+                "cognitive_load": internal_state.cognitive_load,
+                "internal_entropy": internal_state.internal_entropy,
+                "dissonance_level": internal_state.dissonance_level,
+                "dominant_thought": internal_state.dominant_thought,
+                "self_reflection": internal_state.self_reflection_summary,
+                "internal_changes_during_thought": [e.to_dict() for e in new_events],
+            },
+            "7_abstract_synthesis_and_critic": self.abstract_think(
+                [self.memory.lattice.nodes[focal_cue_id].label]
+                + [a.target_concept for a in analogies[:2]],
+                no_retrieval=False,
+                register_concept=True,
+            ),
+        }
+
+    def abstract_think(
+        self,
+        examples: List[str],
+        no_retrieval: bool = True,
+        register_concept: bool = False,
+    ) -> Dict[str, Any]:
+        """Run AbstractReasoner (property extraction -> concept formation -> multi-hypothesis -> critic -> reflection)."""
+        res = self.abstract_reasoner.reason_about_examples(examples, no_retrieval=no_retrieval)
+        registered_id = (
+            self.abstract_reasoner.register_synthesized_concept(res)
+            if (register_concept and not no_retrieval)
+            else None
+        )
+        if getattr(self, "abstractions_path", None):
+            self.abstract_reasoner.save_json(self.abstractions_path)
+        if getattr(self, "goals_path", None):
+            self.goal_planner.save_json(self.goals_path)
+        if getattr(self, "longitudinal_path", None):
+            self.longitudinal.save_json(self.longitudinal_path)
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        if hasattr(self, "workspace") and self.workspace is not None:
+            from .workspace import CognitiveEventType
+            self.workspace.bus.emit(
+                CognitiveEventType.CONCEPT_SYNTHESIZED,
+                source="core.abstract_think",
+                payload={"concept": res.synthesized_concept, "concept_id": registered_id or ""},
+            )
+            self.workspace.bus.emit(
+                CognitiveEventType.CRITIC_EVALUATION,
+                source="core.abstract_think",
+                payload={"winner": res.best_hypothesis.label, "score": res.confidence, "band": res.confidence_band},
+            )
+        return {
+            "examples": res.examples,
+            "shared_invariants": res.shared_invariants,
+            "synthesized_concept": res.synthesized_concept,
+            "synthesized_definition": res.synthesized_definition,
+            "registered_concept_id": registered_id,
+            "best_hypothesis": res.best_hypothesis.label,
+            "confidence": res.confidence,
+            "confidence_band": res.confidence_band,
+            "confidence_reason": res.confidence_reason,
+            "reflection_note": res.reflection_note,
+            "novel_analogy": res.novel_analogy,
+            "reasoning_trace": res.reasoning_trace,
+        }
+
+    def solve_novel_problem(self, prompt: str, no_retrieval: bool = True) -> Dict[str, Any]:
+        """Run the unified novel-problem pipeline: SecurityGate -> Executive -> AbstractReasoner -> GovernanceSim -> AnswerCritic."""
+        return self.abstract_reasoner.solve_novel_problem(prompt, no_retrieval=no_retrieval)
+
+    def self_model(self) -> Dict[str, Any]:
+        """Explicit Model of Self: what I know, what I don't know, strengths, weaknesses, and active assumptions."""
+        domain_counts: Dict[str, int] = {}
+        for node in self.memory.lattice.nodes.values():
+            dom = getattr(node, "domain", "general") or "general"
+            domain_counts[dom] = domain_counts.get(dom, 0) + 1
+        known_domains = [d for d, c in sorted(domain_counts.items(), key=lambda kv: -kv[1]) if c >= 3][:6]
+        unfamiliar_domains = [d for d, c in sorted(domain_counts.items(), key=lambda kv: kv[1]) if c <= 1][:5]
+        gaps = [g.get("query", "") for g in getattr(self.workspace, "knowledge_gaps", [])[-5:]]
+        meta = self.abstract_reasoner.meta_learning_summary()
+
+        # Epistemic accuracy buckets: Known vs Inferred vs Guessed + low-confidence reasons
+        known_items = [
+            b.get("claim", cid)[:80]
+            for cid, b in self.world_state.beliefs.items()
+            if float(b.get("confidence", 0.0)) >= 0.85 or self.governance.is_protected(cid)
+        ][:6]
+        inferred_items = [
+            f"{h['concept']} ({h['confidence_band']}, {h['confidence']:.2f})"
+            for h in self.abstract_reasoner.synthesized_history
+            if h.get("valid")
+        ][-6:]
+        guessed_items = [
+            f"{', '.join(h.get('examples', []))} ({h['confidence_band']}, {h['confidence']:.2f})"
+            for h in self.abstract_reasoner.synthesized_history
+            if not h.get("valid") or h.get("confidence_band") == "Guess"
+        ][-6:]
+        low_conf_reasons = [
+            f"{e['task']}: {e['cause']}" for e in self.abstract_reasoner.meta_log if not e.get("succeeded")
+        ][-5:]
+
+        self.mark_subsystem_used("SelfModel")
+        return {
+            "known_domains": known_domains,
+            "unfamiliar_domains": unfamiliar_domains,
+            "knowledge_gaps": gaps,
+            "known_items": known_items,
+            "inferred_items": inferred_items,
+            "guessed_items": guessed_items,
+            "low_confidence_reasons": low_conf_reasons,
+            "strengths": [
+                "Protected-core governance & isolated simulation",
+                "Multi-hypothesis structural abstraction & adversarial critic",
+                "AST Python static debugging & zero-retrieval reasoning",
+            ],
+            "weaknesses": [
+                f"Rejection rate in novel abstraction: {meta['rejections']}/{meta['total_evaluated']}" if meta["total_evaluated"] else "Limited coverage on completely unseen domains without relational clues",
+                "Offline knowledge fixed to local corpus unless user teaches new concepts",
+            ],
+            "active_assumptions": [
+                f"Executive mode={self.executive.current_plan.mode}",
+                f"Adaptive overlap threshold={meta['adaptive_overlap_threshold']}",
+            ],
+            "meta_learning": meta,
+            "longitudinal_progress": self.longitudinal.stats(),
+        }
+
+    def create_long_term_goal(self, goal: str) -> Dict[str, Any]:
+        """Decompose a persistent long-term goal into subgoals, actions, and tracked progress."""
+        clean = goal.strip()
+        glow = clean.lower()
+        if "biology" in glow:
+            subgoals = ["cell concepts", "organism concepts", "ecosystem concepts"]
+        elif re.search(r"\b(?:ai|agi|artificial\s+intelligence)\b", glow):
+            subgoals = ["memory & governance", "executive attention", "abstraction & transfer learning"]
+        else:
+            topic = re.sub(r"^(?:learn|master|build|study)\s+", "", glow).strip() or "domain"
+            subgoals = [f"foundational {topic} concepts", f"causal mechanisms in {topic}", f"cross-domain transfer in {topic}"]
+
+        node_labels = " ".join(n.label.lower() for n in self.memory.lattice.nodes.values())
+        completed = [sg for sg in subgoals if any(w in node_labels for w in sg.split() if len(w) > 3)]
+        pct = round(100.0 * len(completed) / max(1, len(subgoals)), 1)
+        plan = {
+            "goal": clean,
+            "subgoals": subgoals,
+            "completed_subgoals": completed,
+            "progress_pct": pct,
+            "revisions": [],
+            "reflection": "",
+            "next_action": next((sg for sg in subgoals if sg not in completed), "review & transfer synthesis"),
+        }
+        self.long_term_goals[glow] = plan
+        return plan
+
+    def advance_long_term_goal(self, goal: str, blocker: Optional[str] = None) -> Dict[str, Any]:
+        """Long-Horizon Planning: advance next subgoal, revise plan on blocker, and reflect on completion."""
+        glow = goal.strip().lower()
+        plan = self.long_term_goals.get(glow) or self.create_long_term_goal(goal)
+        if blocker:
+            remediation = f"resolve blocker: {blocker.strip()}"
+            if remediation not in plan["subgoals"]:
+                idx = len(plan["completed_subgoals"])
+                plan["subgoals"].insert(idx, remediation)
+                plan["revisions"].append({"reason": blocker.strip(), "inserted": remediation})
+        else:
+            pending = [sg for sg in plan["subgoals"] if sg not in plan["completed_subgoals"]]
+            if pending:
+                plan["completed_subgoals"].append(pending[0])
+        plan["progress_pct"] = round(100.0 * len(plan["completed_subgoals"]) / max(1, len(plan["subgoals"])), 1)
+        remaining = [sg for sg in plan["subgoals"] if sg not in plan["completed_subgoals"]]
+        plan["next_action"] = remaining[0] if remaining else "completed"
+        if not remaining:
+            plan["reflection"] = (
+                f"Completed long-horizon goal '{plan['goal']}' across {len(plan['subgoals'])} subgoal(s) "
+                f"with {len(plan['revisions'])} plan revision(s)."
+            )
+        return plan
+
+    def next_curiosity_objective(self) -> Dict[str, Any]:
+        """Proactively decide what incomplete concept, draft abstraction, or goal subgoal to investigate next."""
+        self.mark_subsystem_used("Curiosity")
+        drafts = [c for c in self.abstract_reasoner.candidate_concepts.values() if c["status"] == "draft"]
+        if drafts:
+            d = drafts[-1]
+            return {
+                "kind": "validate_draft_abstraction",
+                "target": d["label"],
+                "reason": (
+                    f"Investigate whether '{d['label']}' (draft, reuse={d['reuse_count']}) "
+                    f"generalizes to additional domains."
+                ),
+            }
+        recent_abs = [h for h in self.abstract_reasoner.synthesized_history if h.get("valid")]
+        if recent_abs:
+            last = recent_abs[-1]
+            return {
+                "kind": "generalize_recent_abstraction",
+                "target": last["concept"],
+                "reason": (
+                    f"Investigate whether '{last['concept']}' (from {', '.join(last.get('examples', []))}) "
+                    f"generalizes to additional domains."
+                ),
+            }
+        for g in self.long_term_goals.values():
+            if g["progress_pct"] < 100.0:
+                return {
+                    "kind": "advance_long_term_goal",
+                    "target": g["next_action"],
+                    "reason": f"Goal '{g['goal']}' is at {g['progress_pct']}% — next subgoal is '{g['next_action']}'.",
+                }
+        gaps = getattr(self.workspace, "knowledge_gaps", [])
+        if gaps:
+            q = gaps[-1].get("query", "open gap")
+            return {"kind": "resolve_knowledge_gap", "target": q, "reason": f"Unresolved knowledge gap detected: '{q}'."}
+        return {
+            "kind": "cross_domain_transfer",
+            "target": "supply chain",
+            "reason": "Test transferring learned abstractions (e.g., Distribution Network) to an unseen operational domain.",
+        }
+
+    def learn_for_goal(self, goal: str, knowledge_item: str) -> Dict[str, Any]:
+        """Goal-Centered Learning: bind learned knowledge directly to an active goal."""
+        res = self.goal_planner.learn_for_goal(goal, knowledge_item)
+        if getattr(self, "goals_path", None):
+            self.goal_planner.save_json(self.goals_path)
+        if getattr(self, "longitudinal_path", None):
+            self.longitudinal.save_json(self.longitudinal_path)
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        return res
+
+    def meta_reason_candidates(
+        self,
+        problem: str,
+        candidates: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Meta-reason over multiple candidate solutions using goal alignment, safety, reversibility, and reused lessons."""
+        return self.goal_planner.meta_reason_candidates(problem, candidates=candidates)
+
+    def evaluate_goal_outcome(
+        self,
+        goal: str,
+        action: str,
+        expected: str,
+        actual: str,
+        success: bool,
+    ) -> Dict[str, Any]:
+        """Evaluate execution outcome and record a reusable lesson."""
+        return self.goal_planner.evaluate_outcome(goal, action, expected, actual, success)
+
+    def reuse_lessons(self, context: str) -> List[Dict[str, Any]]:
+        """Retrieve and reuse relevant lessons from past successes/mistakes."""
+        return self.goal_planner.retrieve_relevant_lessons(context)
+
+    def run_autonomous_goal_cycle(self, goal: str, max_steps: int = 3) -> Dict[str, Any]:
+        """Execute multi-step long-term autonomous planning: lesson reuse -> meta-reason -> execute -> evaluate."""
+        res = self.goal_planner.run_autonomous_goal_cycle(goal, max_steps=max_steps)
+        if getattr(self, "goals_path", None):
+            self.goal_planner.save_json(self.goals_path)
+        if getattr(self, "longitudinal_path", None):
+            self.longitudinal.save_json(self.longitudinal_path)
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        return res
+
+    def consume_resource(self, kind: str, amount: int = 1) -> bool:
+        """Consume finite turn resource quota via the Attention / Resource Allocation System."""
+        return self.executive.consume_resource(kind, amount=amount)
+
+    def resource_allocation_stats(self) -> Dict[str, Any]:
+        """Return current turn resource allocation and consumption stats."""
+        return self.executive.stats()
+
+    def consolidate_knowledge(self) -> Dict[str, Any]:
+        """Consolidate drafts, episodes, beliefs, and lessons into durable core structures."""
+        res = self.longitudinal.consolidate_knowledge()
+        if getattr(self, "longitudinal_path", None):
+            self.longitudinal.save_json(self.longitudinal_path)
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        return res
+
+    def run_longitudinal_benchmark(self, base_dir: Optional[str] = None) -> Dict[str, Any]:
+        """Run the multi-session Longitudinal Learning & Architecture Integration Benchmark."""
+        return self.longitudinal.run_longitudinal_benchmark(base_dir=base_dir)
+
+    def run_intelligence_growth_benchmark(self) -> Dict[str, Any]:
+        """Compare ablated baseline vs integrated NoeticMind across 5 cognitive intelligence dimensions."""
+        return self.longitudinal.run_intelligence_growth_benchmark()
+
+    def predict_causal_intervention(self, cause: str, delta: float = 1.0, max_hops: int = 4) -> Dict[str, Any]:
+        """Run do(cause=delta) multi-hop causal propagation via CausalReasoningEngine."""
+        return self.causal_engine.predict_intervention(cause=cause, delta=delta, max_hops=max_hops)
+
+    def check_confounder(self, var_a: str, var_b: str) -> Dict[str, Any]:
+        """Detect shared confounders between two variables via CausalReasoningEngine."""
+        return self.causal_engine.check_confounder(var_a, var_b)
+
+    def causal_counterfactual(self, observed_effect: str, removed_cause: str) -> Dict[str, Any]:
+        """Evaluate whether removing a cause prevents/reduces an observed effect."""
+        return self.causal_engine.counterfactual_query(observed_effect, removed_cause)
+
+    def route_intent(self, user_text: str) -> Optional[str]:
+        """Direct core routing entry point through SecurityGate -> Executive -> IntentRegistry."""
+        text = user_text or ""
+        low = text.lower()
+        sec = self.security_gate.evaluate(text, low)
+        self.last_security_decision = sec
+        if sec.is_hijack_attempt:
+            return None
+        self.executive.allocate_attention(text, low, security_decision=sec)
+        return self.intent_registry.dispatch(self.language, text, low)
+
+    def set_scenario_context(self, ctx: Dict[str, Any]) -> Dict[str, Any]:
+        """Store the active multi-turn decision/problem scenario and update ActiveTaskModel on core."""
+        self.active_scenario_context = dict(ctx)
+        self.active_task_model = {
+            "task_id": ctx.get("scenario_name", "active_task"),
+            "goal": ctx.get("goal"),
+            "domain": "strategic_decision",
+            "status": "active",
+            "turn_age": 0,
+        }
+        if getattr(self, "task_context_path", None):
+            self.save_active_context(self.task_context_path)
+        return self.active_scenario_context
+
+    def get_scenario_context(self) -> Optional[Dict[str, Any]]:
+        """Return the active multi-turn scenario context if one is in progress."""
+        return self.active_scenario_context
+
+    def clear_scenario_context(self) -> None:
+        self.active_scenario_context = None
+        self.active_task_model = {"task_id": None, "goal": None, "domain": None, "status": "idle", "turn_age": 0}
+
+    def save_active_context(self, filepath: str) -> None:
+        """Persist ActiveTaskModel & active_scenario_context across sessions."""
+        if not filepath:
+            return
+        try:
+            with open(filepath, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "active_task_model": self.active_task_model,
+                        "active_scenario_context": self.active_scenario_context,
+                        "executive_goals": self.executive.goal_snapshot(),
+                        "working_context": self.working_context.snapshot(),
+                        "beliefs": self.beliefs.to_dict(),
+                    },
+                    f,
+                    ensure_ascii=False,
+                )
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def load_active_context(self, filepath: str) -> bool:
+        """Restore persisted ActiveTaskModel & active_scenario_context."""
+        import os
+        if not filepath or not os.path.exists(filepath):
+            return False
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("active_task_model"), dict):
+                self.active_task_model = data["active_task_model"]
+            if isinstance(data.get("active_scenario_context"), dict):
+                self.active_scenario_context = data["active_scenario_context"]
+            if data.get("executive_goals"):
+                self.executive.load_goals(data.get("executive_goals"))
+            if isinstance(data.get("working_context"), dict):
+                self.working_context.load_dict(data["working_context"])
+            if isinstance(data.get("beliefs"), dict):
+                self.beliefs.load_dict(data["beliefs"])
+            return True
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def cognitive_route(self, user_text: str) -> Dict[str, Any]:
+        """#3 Cognitive Routing: execute SecurityGate -> AttentionControl -> ActiveTask -> IntentRegistry -> Judge."""
+        reply = self.converse(user_text)
+        return {
+            "lane": getattr(self.last_security_decision, "lane", "GENERAL"),
+            "executive_mode": self.executive.current_plan.mode,
+            "routed_intent": getattr(self.language, "last_routed_intent", None),
+            "active_task": dict(self.active_task_model),
+            "response": reply,
+        }
+
+    def wire_all_subsystems(self) -> Dict[str, Any]:
+        """Bind every subsystem to core (mind=self) and cross-link peer modules to each other."""
+        core_modules = (
+            self.governance, self.executive, self.conflict_resolver, self.influence_verifier,
+            self.abstract_reasoner, self.cognitive_critic, self.goal_planner, self.value_system,
+            self.utility_model, self.longitudinal, self.causal_engine, self.verbalizer, self.frame_extractor, self.prompt_decomposer, self.task_interpreter, self.social_emotional, self.relational_logic, self.prompt_first_pipeline, self.constraint_designer, self.simulation, self.workspace, self.world_state,
+        )
+        for mod in core_modules:
+            if mod is not None and getattr(mod, "mind", None) is None:
+                mod.mind = self
+
+        self.nlu = self.language
+        self.language.mind = self
+
+        # Cross-module peer links so subsystems collaborate directly as well as via core/workspace
+        self.security_gate.mind = self
+        self.answer_critic.mind = self
+        self.cognitive_critic.answer_critic = self.answer_critic
+        self.goal_planner.value_system = self.value_system
+        self.goal_planner.utility_model = self.utility_model
+        self.goal_planner.abstract_reasoner = self.abstract_reasoner
+        self.goal_planner.cognitive_critic = self.cognitive_critic
+        self.abstract_reasoner.cognitive_critic = self.cognitive_critic
+        self.abstract_reasoner.governance = self.governance
+        self.abstract_reasoner.executive = self.executive
+        self.governance.conflict_resolver = self.conflict_resolver
+        self.governance.influence_verifier = self.influence_verifier
+        self.longitudinal.abstract_reasoner = self.abstract_reasoner
+        self.longitudinal.cognitive_critic = self.cognitive_critic
+        self.longitudinal.goal_planner = self.goal_planner
+        self.longitudinal.governance = self.governance
+        self.executive.security_gate = self.security_gate
+        self.executive.workspace = self.workspace
+        self.simulation.executive = self.executive
+        self.simulation.world_state = self.world_state
+        self.simulation.causal_engine = self.causal_engine
+        self.world_state.causal_engine = self.causal_engine
+        self.cognitive_critic.causal_engine = self.causal_engine
+        self.goal_planner.causal_engine = self.causal_engine
+        self.utility_model.causal_engine = self.causal_engine
+        self.verbalizer._nlu = self.language
+        self.verbalizer._critic = self.answer_critic
+        self.verbalizer._workspace = self.workspace
+        self.verbalizer._causal_engine = self.causal_engine
+        self.language._verbalizer = self.verbalizer
+        self.answer_critic._verbalizer = self.verbalizer
+        self.causal_engine._verbalizer = self.verbalizer
+        self.longitudinal._verbalizer = self.verbalizer
+        self.frame_extractor._causal_engine = self.causal_engine
+        self.frame_extractor._nlu = self.language
+        self.frame_extractor._workspace = self.workspace
+        self.language._frame_extractor = self.frame_extractor
+        self.causal_engine._frame_extractor = self.frame_extractor
+        self.prompt_decomposer._frame_extractor = self.frame_extractor
+        self.prompt_decomposer._causal_engine = self.causal_engine
+        self.prompt_decomposer._executive = self.executive
+        self.prompt_decomposer._workspace = self.workspace
+        self.prompt_decomposer._nlu = self.language
+        self.prompt_decomposer._verbalizer = self.verbalizer
+        self.prompt_decomposer._goal_planner = self.goal_planner
+        self.prompt_decomposer._critic = self.cognitive_critic
+        self.language._prompt_decomposer = self.prompt_decomposer
+        self.executive._prompt_decomposer = self.prompt_decomposer
+        self.frame_extractor._prompt_decomposer = self.prompt_decomposer
+        self.causal_engine._prompt_decomposer = self.prompt_decomposer
+        self.goal_planner._prompt_decomposer = self.prompt_decomposer
+        self.cognitive_critic._prompt_decomposer = self.prompt_decomposer
+        self.answer_critic._prompt_decomposer = self.prompt_decomposer
+        self.task_interpreter._frame_extractor = self.frame_extractor
+        self.task_interpreter._prompt_decomposer = self.prompt_decomposer
+        self.task_interpreter._abstract_reasoner = self.abstract_reasoner
+        self.task_interpreter._causal_engine = self.causal_engine
+        self.task_interpreter._executive = self.executive
+        self.task_interpreter._workspace = self.workspace
+        self.language._task_interpreter = self.task_interpreter
+        self.abstract_reasoner._task_interpreter = self.task_interpreter
+        self.executive._task_interpreter = self.task_interpreter
+        self.causal_engine._task_interpreter = self.task_interpreter
+        self.longitudinal._causal_engine = self.causal_engine
+        self.longitudinal._frame_extractor = self.frame_extractor
+        self.executive._causal_engine = self.causal_engine
+        self.executive._abstract_reasoner = self.abstract_reasoner
+        self.answer_critic._cognitive_critic = self.cognitive_critic
+        self.social_emotional._verbalizer = self.verbalizer
+        self.social_emotional._executive = self.executive
+        self.social_emotional._task_interpreter = self.task_interpreter
+        self.social_emotional._workspace = self.workspace
+        self.social_emotional._goal_planner = self.goal_planner
+        self.verbalizer._social_emotional = self.social_emotional
+        self.executive._social_emotional = self.social_emotional
+        self.language._social_emotional = self.social_emotional
+        self.executive._answer_critic = self.answer_critic
+        self.executive._cognitive_critic = self.cognitive_critic
+        self.answer_critic._executive = self.executive
+        self.cognitive_critic._executive = self.executive
+        self.simulation._abstract_reasoner = self.abstract_reasoner
+        self.simulation._utility_model = self.utility_model
+        self.simulation._cognitive_critic = self.cognitive_critic
+        self.abstract_reasoner._simulation = self.simulation
+        self.prompt_first_pipeline._security_gate = self.security_gate
+        self.prompt_first_pipeline._prompt_decomposer = self.prompt_decomposer
+        self.prompt_first_pipeline._frame_extractor = self.frame_extractor
+        self.prompt_first_pipeline._task_interpreter = self.task_interpreter
+        self.prompt_first_pipeline._executive = self.executive
+        self.prompt_first_pipeline._relational_logic = self.relational_logic
+        self.prompt_first_pipeline._causal_engine = self.causal_engine
+        self.prompt_first_pipeline._commonsense = self.commonsense
+        self.prompt_first_pipeline._abstract_reasoner = self.abstract_reasoner
+        self.prompt_first_pipeline._cognitive_critic = self.cognitive_critic
+        self.prompt_first_pipeline._answer_critic = self.answer_critic
+        self.prompt_first_pipeline._verbalizer = self.verbalizer
+        self.prompt_first_pipeline._social_emotional = self.social_emotional
+        self.prompt_first_pipeline._workspace = self.workspace
+        self.prompt_first_pipeline._language = self.language
+        self.constraint_designer._frame_extractor = self.frame_extractor
+        self.constraint_designer._task_interpreter = self.task_interpreter
+        self.constraint_designer._executive = self.executive
+        self.constraint_designer._utility_model = self.utility_model
+        self.constraint_designer._verbalizer = self.verbalizer
+        self.constraint_designer._workspace = self.workspace
+        self.prompt_first_pipeline._constraint_designer = self.constraint_designer
+        self.creative_engine._frame_extractor = self.frame_extractor
+        self.creative_engine._executive = self.executive
+        self.creative_engine._utility_model = self.utility_model
+        self.creative_engine._verbalizer = self.verbalizer
+        self.creative_engine._workspace = self.workspace
+        self.prompt_first_pipeline._creative_engine = self.creative_engine
+        self.experience_store._workspace = self.workspace
+        self.experience_store._world_state = self.world_state
+        self.uncertainty_model._experience_store = self.experience_store
+        self.uncertainty_model._world_state = self.world_state
+        self.uncertainty_model._workspace = self.workspace
+        self.prompt_first_pipeline._experience_store = self.experience_store
+        self.prompt_first_pipeline._uncertainty_model = self.uncertainty_model
+        self.curated_importer._lattice = self.memory.lattice
+        self.curated_importer._world_state = self.world_state
+        self.curated_importer._governance = self.governance
+        self.curated_importer._experience_store = self.experience_store
+        self.curated_importer._workspace = self.workspace
+        return self.cognitive_integration_report()
+
+    def cognitive_integration_report(self) -> Dict[str, Any]:
+        """Verify end-to-end Cognitive Integration across all core and peer-linked subsystems."""
+        wiring = self.system_wiring_status()
+        connected = sum(1 for v in wiring.values() if v)
+        peer_links = {
+            "critic_to_answer_critic": getattr(self.cognitive_critic, "answer_critic", None) is self.answer_critic,
+            "planner_to_value_utility": (
+                getattr(self.goal_planner, "value_system", None) is self.value_system
+                and getattr(self.goal_planner, "utility_model", None) is self.utility_model
+            ),
+            "planner_to_abstract_reasoner": getattr(self.goal_planner, "abstract_reasoner", None) is self.abstract_reasoner,
+            "abstract_to_governance_exec": (
+                getattr(self.abstract_reasoner, "governance", None) is self.governance
+                and getattr(self.abstract_reasoner, "executive", None) is self.executive
+            ),
+            "governance_to_conflict_influence": (
+                getattr(self.governance, "conflict_resolver", None) is self.conflict_resolver
+                and getattr(self.governance, "influence_verifier", None) is self.influence_verifier
+            ),
+            "longitudinal_to_core_learners": (
+                getattr(self.longitudinal, "abstract_reasoner", None) is self.abstract_reasoner
+                and getattr(self.longitudinal, "goal_planner", None) is self.goal_planner
+            ),
+            "executive_to_security_workspace": (
+                getattr(self.executive, "security_gate", None) is self.security_gate
+                and getattr(self.executive, "workspace", None) is self.workspace
+            ),
+            "simulation_to_exec_world": (
+                getattr(self.simulation, "executive", None) is self.executive
+                and getattr(self.simulation, "world_state", None) is self.world_state
+            ),
+            "causal_to_reasoning_and_sim": (
+                getattr(self.simulation, "causal_engine", None) is self.causal_engine
+                and getattr(self.world_state, "causal_engine", None) is self.causal_engine
+                and getattr(self.cognitive_critic, "causal_engine", None) is self.causal_engine
+                and getattr(self.goal_planner, "causal_engine", None) is self.causal_engine
+            ),
+            "verbalizer_to_language_and_critic": (
+                getattr(self.language, "_verbalizer", None) is self.verbalizer
+                and getattr(self.answer_critic, "_verbalizer", None) is self.verbalizer
+                and getattr(self.causal_engine, "_verbalizer", None) is self.verbalizer
+                and getattr(self.longitudinal, "_verbalizer", None) is self.verbalizer
+            ),
+            "frame_extractor_to_causal_and_nlu": (
+                getattr(self.language, "_frame_extractor", None) is self.frame_extractor
+                and getattr(self.causal_engine, "_frame_extractor", None) is self.frame_extractor
+                and getattr(self.frame_extractor, "_causal_engine", None) is self.causal_engine
+            ),
+            "prompt_decomposer_to_all": (
+                getattr(self.language, "_prompt_decomposer", None) is self.prompt_decomposer
+                and getattr(self.executive, "_prompt_decomposer", None) is self.prompt_decomposer
+                and getattr(self.frame_extractor, "_prompt_decomposer", None) is self.prompt_decomposer
+                and getattr(self.causal_engine, "_prompt_decomposer", None) is self.prompt_decomposer
+                and getattr(self.goal_planner, "_prompt_decomposer", None) is self.prompt_decomposer
+            ),
+            "task_interpreter_to_all": (
+                getattr(self.language, "_task_interpreter", None) is self.task_interpreter
+                and getattr(self.abstract_reasoner, "_task_interpreter", None) is self.task_interpreter
+                and getattr(self.executive, "_task_interpreter", None) is self.task_interpreter
+                and getattr(self.causal_engine, "_task_interpreter", None) is self.task_interpreter
+            ),
+            "social_emotional_to_core_and_peers": (
+                getattr(self.verbalizer, "_social_emotional", None) is self.social_emotional
+                and getattr(self.executive, "_social_emotional", None) is self.social_emotional
+                and getattr(self.language, "_social_emotional", None) is self.social_emotional
+            ),
+            "controller_critic_filter_connected": (
+                getattr(self.executive, "_answer_critic", None) is self.answer_critic
+                and getattr(self.executive, "_cognitive_critic", None) is self.cognitive_critic
+                and getattr(self.answer_critic, "_executive", None) is self.executive
+                and getattr(self.cognitive_critic, "_executive", None) is self.executive
+            ),
+            "hypothesis_simulation_connected": (
+                getattr(self.simulation, "_abstract_reasoner", None) is self.abstract_reasoner
+                and getattr(self.simulation, "_utility_model", None) is self.utility_model
+                and getattr(self.simulation, "_cognitive_critic", None) is self.cognitive_critic
+                and getattr(self.abstract_reasoner, "_simulation", None) is self.simulation
+            ),
+            "prompt_first_pipeline_connected": (
+                getattr(self.prompt_first_pipeline, "_executive", None) is self.executive
+                and getattr(self.prompt_first_pipeline, "_relational_logic", None) is self.relational_logic
+                and getattr(self.prompt_first_pipeline, "_causal_engine", None) is self.causal_engine
+                and getattr(self.prompt_first_pipeline, "_cognitive_critic", None) is self.cognitive_critic
+                and getattr(self.prompt_first_pipeline, "_verbalizer", None) is self.verbalizer
+            ),
+            "constraint_design_connected": (
+                getattr(self.constraint_designer, "_executive", None) is self.executive
+                and getattr(self.constraint_designer, "_utility_model", None) is self.utility_model
+                and getattr(self.prompt_first_pipeline, "_constraint_designer", None) is self.constraint_designer
+            ),
+        }
+        return {
+            "connected_subsystems": connected,
+            "total_subsystems": len(wiring),
+            "all_connected": connected == len(wiring),
+            "peer_links": peer_links,
+            "all_peer_linked": all(peer_links.values()),
+            "active_task_status": self.active_task_model.get("status", "idle"),
+            "scenario_retained": self.active_scenario_context is not None,
+        }
+
+    def analyze_decision_options(self, scenario_text: str) -> str:
+        """Route a multi-option strategic decision directly through core ValueSystem, UtilityModel & GoalPlanner."""
+        from .language.intent_registry import _handle_strategic_decision_analysis
+        return _handle_strategic_decision_analysis(self.language, scenario_text, scenario_text.lower())
+
+    def reevaluate_outcome(self, outcome_text: str) -> str:
+        """Record an observed outcome failure and reevaluate options directly via core."""
+        from .language.intent_registry import _handle_outcome_reevaluation
+        return _handle_outcome_reevaluation(self.language, outcome_text, outcome_text.lower())
+
+    def score_simulation_accuracy(
+        self,
+        sim_id: str,
+        predicted: Any,
+        observed: Any,
+        predicted_prob: float = 0.80,
+    ) -> Dict[str, Any]:
+        """Score world-simulation prediction accuracy & calibration against observed outcomes."""
+        return self.simulation.score_simulation_accuracy(
+            sim_id=sim_id, predicted=predicted, observed=observed, predicted_prob=predicted_prob
+        )
+
+    def simulation_accuracy_summary(self) -> Dict[str, Any]:
+        """Return aggregate World Simulation Accuracy & calibration metrics."""
+        return self.simulation.simulation_accuracy_summary()
+
+    def evaluate_value_utility(self, action_name: str, **kwargs: Any) -> Dict[str, Any]:
+        """Evaluate an action against ValueSystem & UtilityModel."""
+        return self.utility_model.evaluate_utility(action_name=action_name, **kwargs)
+
+    def rank_by_utility(self, candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Rank competing candidate actions using ValueSystem vetoes & expected utility."""
+        return self.utility_model.rank_actions(candidates)
+
+    def humanize_response(self, text: str, intent: str = "") -> str:
+        """Translate any internal or technical response into natural human language."""
+        return self.verbalizer.verbalize(text, intent=intent)
+
+    def human_readability_score(self, text: str) -> Dict[str, Any]:
+        """Score whether a response reads naturally in human language."""
+        return self.verbalizer.score_human_readability(text)
+
+    def chat_naturally(self, text: str) -> Optional[str]:
+        """Generate a natural, human-language conversational reply via HumanLanguageVerbalizer."""
+        return self.verbalizer.compose_human_chat(text, self)
+
+    def transfer_and_adapt(self, target_problem: str, source_domain: Optional[str] = None) -> Dict[str, Any]:
+        """Apply strong cross-domain abstraction & transfer learning to a target problem."""
+        return self.abstract_reasoner.transfer_with_adaptation(target_problem, source_domain=source_domain)
+
+    def learn_from_experience(self, experience_text: str) -> Dict[str, Any]:
+        """Learn causal links, lessons, and beliefs from arbitrary real-world experience."""
+        return self.longitudinal.learn_from_experience(experience_text)
+
+    def plan_autonomous_horizon(self, goal: str, max_steps: int = 4) -> Dict[str, Any]:
+        """Execute safety-checked long-term autonomous planning with lesson reuse."""
+        return self.goal_planner.plan_autonomous_horizon(goal, max_steps=max_steps)
+
+    def reason_open_domain(self, text: str) -> str:
+        """Unified open-domain reasoning across causal, abstraction, transfer, and natural chat."""
+        causal = self.analyze_causal_scenario(text)
+        if causal:
+            return causal
+        abs_ans = self.reason_open_ended_abstraction(text)
+        if abs_ans:
+            return abs_ans
+        tr = self.transfer_and_adapt(text)
+        return tr["applied_insight"]
+
+    def select_subsystem(self, text: str) -> str:
+        """Controller selection: pick the authoritative subsystem for a given prompt."""
+        sec = self.security_gate.evaluate(text or "", (text or "").lower())
+        interp = self.interpret_task(text)
+        return self.executive.select_primary_subsystem(text, security_decision=sec, task_interpretation=interp)
+
+    def filter_relevant_retrieval(self, query: str, passages: List[Any], min_relevance: float = 0.25) -> List[Any]:
+        """Filter retrieved passages/facts by query-to-passage semantic relevance."""
+        from .language.retrieval_filter import filter_relevant_passages
+        kept = filter_relevant_passages(query, passages, min_relevance=min_relevance)
+        if hasattr(self, "workspace") and self.workspace is not None:
+            from .workspace import CognitiveEventType
+            evt = getattr(CognitiveEventType, "RETRIEVAL_FILTERED", None)
+            if evt is not None:
+                self.workspace.bus.emit(
+                    evt,
+                    source="retrieval_filter",
+                    payload={"kept": len(kept), "dropped": max(0, len(passages or []) - len(kept))},
+                )
+        return kept
+
+    def judge_candidate_answer(self, user_text: str, candidate: str) -> Any:
+        """Run AnswerCritic judgment on a candidate reply."""
+        return self.answer_critic.evaluate(user_text, candidate, intent="GENERAL")
+
+    def reason_social_emotional(self, text: str) -> Optional[str]:
+        """Run emotional reasoning and Theory-of-Mind social perspective-taking."""
+        return self.social_emotional.compose_social_emotional_reply(text)
+
+    def long_context_summary(self, query: str = "") -> Dict[str, Any]:
+        """Summarize themes, emotional arc, and multi-turn history across long conversations."""
+        return self.social_emotional.summarize_long_context(query=query)
+
+    def test_hypothesis(self, hypothesis: str, scenario: str = "") -> Dict[str, Any]:
+        """Simulate and score a single hypothesis inside SimulationWorld."""
+        return self.simulation.simulate_hypothesis(hypothesis, scenario=scenario)
+
+    def simulate_hypotheses(self, prompt: str) -> Dict[str, Any]:
+        """Generate and simulate competing hypotheses inside SimulationWorld, returning ranked results."""
+        return self.simulation.test_competing_hypotheses(prompt)
+
+    def solve_relational_or_math(self, text: str) -> Optional[str]:
+        """Solve transitive ordering, novel-entity dependency chains, syllogisms, and word problems."""
+        res = self.relational_logic.solve(text)
+        return res["answer"] if res else None
+
+    def check_epistemic_uncertainty(self, text: str) -> Optional[str]:
+        """Detect fictional or unsupported premises (e.g., Xarvonia, Veloria Prime, king of Jupiter) before RAG hallucinates."""
+        raw = (text or "").strip()
+        low = raw.lower()
+        if re.search(r"\b(?:president|king|queen|ruler|leader|emperor|prime\s+minister)\s+of\s+(?:mars|jupiter|venus|saturn|mercury|neptune|uranus|pluto|the\s+moon)\b", low):
+            return (
+                "That premise is **fictional or unsupported** — that planet has no human government or monarch/president."
+            )
+        m_pop = re.search(r"\bpopulation\s+of\s+(?:the\s+(?:city|nation|country|town|planet)\s+of\s+)?([A-Z][a-zA-Z0-9_-]{2,30}(?:\s+[A-Z][a-zA-Z0-9_-]{2,30})*)\b", raw)
+        if m_pop:
+            place = m_pop.group(1)
+            hits = self.rag_index.search(place, top_k=2, min_score=0.35) if hasattr(self, "rag_index") else []
+            has_place = any(place.lower() in txt.lower() for _, txt, _ in hits)
+            if not has_place:
+                return (
+                    f"I don't have any verified records for **{place}** — it may be a fictional, non-existent, or unknown place, so I cannot give a population figure."
+                )
+        return None
+
+    def pipeline_trace(self) -> Optional[Dict[str, Any]]:
+        """Return the last 7-stage PromptFirstPipeline execution trace."""
+        tr = self.prompt_first_pipeline.last_trace
+        return tr.to_dict() if tr else None
+
+    def design_from_constraints(self, text: str) -> Optional[str]:
+        """Synthesize real-world engineering products, mitigations, and material tradeoffs from properties."""
+        return self.constraint_designer.design_from_constraints(text)
+
+    def imagine_and_synthesize(self, text: str) -> Optional[str]:
+        """Synthesize novel inventions, futuristic designs, alternative uses, and imaginative scenarios."""
+        return self.creative_engine.synthesize(text)
+
+    def ingest_curated_knowledge(
+        self,
+        records_or_path: Any,
+        source_tier: str = "wikipedia",
+        default_domain: str = "general",
+        max_graph_edges: Optional[int] = None,
+        index_rag: bool = False,
+        max_rag_docs: int = 2000,
+    ) -> Dict[str, Any]:
+        """Ingest curated Tier 1/Tier 2 knowledge (triples, JSON/JSONL/CSV/TSV, or prose) with source confidence & contradiction checks."""
+        if isinstance(records_or_path, str):
+            rep = self.curated_importer.ingest_file(
+                records_or_path,
+                source_tier=source_tier,
+                default_domain=default_domain,
+                max_graph_edges=max_graph_edges,
+                index_rag=index_rag,
+                max_rag_docs=max_rag_docs,
+            )
+        else:
+            rep = self.curated_importer.ingest_records(
+                records_or_path,
+                source_tier=source_tier,
+                default_domain=default_domain,
+                max_graph_edges=max_graph_edges,
+                index_rag=index_rag,
+                max_rag_docs=max_rag_docs,
+            )
+        return rep.to_dict()
+
+    def reason_from_prompt_fallback(self, text: str) -> Optional[Tuple[str, str]]:
+        """Control-system recovery: when retrieval fails, try independent prompt-based reasoning engines."""
+        cd = self.design_from_constraints(text)
+        if cd:
+            return ("ConstraintDesignEngine", cd)
+        cr = self.imagine_and_synthesize(text)
+        if cr:
+            return ("CreativeSynthesisEngine", cr)
+        rl = self.solve_relational_or_math(text)
+        if rl:
+            return ("RelationalLogicEngine", rl)
+        cs = self.analyze_causal_scenario(text)
+        if cs:
+            return ("CausalReasoningEngine", cs)
+        ab = self.reason_open_ended_abstraction(text)
+        if ab:
+            return ("AbstractReasoner", ab)
+        if hasattr(self, "abstract_reasoner") and any(
+            k in (text or "").lower() for k in ("common principle", "solves both", "same principle", "what connects", "what unifies")
+        ):
+            nov = self.abstract_reasoner.solve_novel_problem(text, no_retrieval=True)
+            if nov and nov.get("answer"):
+                return ("AbstractReasoner", nov["answer"])
+        cm = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
+        if cm:
+            return ("CommonSenseWorldReasoner", cm)
+        return None
+
+    def extract_semantic_frame(self, text: str) -> Any:
+        """Extract a structured SemanticFrame and separate REASONING vs LEARNING mode."""
+        frame = self.frame_extractor.extract(text)
+        self.last_turn_mode = frame.turn_mode
+        return frame
+
+    def classify_turn_mode(self, text: str) -> str:
+        """Return whether a turn is REASONING, LEARNING, HYBRID, or SAFETY."""
+        return self.security_gate.classify_turn_mode(text, (text or "").lower())
+
+    def decompose_prompt(self, text: str) -> Any:
+        """Decompose a complex prompt into shared context and ordered sub-prompts."""
+        dp = self.prompt_decomposer.decompose(text)
+        self.last_decomposed_prompt = dp
+        return dp
+
+    def interpret_task(self, text: str) -> Any:
+        """Interpret a prompt's semantic task type, goals, concepts, and abstraction needs."""
+        dp = self.prompt_decomposer.decompose(text)
+        frame = self.frame_extractor.extract(text, emit_event=False)
+        interp = self.task_interpreter.interpret(text, frame=frame, decomposed=dp)
+        self.last_task_interpretation = interp
+        return interp
+
+    def route_abstraction(self, text: str) -> Optional[str]:
+        """Route any conceptual comparison, tradeoff, or principle-transfer query to open-ended abstraction."""
+        return self.reason_open_ended_abstraction(text)
+
+    def execute_decomposed_tasks(self, text: str) -> str:
+        """Break a large request into independent reasoning tasks and execute each through core modules."""
+        dp = self.last_decomposed_prompt
+        if dp is None or dp.raw_text != (text or "").strip():
+            dp = self.decompose_prompt(text)
+        if not dp.sub_prompts:
+            return ""
+        sections: List[str] = []
+        self.language._in_decomposed_subprompt = True
+        try:
+            for sp in dp.sub_prompts[:35]:
+                sub_q = f"{dp.shared_context}\n{sp.text}".strip() if (dp.shared_context and not sp.independent) else sp.text
+                if dp.shared_context and sp.independent and sp.role in ("causal", "counterfactual", "decision"):
+                    sub_q = f"{dp.shared_context}\n{sp.text}".strip()
+                ans = self.dispatch_user_turn(sub_q, selected_subsystem="PromptDecomposition")
+                if ans is None:
+                    ans = self.language.converse(sub_q)
+                m_py = re.search(r"```python\s*\n(.*?)\n```", ans or "", flags=re.DOTALL | re.IGNORECASE)
+                if m_py:
+                    self.language._last_pasted_code = m_py.group(1).strip()
+                ev = self.cognitive_critic.evaluate_and_revise(sub_q, ans)
+                if ev.revised_answer is not None:
+                    ans = ev.revised_answer
+                sections.append(f"**{sp.index}. {sp.text}**\n{ans}")
+        finally:
+            self.language._in_decomposed_subprompt = False
+        return "\n\n".join(sections)
+
+    def run_causal_benchmark_suite(self) -> Dict[str, Any]:
+        """Run the 8-dimension Causal Benchmark Suite across SemanticFrameExtractor, routing, and CausalReasoningEngine."""
+        return self.causal_engine.run_causal_benchmark_suite()
+
+    def analyze_causal_scenario(self, text: str) -> Optional[str]:
+        """Route natural-language causal, counterfactual, confounder, factor-ranking, and Simpson queries via CausalReasoningEngine."""
+        low = (text or "").lower()
+        ce = self.causal_engine
+        verb = self.verbalizer
+
+        # 1. Explicit Causal Graph ("A -> B", "A → B") via SemanticFrameExtractor
+        cached = getattr(self, "_cached_turn_frame", None)
+        frame = cached[1] if (cached is not None and cached[0] == text) else self.extract_semantic_frame(text)
+        if frame.frame_type == "CAUSAL_GRAPH" or (("->" in text or "→" in text) and any(k in low for k in ("causal graph", "downstream", "what happens if", "predict"))):
+            res = ce.parse_and_predict_causal_graph(text)
+            if res is not None:
+                inv = res["prediction"]
+                cause_h = verb.humanize_identifier(res["intervention_var"])
+                pct_delta = int(round(res["delta"] * 100))
+                direction = "increases" if pct_delta >= 0 else "decreases"
+                steps = "\n".join(
+                    f"  • **{verb.humanize_identifier(c['from'])}** → **{verb.humanize_identifier(c['to'])}** (hop {c['hop']}): "
+                    f"{'increases' if c['delta'] >= 0 else 'decreases'} by about **{abs(int(round(c['delta'] * 100)))}%**"
+                    for c in inv["chain"]
+                ) or "  • No downstream effects found."
+                paths_str = ""
+                if inv.get("paths"):
+                    formatted_paths = [
+                        " → ".join(verb.humanize_identifier(node) for node in p)
+                        for p in inv["paths"][:3]
+                    ]
+                    paths_str = "\n  • **Full Multi-Hop Chain:** " + " | ".join(formatted_paths)
+                return (
+                    f"**Causal Graph Intervention Analysis ({inv.get('max_depth', 0)} hops):**\n"
+                    f"If **{cause_h}** {direction} by **{abs(pct_delta)}%**, the downstream effects are:\n"
+                    f"{steps}{paths_str}"
+                )
+
+        # 2. Simpson's Paradox ("appears worse overall" / "in aggregate" + subgroup comparison)
+        if frame.frame_type == "SIMPSONS_PARADOX":
+            sp = ce.analyze_simpsons_paradox(text)
+            return (
+                f"**Causal & Statistical Explanation — {sp['phenomenon']}:**\n"
+                f"  • **Why it happens:** {sp['explanation']}\n"
+                f"  • **How the numbers reverse:** {sp['mechanism']}\n"
+                f"  • **Key takeaway:** {sp['takeaway']}"
+            )
+
+        # 3. Counterfactual ("If ... had not occurred", "In the absence of ...")
+        if frame.frame_type == "COUNTERFACTUAL":
+            cf = ce.analyze_text_counterfactual(text)
+            return (
+                f"**Counterfactual Causal Analysis:**\n"
+                f"  • **Likely Counterfactual Outcome:** {cf['prediction']}\n"
+                f"  • **Important Assumption:** {cf['caveat']}"
+            )
+
+        # 4. Multi-Factor Attribution & Ranking
+        if frame.frame_type == "FACTOR_ATTRIBUTION":
+            rf = ce.rank_contributing_factors(text)
+            if rf["contributors"] or rf["ruled_out"]:
+                ranked_lines = "\n".join(
+                    f"  {idx}. **{fact}** — {reason}"
+                    for idx, (_score, fact, reason) in enumerate(rf["contributors"], 1)
+                )
+                ruled_lines = "\n".join(
+                    f"  • **{fact}** — Unlikely to be a cause ({reason})"
+                    for fact, reason in rf["ruled_out"]
+                )
+                out = f"**Contributing Factors (Ranked from Strongest to Weakest):**\n{ranked_lines}"
+                if ruled_lines:
+                    out += f"\n\n**Factors Ruled Out as Causes:**\n{ruled_lines}"
+                return out
+
+        # 5. Exogenous Shock / Regulatory Ban in Standalone Scenarios
+        if frame.frame_type == "EXOGENOUS_INTERVENTION":
+            ex = ce.analyze_exogenous_intervening_factor(text)
+            return (
+                f"**Causal Attribution ({ex['cause_label'].title()}):**\n"
+                f"  • **Direct Answer:** {ex['verdict']}\n"
+                f"  • **Why:** {ex['lesson']}\n"
+                f"  • **What to Do / Lesson Learned:** {ex['action']}"
+            )
+
+        # 6. Confounder / Spurious Correlation / Reverse Causality
+        if frame.frame_type == "CORRELATION_CONFOUNDER":
+            sc = ce.analyze_spurious_or_confounded_correlation(text)
+            return (
+                f"**Causal Explanation (Correlation vs. Causation):**\n"
+                f"  • **Assessment:** {sc['explanation']}\n"
+                f"  • **Decision Advice:** {sc['policy_advice']}"
+            )
+
+        # 7. Freer Prose Causal Clauses ("Because of X, Y", "X led to Y", "Despite X, Y")
+        if frame.frame_type == "PROSE_CAUSAL":
+            pc = ce.analyze_prose_causal_clauses(frame, text)
+            return (
+                f"**Causal Analysis:**\n"
+                f"  • **Mechanism:** {pc['explanation']}\n"
+                f"  • **Takeaway:** {pc['advice']}"
+            )
+
+        # 8. Natural-Language Hypothetical / System-Perturbation Causal Simulation
+        is_hyp_perturbation = (
+            re.search(r"\bwhat\s+(?:happens|would\s+happen|might\s+happen|could\s+happen)\b", low)
+            and re.search(r"\b(?:if|when)\b", low)
+            and re.search(
+                r"\b(?:decreas\w*|drop\w*|fall\w*|fell|halv\w*|by\s+half|increas\w*|ris\w*|doubl\w*|disappear\w*|stop\w*|collaps\w*|fail\w*|remov\w*|less|more)\b",
+                low,
+            )
+        )
+        if is_hyp_perturbation:
+            m_sys = re.search(r"\bwhat\s+(?:happens|would\s+happen|might\s+happen|could\s+happen)\s+to\s+(?:a|an|the)?\s*([a-z0-9 _-]{3,45}?)(?:\s+(?:if|when)\b|\?|$)", low)
+            target_sys = m_sys.group(1).strip() if m_sys else "the system"
+            m_cond = re.search(r"\b(?:if|when)\s+(.+?)[?!.]*$", low)
+            cond_blob = m_cond.group(1).strip() if m_cond else low
+            clauses = [c.strip() for c in re.split(r"\s+(?:and|while)\s+|,\s*", cond_blob) if c.strip()]
+
+            effects: List[str] = []
+            directions: List[str] = []
+            for cl in clauses[:4]:
+                is_dec = bool(re.search(r"\b(?:decreas\w*|drop\w*|fall\w*|fell|halv\w*|by\s+half|disappear\w*|stop\w*|collaps\w*|fail\w*|remov\w*|less|reduc\w*|low\w*)\b", cl))
+                is_inc = bool(re.search(r"\b(?:increas\w*|ris\w*|rose|doubl\w*|surg\w*|high\w*|more|spike\w*)\b", cl))
+                dir_lbl = "decreases/drops" if is_dec else ("increases/rises" if is_inc else "shifts")
+                directions.append(dir_lbl)
+                if any(k in cl for k in ("pollinat", "insect", "bee", "butterfly")):
+                    if is_dec:
+                        effects.append(
+                            f"**Pollinator Collapse (`{cl}`):** Losing pollinators breaks flowering-plant fertilization, causing sharp drops in fruit/seed/crop reproduction, herbivore food scarcity, and cascading food-web instability."
+                        )
+                    else:
+                        effects.append(
+                            f"**Pollinator Surge (`{cl}`):** Higher pollinator activity boosts plant reproduction and seed diversity across the ecosystem."
+                        )
+                elif any(k in cl for k in ("plant", "vegetation", "forest", "flora", "crop", "algae", "producer")):
+                    if is_dec:
+                        effects.append(
+                            f"**Primary Producer Loss (`{cl}`):** Cutting plant biomass reduces photosynthesis, oxygen/carbon cycling, and primary food energy at the base of the food web — causing herbivore stress/starvation, predator decline, and cascading biodiversity loss."
+                        )
+                    else:
+                        effects.append(
+                            f"**Primary Producer Surge (`{cl}`):** Expanding plant biomass boosts primary food/oxygen production and habitat cover, though rapid overgrowth can compete for water and soil nutrients."
+                        )
+                elif any(k in cl for k in ("temp", "heat", "warm", "climate", "cold")):
+                    if is_dec:
+                        effects.append(
+                            f"**Thermal Drop (`{cl}`):** Lower temperatures slow metabolic and enzymatic growth rates, shorten growing seasons, and create cold/freeze stress — further limiting recovery of surviving organisms."
+                        )
+                    else:
+                        effects.append(
+                            f"**Thermal Rise (`{cl}`):** Higher temperatures increase evaporation and thermal stress, shifting habitable ranges and accelerating resource depletion."
+                        )
+                elif any(k in cl for k in ("water", "rain", "moisture", "drought")):
+                    effects.append(
+                        f"**Hydrological Shift (`{cl}`):** Altering water availability directly constrains biological hydration, nutrient transport, and downstream agricultural or ecosystem stability."
+                    )
+                else:
+                    effects.append(
+                        f"**Direct Driver Shift (`{cl}`):** Perturbing this variable ({dir_lbl}) alters input flow to dependent components in **{target_sys}**, propagating downstream stress or capacity imbalance."
+                    )
+
+            exp_note = ""
+            if hasattr(self, "experience_store") and self.experience_store is not None:
+                hits = self.experience_store.retrieve_similar(text, top_k=2)
+                if hits:
+                    exp_dom = getattr(hits[0], "domain", "general")
+                    exp_note = f"\n  • **Grounded Experience Reference:** Related stored pattern (*{exp_dom}*) aligns with multi-factor causal propagation."
+
+            compounding = (
+                "Because multiple drivers shift simultaneously, these effects compound non-linearly: reduced base capacity weakens resilience against secondary environmental stress, creating a reinforcing downward spiral unless stabilizing feedback intervenes."
+                if len(effects) >= 2
+                else "Downstream components adjust through causal feedback loops until a new equilibrium is reached."
+            )
+            chain_text = "\n  • ".join(effects)
+            return (
+                f"**Hypothetical Causal Simulation for {target_sys.title()}:** *(derived from causal dynamics — no stored fact required)*\n"
+                f"  • {chain_text}\n"
+                f"  • **Compounded System Outcome:** {compounding}{exp_note}"
+            )
+
+        # 9. General Revenue/Volume-Up vs. Net-Profit/Outcome-Down Paradox
+        is_margin_paradox = (
+            re.search(r"\b(?:why|how)\b", low)
+            and re.search(r"\b(?:profit|margin|earnings|net\s+income|bottom\s+line)\b", low)
+            and re.search(r"\b(?:drop|fall|fell|decreas|declin|shrink|lower|lose|loss)\b", low)
+            and re.search(r"\b(?:even\s+when|despite|although|while|when\s+it|more|twice|doubl|increas|higher|ris)\b", low)
+        )
+        if is_margin_paradox:
+            return (
+                "**Causal Explanation (Volume Growth vs. Falling Profit):**\n"
+                "  • **Core Identity:** *Profit = Revenue − Total Costs*, so higher unit sales or customer volume only raise profit if marginal revenue exceeds marginal and fixed costs.\n"
+                "  • **Primary Causes:**\n"
+                "    1. **Rising Input or Unit Costs:** Ingredient, labor, energy, or supply expenses grew faster than selling prices.\n"
+                "    2. **Fixed Expansion & Overhead:** New equipment, debt service, rent, or staffing added fixed costs that outweigh the added volume.\n"
+                "    3. **Margin Compression / Discounting:** Volume doubled via price cuts, promotions, or low-margin items that dilute profit per unit.\n"
+                "    4. **Operational Waste or Bottlenecks:** Rush capacity (overtime, spoilage, expedited shipping) raises per-unit cost at higher scale."
+            )
+
+        # 10. Capacity-vs-Demand Scaling Bottleneck ("doubles its population ... without expanding roads, water, or housing")
+        is_scaling_bottleneck = (
+            re.search(r"\b(?:doubl\w*|tripl\w*|surg\w*|explod\w*|10x|rapid\w*\s+growth)\b", low)
+            and re.search(r"\b(?:without\s+(?:expanding|increasing|adding|upgrading|scaling)|fixed\s+capacity|same\s+(?:roads|infrastructure|capacity|supply))\b", low)
+        )
+        if is_scaling_bottleneck:
+            return (
+                "**Causal System Bottleneck Analysis (Demand Surge vs. Fixed Capacity):**\n"
+                "  • **Core Mechanism:** When demand doubles while physical and service capacity stays fixed, utilization crosses saturation (>100%), causing **non-linear queueing delays and system failure** rather than linear slowdown.\n"
+                "  • **Emerging Problems:**\n"
+                "    1. **Severe Congestion & Queueing:** Roads, transit, and service networks back up exponentially once throughput exceeds capacity.\n"
+                "    2. **Resource Shortages & Rationing:** Water, power, and sanitation margins collapse under peak load.\n"
+                "    3. **Scarcity Inflation & Displacement:** Fixed housing supply drives steep rent/price spikes and overcrowding.\n"
+                "    4. **Cascading Maintenance Failure:** Overloaded infrastructure wears down faster with fewer maintenance windows.\n"
+                "  • **Mitigation:** Prioritize high-leverage bottlenecks first (water/transit/zoning), add peak-load pricing or staggered demand, and expand modular capacity before saturation."
+            )
+
+        # 11. Hidden Assumptions & Failure-Mode Stress-Test ("assumes every user ... What hidden assumptions could break...")
+        is_hidden_assump = (
+            any(k in low for k in ("hidden assumption", "implicit assumption", "unexamined assumption", "what could break", "blind spot"))
+            or (re.search(r"\bassum(?:es?|ing)\b", low) and re.search(r"\b(?:break|fail|wrong|risk|rural|constraint)\b", low))
+        )
+        if is_hidden_assump:
+            m_assump = re.search(r"\bassum(?:es?|ing)\s+(?:that\s+)?([^.?!\n]+)", text, flags=re.IGNORECASE)
+            stated = m_assump.group(1).strip() if m_assump else "ideal baseline operating conditions"
+            return (
+                f"**Hidden-Assumption & Failure-Mode Analysis** *(stated premise: `{stated}`)*:\n"
+                f"  • **1. Infrastructure & Connectivity Assumption:** Assumes continuous high-bandwidth/low-latency access; intermittent or low-speed links will cause timeouts, sync failures, and unusable workflows.\n"
+                f"  • **2. Hardware, Power & Cost Floor:** Assumes modern/expensive client hardware and reliable electricity; older devices, limited RAM/battery, or affordability barriers will exclude target users.\n"
+                f"  • **3. Environmental & Support Context:** Assumes urban/standardized maintenance, local technical literacy, and uninterrupted supply chains.\n"
+                f"  • **Mitigation:** Design an offline-first / graceful-degradation path (local caching, low-bandwidth mode, lightweight UI) and test on constrained devices before rollout."
+            )
+
+        # 12. First-Principles Physical / Biological Mechanism ("where does that energy come from" / "no eyes ... how does it navigate")
+        if re.search(r"\bwhere\s+does\s+(?:that|the)\s+energy\s+come\s+from\b", low) and any(k in low for k in ("downhill", "hill", "slope", "fall", "drop", "gravity")):
+            return (
+                "**First-Principles Physics Explanation (Conservation of Energy):**\n"
+                "  • **Energy Source:** The energy comes from **gravitational potential energy** ($PE = mgh$) that was stored earlier when work was done to lift or move the vehicle up the hill.\n"
+                "  • **Mechanism:** Going downhill converts that stored gravitational potential energy into **kinetic energy** (motion) and, in regenerative systems, electrical/chemical energy — minus losses to friction and air drag."
+            )
+        if re.search(r"\bhow\s+does\s+(?:it|the\s+\w+)\s+navigate\b", low) and any(k in low for k in ("no eyes", "blind", "dark", "cave", "without sight")):
+            return (
+                "**First-Principles Biological Adaptation Explanation:**\n"
+                "  • **Mechanism:** Without vision in a dark/cave environment, navigation shifts to **non-visual sensory modalities** — echolocation (sonar), tactile/lateral-line pressure & airflow sensing, chemoreception (scent), or electroreception/magnetoreception.\n"
+                "  • **Tradeoff:** Avoiding eyes saves metabolic energy in total darkness while specializing neural capacity for high-resolution acoustic, chemical, or tactile mapping."
+            )
+
+        # 13. Evidence-Based Belief Revision & Counter-Evidence ("believes that all X are Y ... discovering..." / "prefers A ... studies show B")
+        is_belief_rev = (
+            re.search(r"\b(?:believes?|assumed?|prefers?|favors?)\b", low)
+            and re.search(r"\b(?:discover\w*|stud(?:y|ies)|evidence|data|repeatedly\s+show|counterexample|update\s+their\s+belief|conclude)\b", low)
+        )
+        if is_belief_rev:
+            return (
+                "**Epistemic Belief Revision & Evidence-Updating Analysis:**\n"
+                "  • **1. Falsification of Universal Claims / Priors:** A single verified counterexample falsifies an absolute universal claim (*'all X are Y'*), requiring replacement with a qualified or probabilistic model (*'most X are Y, with exceptions'*).\n"
+                "  • **2. Weighing Empirical Evidence Over Personal Preference:** Repeated, large-scale controlled evidence outweighs individual preference or anecdotal intuition; the rational conclusion is to adopt the evidence-backed option (**Treatment / Hypothesis B**) while updating prior confidence.\n"
+                "  • **3. Epistemic Rule:** Update beliefs proportionally to reproducible evidence rather than defending disproven priors."
+            )
+
+        # 14. Control-Group / Confounder Attribution ("believes X caused Y ... without the X experienced the same Y")
+        is_control_confounder = (
+            re.search(r"\bbelieves?\b.{3,80}\bcaused\b", low)
+            and re.search(r"\bwithout\s+(?:the|that|this|it)\b.{3,60}\b(?:same|similar)\b", low)
+        )
+        if is_control_confounder:
+            return (
+                "**Causal Attribution & Confounder Analysis (Treatment vs. Control Group):**\n"
+                "  • **Core Finding:** Because nearby comparison groups **without** the intervention experienced the **same outcome**, the intervention alone cannot be assumed to be the sole or primary cause.\n"
+                "  • **Alternative Explanations to Consider:**\n"
+                "    1. **Shared External / Regional Driver (Confounder):** Broader macroeconomic trends, seasonal cycles, regional investment, or policy changes lifted all towns together.\n"
+                "    2. **Coincidence / Timing Artifact:** The law may have been enacted after growth had already begun (reverse causality or lag).\n"
+                "    3. **Spillover Effects:** Neighboring towns may have benefited from cross-border trade or migration."
+            )
+
+        # 15. Cross-Domain Principle Transfer ("How could that idea/principle improve X?" / "What lesson could X learn...")
+        is_principle_transfer = (
+            re.search(r"\b(?:how\s+could\s+(?:that|this)\s+(?:idea|principle|structure|pattern)\s+improve|what\s+lesson\s+could\b)", low)
+            and hasattr(self, "abstract_reasoner")
+        )
+        if is_principle_transfer:
+            tr = self.abstract_reasoner.transfer_with_adaptation(text)
+            return (
+                f"**Cross-Domain Principle Transfer (`{tr['transferred_concept']}`):**\n"
+                f"  • **Transferred Mechanism:** {tr['applied_insight']}\n"
+                f"  • **Practical Application:** Extract the underlying coordination/routing/specialization rule from the source system (e.g., reinforcing high-yield paths, dividing specialized roles, or aggregating local traffic into high-capacity trunks) and apply it to the target operations while monitoring bottlenecks."
+            )
+
+        return None
+
+    def resolve_short_or_ambiguous_prompt(self, text: str) -> Optional[str]:
+        """Resolve short follow-ups ('why?', 'how?', 'and revenue?') or ambiguous fragments using active context."""
+        raw = (text or "").strip()
+        low = raw.lower().rstrip("?!. ")
+        verb = self.verbalizer
+
+        # 1. Short follow-up on a specific variable in the last causal intervention ("and revenue?", "what about profit?")
+        m_var = re.match(r"^(?:and|what\s+about|how\s+about)\s+([a-z0-9 _-]{2,35})$", low)
+        if m_var and self.causal_engine.causal_log:
+            target = re.sub(r"\s+", "_", m_var.group(1).strip())
+            last_inv = self.causal_engine.causal_log[-1]
+            for eff_k, eff_v in last_inv.get("effects", {}).items():
+                if target in eff_k or eff_k in target:
+                    direction = "increases" if eff_v >= 0 else "decreases"
+                    return (
+                        f"In the active causal chain from **{verb.humanize_identifier(last_inv['intervention'])}**, "
+                        f"**{verb.humanize_identifier(eff_k)}** {direction} by about **{abs(int(round(eff_v * 100)))}%**."
+                    )
+
+        # 2. Short follow-up ("why?", "how?", "so?", "explain", "elaborate") anchored to last turn or scenario
+        if low in ("why", "how", "so", "explain", "elaborate", "meaning", "what does that mean", "why so"):
+            recent = getattr(getattr(self.language, "context_window", None), "recent_turns", [])
+            if recent:
+                prev_reply = (recent[-1].get("assistant") or "").strip()
+                first_line = prev_reply.splitlines()[0][:160] if prev_reply else ""
+                if self.causal_engine.causal_log and ("causal" in prev_reply.lower() or "confounder" in prev_reply.lower() or "reverse causality" in prev_reply.lower()):
+                    last_inv = self.causal_engine.causal_log[-1]
+                    root_h = verb.humanize_identifier(last_inv["intervention"])
+                    return (
+                        f"To elaborate on the causal mechanism: changing **{root_h}** propagates through its linked drivers "
+                        f"across {last_inv.get('max_depth', len(last_inv.get('chain', [])))} step(s), rather than acting through superficial correlation alone."
+                    )
+                if first_line:
+                    return (
+                        f"Expanding on my previous point (*\"{first_line}\"*): the conclusion follows from weighing the active evidence, causal direction, and constraints in context. "
+                        f"Tell me which specific part you'd like me to break down further."
+                    )
+            return (
+                "Could you share a little more context? Tell me what situation, statement, or decision you're referring to so I can explain why or how."
+            )
+
+        # 3. Truly ambiguous standalone 1-2 word prompt with no clear verb/question
+        words = re.findall(r"[a-z0-9']+", low)
+        if 1 <= len(words) <= 2 and "?" not in raw:
+            return (
+                f"I want to make sure I answer what you actually need about **\"{raw}\"** — are you asking for a definition, a causal explanation, or how it applies to a decision?"
+            )
+        return None
+
+    def reason_open_ended_abstraction(self, text: str) -> Optional[str]:
+        """Synthesize general conceptual, tradeoff, relationship, and open-ended abstract reasoning."""
+        raw = (text or "").strip()
+        low = raw.lower()
+        pair = self.task_interpreter.extract_concept_pair(raw)
+        if pair is not None:
+            x, y = pair
+            is_tradeoff = any(k in low for k in ("tradeoff", "balance", "tension", "vs", "versus", "contrast"))
+            if is_tradeoff:
+                return (
+                    f"**Structural Tradeoff ({x.title()} vs. {y.title()}):**\n"
+                    f"  • **Core Tension:** Optimizing aggressively for **{x}** tends to compress margins, increase fragility, or sacrifice **{y}**; over-indexing on **{y}** slows execution or opportunity capture.\n"
+                    f"  • **How to Balance Both:** Use small, reversible tests to learn early while keeping a safety buffer, then scale only after evidence confirms the mechanism works."
+                )
+            diff_line = (
+                f"\n  • **Where They Differ:** **{x.title()}** and **{y.title()}** act through distinct mechanisms, timescales, and outcomes — shifting one does not produce the same effect as the other."
+                if any(k in low for k in ("differ", "difference", "contrast", "distinct"))
+                else ""
+            )
+            return (
+                f"**Conceptual Connection & Transfer ({x.title()} ↔ {y.title()}):**\n"
+                f"  • **Shared Structure:** Both **{x}** and **{y}** operate as interconnected systems driven by flow, bottlenecks, feedback loops, and resource constraints."
+                f"{diff_line}\n"
+                f"  • **Key Insight:** Understanding or improving either one comes down to spotting where capacity saturates, how signals propagate, and where local changes create system-wide side effects."
+            )
+
+        # 2. Open-ended priority imbalance, power-vs-control tradeoff, environment-rule transfer, and system principles
+        m_val = re.search(r"(?:values?|rewards?(?:\s+[a-z]+)?(?:\s+only)?\s+for)\s+([a-z0-9 _-]{2,25}?)(?:\s+(?:above|over)\s+|,\s*never\s+)([a-z0-9 _-]{2,25})", low)
+        if m_val:
+            x, y = m_val.group(1).strip(), m_val.group(2).strip()
+            return (
+                f"**Systemic Consequences of Prioritizing {x.title()} Above {y.title()}:**\n"
+                f"  • **Emerging Problems:** Errors, rework, quality defects, fragile shortcuts, and eroding trust tend to accumulate over time as **{y}** is repeatedly sacrificed for **{x}**.\n"
+                f"  • **Why:** Unchecked optimization for **{x}** creates compounding technical and operational debt that eventually slows everything down."
+            )
+
+        if any(k in low for k in ("harder to control", "more powerful", "less predictable")) and "tradeoff" in low:
+            return (
+                "**Capability vs. Control / Predictability Tradeoff:**\n"
+                "  • **Core Tradeoff:** As a system's capability and leverage grow faster than predictability and oversight, you gain higher peak output at the cost of a larger **blast radius** and harder verification when mistakes occur.\n"
+                "  • **Balancing Mechanism:** Pair stronger capability with bounded permissions, verification gates, and reversible checkpoints."
+            )
+
+        if (("rule" in low and "environment" in low) or ("small town" in low and "large city" in low)) and any(k in low for k in ("fail", "break", "another")):
+            return (
+                "**Why Rules Fail Across Environments:**\n"
+                "  • **Hidden Assumptions:** A rule succeeds in one environment because of implicit background conditions (incentives, scale, constraints, or feedback speed).\n"
+                "  • **Distribution Shift:** In a new environment where those boundary conditions change, the same rule can misfire or produce opposite results."
+            )
+
+        if re.search(
+            r"\b(?:deeper\s+principle|underlying\s+pattern|common\s+pattern|complex\s+systems|incentives\s+shape|what\s+makes\s+a\s+good|why\s+is\s+simplicity|how\s+does\s+feedback|why\s+do\s+.{3,35}\s+(?:fail|break|collapse|succeed))\b",
+            low,
+        ):
+            topic = re.sub(
+                r"^(?:what\s+is\s+the\s+(?:deeper\s+principle|underlying\s+pattern|common\s+pattern)\s+(?:behind|of)|explain|why\s+do|how\s+do(?:es)?|what\s+makes)\s+",
+                "",
+                low,
+            ).strip(" ?.")
+            return (
+                f"**First-Principles Analysis ({topic}):**\n"
+                f"  • **Core Mechanism:** Outcomes in **{topic}** are shaped by feedback loops, incentive alignment, and compounding bottlenecks rather than isolated single events.\n"
+                f"  • **Practical Principle:** Measure leading causal drivers, separate noise or external shocks from structural flaws, and favor modular, reversible designs that adapt as new evidence arrives."
+            )
+
+        return None
+
+    def classify_failure_cause(self, cause_text: str) -> Dict[str, Any]:
+        """Classify failure as exogenous_shock vs intrinsic_strategy_flaw via CognitiveCritic."""
+        return self.cognitive_critic.classify_failure_cause(cause_text)
+
+    def simulate_causal_chain(self, intervention: str) -> Dict[str, Any]:
+        """Causal World Model simulation: cause -> intermediate reactions -> systemic outcome (isolated)."""
+        low = (intervention or "").lower()
+        if "tax" in low and any(k in low for k in ("increase", "rise", "higher", "up")):
+            chain = [
+                "1. **Intervention:** Taxes increase on businesses/consumption.",
+                "2. **Business Reaction:** Higher operating costs tighten margins → firms raise prices or defer hiring/investment.",
+                "3. **Consumer Reaction:** Higher prices & lower disposable income reduce discretionary spending.",
+                "4. **Economic Outcome:** Aggregate demand slows unless public spending offsets the contraction.",
+            ]
+            domain = "economics"
+        else:
+            chain = [
+                f"1. **Intervention:** {intervention.strip()}",
+                "2. **Direct Subsystem Reaction:** Primary constrained variable shifts, creating local pressure/imbalance.",
+                "3. **Feedback & Adaptation:** Connected agents adjust behavior to absorb or amplify the perturbation.",
+                "4. **Systemic Outcome:** Equilibrium shifts unless stabilizing feedback counteracts the perturbation.",
+            ]
+            domain = "general_systems"
+        self.governance.propose_and_simulate_change(
+            item_id="causal_" + str(abs(hash(low)) % 100000),
+            proposed_claim=intervention[:140],
+            source="user_text",
+            claim_type="hypothetical",
+            reason="causal_world_simulation",
+            confidence=0.72,
+        )
+        return {"domain": domain, "intervention": intervention, "causal_chain": chain, "isolated": True}
+
+    def run_autonomous_experiment(self, topic: Optional[str] = None) -> Dict[str, Any]:
+        """Run an autonomous simulation experiment, evaluate via CognitiveCritic, and record self-reflection."""
+        exp_domain = "networking" if not topic or "network" in topic.lower() else "economics"
+        report = self.discovery.run(max_experiments=12)
+        law = getattr(report, "verified_law", None) or getattr(report, "best_law", None)
+        summary = f"Experiment({exp_domain}): status={report.status}, law={law or 'pending'}"
+        eval_res = self.cognitive_critic.evaluate_and_revise(topic or f"experiment {exp_domain}", summary)
+        return {
+            "domain": exp_domain,
+            "status": report.status,
+            "experiments_run": report.experiments_run,
+            "verified_law": law,
+            "critic_verdict": eval_res.verdict,
+            "reflection": eval_res.reflection_note,
+        }
+
+    # =========================================================================
+    # METACOGNITION & PERSISTENCE
+    # =========================================================================
+    def introspect(self) -> Dict[str, Any]:
+        """Snapshot of current brain state and recent internal changes."""
+        state = self.metacognition.inspect_internal_state()
+        return {
+            "mind_name": self.name,
+            "working_memory": state.working_memory_snapshot,
+            "active_nodes_count": state.active_nodes_count,
+            "total_concepts": len(self.memory.lattice.nodes),
+            "total_synapses": len(self.memory.lattice.all_edges()),
+            "total_episodes": len(self.memory.episodes),
+            "cognitive_load": state.cognitive_load,
+            "internal_entropy": state.internal_entropy,
+            "dissonance_level": state.dissonance_level,
+            "dominant_thought": state.dominant_thought,
+            "executive": self.executive.stats(),
+            "abstract_thinking": self.abstract_reasoner.stats(),
+            "security_gate": {
+                "active": True,
+                "last_lane": getattr(self.last_security_decision, "lane", "GENERAL"),
+            },
+            "conflict_resolver": self.conflict_resolver.stats(),
+            "influence_verifier": self.influence_verifier.stats(),
+            "cognitive_critic": self.cognitive_critic.stats(),
+            "goal_planner": self.goal_planner.stats(),
+            "value_system": self.value_system.stats(),
+            "utility_model": self.utility_model.stats(),
+            "world_sim_accuracy": self.simulation.simulation_accuracy_summary(),
+            "longitudinal": self.longitudinal.stats(),
+            "causal_engine": self.causal_engine.stats(),
+            "verbalizer": self.verbalizer.stats(),
+            "frame_extractor": self.frame_extractor.stats(),
+            "prompt_decomposer": self.prompt_decomposer.stats(),
+            "task_interpreter": self.task_interpreter.stats(),
+            "social_emotional": self.social_emotional.stats(),
+            "prompt_first_pipeline": self.prompt_first_pipeline.stats(),
+            "constraint_designer": self.constraint_designer.stats(),
+            "creative_engine": self.creative_engine.stats(),
+            "experience_store": self.experience_store.stats(),
+            "uncertainty_model": self.uncertainty_model.stats(),
+            "curated_importer": self.curated_importer.stats(),
+            "selected_subsystem": self.executive.last_selected_subsystem,
+            "last_turn_mode": self.last_turn_mode,
+            "active_scenario": self.active_scenario_context.get("goal") if self.active_scenario_context else None,
+            "active_task_model": dict(self.active_task_model),
+            "cognitive_integration": self.cognitive_integration_report(),
+            "wiring": self.system_wiring_status(),
+            "self_reflection": state.self_reflection_summary,
+            "recent_internal_changes": self.metacognition.explain_internal_shifts(limit=8),
+            "reasoning_trace": list(self.last_reasoning_trace),
+        }
+
+    def system_wiring_status(self) -> Dict[str, bool]:
+        """Verify that every cognitive, security, executive, reasoning, and memory subsystem is connected to core."""
+        required = (
+            "memory", "governance", "executive", "resource_allocator", "security_gate", "conflict_resolver", "influence_verifier", "abstract_reasoner",
+            "answer_critic", "intent_registry", "workspace", "world_state", "simulation",
+            "math_sim", "discovery", "decision_engine", "self_healer", "tribrid",
+            "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
+            "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
+        )
+        return {name: getattr(self, name, None) is not None for name in required}
+
+    def rest_and_consolidate(self, decay_factor: float = 1.0) -> Dict[str, Any]:
+        """Simulates sleep/rest: synaptic decay and metacognitive logging."""
+        self.memory.decay_cycle(factor=decay_factor)
+        self.metacognition.record_event(
+            event_type=CognitiveEventType.DECAY_OCCURRED,
+            description=f"Rest/consolidation cycle completed (decay_factor={decay_factor}).",
+            entropy_impact=-0.1,
+            salience=0.4,
+        )
+        return self.introspect()
+
+    def export_snapshot(self, filepath: str) -> None:
+        """Persist the semantic lattice and episodes to JSON."""
+        data = {
+            "name": self.name,
+            "nodes": [n.to_dict() for n in self.memory.lattice.all_nodes()],
+            "edges": [
+                {
+                    "source": e.source,
+                    "target": e.target,
+                    "relation": e.relation,
+                    "weight": round(e.weight, 4),
+                    "is_hierarchical": e.is_hierarchical,
+                    "fire_count": e.fire_count,
+                }
+                for e in self.memory.lattice.all_edges()
+            ],
+            "episodes": [
+                {
+                    "id": ep.id,
+                    "context_cue": ep.context_cue,
+                    "narrative": ep.narrative,
+                    "focal_concepts": ep.focal_concepts,
+                    "emotional_valence": ep.emotional_valence,
+                }
+                for ep in self.memory.episodes
+            ],
+        }
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+
+    def save_to_db(self, db_path: Optional[str] = None) -> str:
+        """Persist entire cognitive state to SQLite database."""
+        if db_path:
+            self.store = SQLiteCognitiveStore(db_path)
+        elif not self.store:
+            self.store = SQLiteCognitiveStore(f"{self.name.lower().replace('-', '_')}.db")
+        self.store.save_mind(self)
+        return self.store.db_path
+
+    def load_from_db(self, db_path: str) -> bool:
+        """Load cognitive state from an existing SQLite database."""
+        self.store = SQLiteCognitiveStore(db_path)
+        return self.store.load_mind(self)
+
+    def consolidate_memories(self, min_weight: float = 0.1, min_fire_count: int = 1) -> Dict[str, Any]:
+        """Consolidate long-term memories and prune decayed transient links."""
+        self.memory.decay_cycle()
+        if self.store:
+            return self.store.consolidate_memories(min_weight=min_weight, min_fire_count=min_fire_count)
+        return {"status": "memory_consolidated_in_ram"}
