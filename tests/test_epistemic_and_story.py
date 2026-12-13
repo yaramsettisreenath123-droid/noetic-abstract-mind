@@ -49,7 +49,7 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         )
         self.assertIn("on the dining table", out.lower())
         self.assertNotIn("dining table later", out.lower())
-        self.assertIn("weakest source: i", out.lower())
+        self.assertIn("weakest source: you", out.lower())
         self.assertIn("drawer", out.lower())
         self.assertIn("check the study second", out.lower())
 
