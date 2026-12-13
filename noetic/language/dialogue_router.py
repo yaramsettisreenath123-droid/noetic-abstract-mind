@@ -170,6 +170,17 @@ def _declarative_claim(sentence: str) -> Optional[str]:
     )
     if univ:
         return f"All {univ.group('subject').strip()} are {univ.group('prop').strip()}."
+    assigned = re.match(
+        r"^(?P<subject>[a-z0-9][a-z0-9'\u2019.-]*(?:\s+[a-z0-9'\u2019.-]+){0,5}?)\s+"
+        r"(?:is\s+)?assigned\s+to\s+"
+        r"(?P<object>[a-z][a-z0-9 ,.'\u2019/-]{1,80}?)[.!]*$",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    if assigned:
+        subject = assigned.group("subject").strip()
+        if subject.lower() not in _PRONOUN_SUBJECTS:
+            return f"{subject} is assigned to {assigned.group('object').strip()}."
     evaluative = re.match(
         r"^(?P<subject>[a-z0-9][a-z0-9'\u2019.-]*(?:\s+[a-z0-9'\u2019.-]+){0,5})\s+"
         r"(?P<verb>improves?|enhances?|supports?|increases?|reduces?|prevents?|"
@@ -299,6 +310,12 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
         return None
 
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text.strip()) if s.strip()]
+    # A turn that carries a question is a question *supported* by statements,
+    # not a statement to be stored.  Recording the first declarative sentence
+    # used to append a reply and return, so the question after it never got a
+    # turn and reasoning never ran.  Statements in such a turn are used as
+    # premises for this question only; only a statement-only turn is stored.
+    has_question = "?" in text
     # Parse single declarative premises too. The old multi-sentence-only gate
     # meant later premises such as "A bloop is a machine" were silently skipped,
     # leaving stale category/requirement facts active for the next question.
@@ -372,7 +389,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 place = live_m.group(2).strip()
                 locations[person.title()] = place.title()
                 beliefs = getattr(cortex.mind, "beliefs", None)
-                if beliefs is not None:
+                if beliefs is not None and not getattr(cortex, "_in_decomposed_subprompt", False):
                     beliefs.assert_belief(
                         person, "located_in", place, 0.9, "user_statement",
                         functional=True, evidence_kind="statement", note=sent[:160],
@@ -389,7 +406,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 place = move_m.group(2).strip()
                 locations[person.title()] = place.title()
                 beliefs = getattr(cortex.mind, "beliefs", None)
-                if beliefs is not None:
+                if beliefs is not None and not getattr(cortex, "_in_decomposed_subprompt", False):
                     is_correction = bool(re.match(r"^(?:actually|now)\b", s_low))
                     beliefs.assert_belief(
                         person, "located_in", place,
@@ -410,6 +427,15 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 r"^(?:actually,?\s+)?(?:a\s+|an\s+|the\s+)?([a-z]+)\s+(?:is\s+(?:(?:a|an)\s+(?:type|kind)\s+of|a|an)|are)\s+([a-z]+(?:\s+[a-z]+){0,2})[.!]*$",
                 s_low,
             )
+            # "how are you" / "what are you doing" are questions, not category
+            # premises.  Recording them as "how is a yoiu" made the conversation
+            # answer "I've updated those facts" instead of replying socially.
+            if mem_m and (
+                mem_m.group(1) in ("what", "how", "why", "where", "when", "who", "which")
+                or "?" in sent
+                or re.match(r"^(?:what|how|why|where|when|who|which)\b", s_low)
+            ):
+                mem_m = None
             if mem_m:
                 sub_n, cat_n = _norm_noun(mem_m.group(1)), _norm_noun(mem_m.group(2).strip())
                 cat_raw = mem_m.group(2).strip().lower()
@@ -418,7 +444,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 if cat_n in premises["universal"]:
                     premises["membership"][sub_n] = cat_n
                 beliefs = getattr(cortex.mind, "beliefs", None)
-                if beliefs is not None:
+                if beliefs is not None and not getattr(cortex, "_in_decomposed_subprompt", False):
                     is_correction = bool(re.match(r"^(?:actually|no\s+wait|wait|correction)\b", s_low))
                     beliefs.assert_belief(
                         sub_n, "is_a", cat_raw,
@@ -430,13 +456,116 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                     )
                 state_updated = True
                 continue
-            sp_m = re.match(
-                r"^(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+is\s+(on|in|inside|at)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)[.!]*$",
+            # Strip optional temporal adverb prefix ("Yesterday, ...", "Today, ...", "Later, ...")
+            s_temp_clean = re.sub(
+                r"^(?:yesterday|today|now|currently|earlier|previously|before|later|then|afterwards)\s*,?\s+",
+                "",
                 s_low,
+            ).strip()
+            is_temporal_update = bool(re.match(r"^(?:today|now|currently|later|then|afterwards)\b", s_low))
+
+            # Normalize compound take/remove + place/put: "Mary takes the backpack out of the closet and puts it in a car"
+            s_temp_clean = re.sub(
+                r"^((?:the\s+)?[a-z][a-z0-9_-]{1,25})\s+(?:takes?|took|removes?|removed)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+(?:from|out\s+of)\s+(?:the\s+|a\s+|an\s+)?[a-z0-9\s]+?\s+and\s+(puts?|placed|places?|moved?|moves?)\s+(?:it|them)\b",
+                r"\1 \3 \2",
+                s_temp_clean,
+            )
+
+            # Agent-driven state transition events: put / move / place / drop / hide / take / remove
+            ev_m = re.match(
+                r"^(?:the\s+)?([a-z][a-z0-9_-]{1,25})\s+(puts?|moved?|places?|placed|drops?|dropped|hids?|hid|takes?|took|removes?|removed)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+(in|into|on|onto|inside|at|to|from)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)[.!]*$",
+                s_temp_clean,
+            )
+            if ev_m:
+                actor_e = ev_m.group(1).strip().title()
+                verb_e = ev_m.group(2).lower()
+                item_e = ev_m.group(3).strip()
+                prep_e = ev_m.group(4).lower()
+                loc_e = ev_m.group(5).strip()
+                prev_sp = spatial.get(item_e)
+                old_loc_e = prev_sp[1] if prev_sp else None
+                if verb_e.startswith(("take", "took", "remove")):
+                    possessions[item_e] = actor_e
+                    spatial.pop(item_e, None)
+                    cortex.dialogue_state.setdefault("event_log", []).append(
+                        f"{actor_e} {verb_e} {item_e} from {loc_e}"
+                    )
+                    if old_loc_e:
+                        cortex.dialogue_state.setdefault("spatial_changes", {})[item_e] = (old_loc_e, f"held by {actor_e}")
+                else:
+                    norm_prep = "in" if prep_e in ("into", "to") else ("on" if prep_e == "onto" else prep_e)
+                    spatial[item_e] = (norm_prep, loc_e)
+                    cortex.dialogue_state.get("spatial_conflicts", {}).pop(item_e, None)
+                    cortex.dialogue_state.setdefault("event_log", []).append(
+                        f"{verb_e}({item_e}, {old_loc_e or 'unknown'} -> {loc_e}) by {actor_e}"
+                    )
+                    if old_loc_e and old_loc_e != loc_e:
+                        cortex.dialogue_state.setdefault("spatial_changes", {})[item_e] = (old_loc_e, loc_e)
+                state_updated = True
+                continue
+
+            sp_m = re.match(
+                r"^(?:(?:now\s+)?(?:learn|remember|note)\s+this\s*:\s*)?(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+(is|was)\s+(?:(moved|placed|put)\s+)?(on|in|inside|into|to|at)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)[.!]*$",
+                s_temp_clean,
             )
             if sp_m:
-                spatial[sp_m.group(1).strip()] = (sp_m.group(2), sp_m.group(3).strip())
+                obj_k = sp_m.group(1).strip()
+                tense_v = sp_m.group(2)
+                ev_verb = sp_m.group(3)
+                prep_v = sp_m.group(4)
+                if prep_v in ("into", "to"):
+                    prep_v = "in"
+                loc_v = sp_m.group(5).strip()
+                prev = spatial.get(obj_k)
+                if prev and prev[1] != loc_v:
+                    cortex.dialogue_state.setdefault("spatial_changes", {})[obj_k] = (prev[1], loc_v)
+                    if ev_verb or is_temporal_update:
+                        cortex.dialogue_state.get("spatial_conflicts", {}).pop(obj_k, None)
+                        cortex.dialogue_state.setdefault("event_log", []).append(
+                            f"move({obj_k}, {prev[1]} -> {loc_v})"
+                        )
+                    elif tense_v == "is":
+                        cortex.dialogue_state.setdefault("spatial_conflicts", {})[obj_k] = (prev[1], loc_v)
+                spatial[obj_k] = (prep_v, loc_v)
                 state_updated = True
+                continue
+            attr_m = re.match(
+                r"^(?:the\s+|a\s+|an\s+)?([a-z0-9_-]{2,25})\s+is\s+(red|blue|green|yellow|black|white|orange|purple|pink|brown|gray|grey|open|closed|locked|unlocked|empty|full|hot|cold|wet|dry|alive|dead|on|off)[.!]*$",
+                s_temp_clean,
+            )
+            if attr_m and not is_temporal_update:
+                a_obj = attr_m.group(1).strip()
+                a_val = attr_m.group(2).strip()
+                attrs = cortex.dialogue_state.setdefault("attrs", {})
+                prev_a = attrs.get(a_obj)
+                if prev_a and prev_a != a_val:
+                    cortex.dialogue_state.setdefault("attr_conflicts", {})[a_obj] = (prev_a, a_val)
+                attrs[a_obj] = a_val
+                state_updated = True
+                continue
+            if any(p in s_low for p in ("explain any conflict", "explain the conflict", "explain conflict", "what conflict", "explain what changed", "what changed", "what can you conclude", "what do you conclude")) and (
+                cortex.dialogue_state.get("spatial_conflicts")
+                or cortex.dialogue_state.get("attr_conflicts")
+                or cortex.dialogue_state.get("spatial_changes")
+                or cortex.dialogue_state.get("event_log")
+            ):
+                if cortex.dialogue_state.get("spatial_conflicts") or cortex.dialogue_state.get("attr_conflicts"):
+                    c_parts = [
+                        f"**{k}** has conflicting locations (**{old_l}** vs. **{new_l}** — mutually exclusive)"
+                        for k, (old_l, new_l) in cortex.dialogue_state.get("spatial_conflicts", {}).items()
+                    ]
+                    c_parts.extend(
+                        f"**{k}** has conflicting attributes (**{old_a}** vs. **{new_a}** — mutually exclusive)"
+                        for k, (old_a, new_a) in cortex.dialogue_state.get("attr_conflicts", {}).items()
+                    )
+                    replies.append("Conflicting information detected: " + "; ".join(c_parts) + ".")
+                else:
+                    chg_parts = [
+                        f"**{k}** changed from **{old_l}** to **{new_l}**"
+                        for k, (old_l, new_l) in cortex.dialogue_state.get("spatial_changes", {}).items()
+                    ]
+                    ev_txt = (" Events: " + "; ".join(cortex.dialogue_state.get("event_log", [])[-4:]) + ".") if cortex.dialogue_state.get("event_log") else ""
+                    replies.append("State transition detected: " + ("; ".join(chg_parts) + "." if chg_parts else "") + ev_txt)
                 continue
             need_m = re.match(r"^(?:every\s+|all\s+|a\s+|an\s+|the\s+)?([a-z]+)\s+(?:needs?|requires?)\s+(?:a\s+|an\s+|the\s+)?([a-z0-9\s]+?)[.!]*$", s_low)
             if need_m and need_m.group(1) not in ("i", "we", "you", "they", "he", "she", "it") and not need_m.group(2).startswith("to "):
@@ -465,7 +594,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 svo_triples.append((svo_m.group(1).strip(), svo_m.group(2).strip(), svo_m.group(3).strip()))
                 del svo_triples[:-8]
                 beliefs = getattr(cortex.mind, "beliefs", None)
-                if beliefs is not None:
+                if beliefs is not None and not getattr(cortex, "_in_decomposed_subprompt", False):
                     beliefs.assert_belief(
                         svo_m.group(1).strip(), svo_m.group(2).strip(), svo_m.group(3).strip(),
                         0.85, "user_statement", functional=False,
@@ -547,7 +676,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 if belief is not None:
                     replies.append(f"**{what_cat_m.group(1).strip().title()}** are **{belief.object}**.")
                     continue
-            where_sp_m = re.match(r"^where\s+is\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\??$", s_low)
+            where_sp_m = re.match(r"^where\s+is\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)(?:\s+now)?\??$", s_low)
             if where_sp_m and where_sp_m.group(1).strip() in spatial:
                 obj = where_sp_m.group(1).strip()
                 chain = []
@@ -558,7 +687,15 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                     prep, nxt = spatial[cur]
                     chain.append(f"{prep} the **{nxt}**")
                     cur = nxt
-                replies.append(f"The **{obj}** is " + " → ".join(chain) + ".")
+                conflicts = cortex.dialogue_state.get("spatial_conflicts", {})
+                if obj in conflicts:
+                    old_l, new_l = conflicts[obj]
+                    replies.append(
+                        f"Conflicting information detected for **{obj}**: stated as in the **{old_l}** and also in the **{new_l}** "
+                        f"(confidence reduced; latest statement: " + " → ".join(chain) + ")."
+                    )
+                else:
+                    replies.append(f"The **{obj}** is " + " → ".join(chain) + ".")
                 continue
             can_m = re.match(r"^can\s+(?:a\s+|an\s+|the\s+)?([a-z]+)\s+([a-z\s]+?)\??$", s_low)
             if can_m:
@@ -581,7 +718,7 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                     )
                     continue
             generic_claim = _declarative_claim(sent)
-            if generic_claim is not None:
+            if generic_claim is not None and not has_question:
                 record = _record_generic_claim(cortex, generic_claim)
                 if record is not None:
                     replies.append(
@@ -642,7 +779,17 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
                 else "\n".join(f"{i}. {r}" for i, r in enumerate(replies, 1))
             )
             return cortex._record_turn(text, merged)
-        if state_updated and len(sentences) <= 3:
+        if state_updated and not has_question and len(sentences) <= 3:
+            if cortex.dialogue_state.get("spatial_conflicts") or cortex.dialogue_state.get("attr_conflicts"):
+                c_parts = [
+                    f"**{k}** has conflicting locations (**{old_l}** vs. **{new_l}** — mutually exclusive)"
+                    for k, (old_l, new_l) in cortex.dialogue_state.get("spatial_conflicts", {}).items()
+                ]
+                c_parts.extend(
+                    f"**{k}** has conflicting attributes (**{old_a}** vs. **{new_a}** — mutually exclusive)"
+                    for k, (old_a, new_a) in cortex.dialogue_state.get("attr_conflicts", {}).items()
+                )
+                return cortex._record_turn(text, "Conflicting information detected: " + "; ".join(c_parts) + ".")
             # All sentences were state updates without a trailing question
             return cortex._record_turn(text, "Got it — I've updated those facts in my active state.")
 
@@ -760,15 +907,26 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
         return cortex._record_turn(text, f"**{sub_raw.title()}** are **{categories[_norm_noun(sub_raw)]}**.")
 
     sp_single = re.match(
-        r"^(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+is\s+(on|in|inside|at)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)[.!]*$",
+        r"^(?:(?:now\s+)?(?:learn|remember|note)\s+this\s*:\s*)?(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\s+(?:is|was)\s+(?:(?:moved|placed|put)\s+)?(on|in|inside|into|to|at)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)[.!]*$",
         lower.strip(),
     )
     if sp_single:
         obj_s, prep_s, cont_s = sp_single.group(1).strip(), sp_single.group(2), sp_single.group(3).strip()
+        if prep_s in ("into", "to"):
+            prep_s = "in"
+        prev = spatial.get(obj_s)
+        if prev and prev[1] != cont_s:
+            cortex.dialogue_state.setdefault("spatial_changes", {})[obj_s] = (prev[1], cont_s)
         spatial[obj_s] = (prep_s, cont_s)
         return cortex._record_turn(text, f"Noted — the **{obj_s}** is {prep_s} the **{cont_s}**.")
+    if any(p in lower for p in ("explain any conflict", "what conflict", "explain what changed", "what changed")) and cortex.dialogue_state.get("spatial_changes"):
+        chg_parts = [
+            f"**{k}** was previously in the **{old_l}**, then updated/moved to the **{new_l}**"
+            for k, (old_l, new_l) in cortex.dialogue_state["spatial_changes"].items()
+        ]
+        return cortex._record_turn(text, "Conflict / change detected: " + "; ".join(chg_parts) + ".")
 
-    where_sp_single = re.match(r"^where\s+is\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)\??$", lower.strip())
+    where_sp_single = re.match(r"^where\s+is\s+(?:the\s+|a\s+|an\s+)?([a-z0-9\s]+?)(?:\s+now)?\??$", lower.strip())
     if where_sp_single and where_sp_single.group(1).strip() in spatial:
         obj = where_sp_single.group(1).strip()
         chain = []

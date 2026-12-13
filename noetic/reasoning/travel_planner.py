@@ -21,6 +21,14 @@ def is_travel_question(text: str) -> bool:
     low = raw.lower()
     if "plan a budget app" in low:
         return False
+    has_intl_or_flight = bool(
+        re.search(r"\b(?:passport|visa|flight|fly|abroad|airport|airline|hotel)\b", low)
+        or re.search(r"\bfrom\s+[a-z][a-z\s-]{1,30}\s+to\s+[a-z][a-z\s-]{1,30}\b", low)
+    )
+    if not has_intl_or_flight and re.search(
+        r"\b(?:kilometers?|km|miles?|bicycle|bike|no\s+fuel|out\s+of\s+gas|walking)\b", low
+    ):
+        return False
     # A bare passport mention is usually object location ("my passport is in the
     # blue bag"), not travel planning.  Require a route, a visa/validity issue,
     # an explicit trip ask, or a passport action such as renewal/expiry.

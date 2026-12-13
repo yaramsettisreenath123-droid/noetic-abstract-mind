@@ -218,12 +218,46 @@ def match_goal_statement(_cortex: Any, text: str, lower: str) -> float:
     return 0.0
 
 
-def match_goal_hierarchy(_cortex: Any, text: str, _lower: str) -> float:
+def match_goal_hierarchy(_cortex: Any, text: str, lower: str) -> float:
     if any(branch in text for branch in ("├", "└", "┌")):
         return 0.999
     lines = [line for line in text.splitlines() if line.strip()]
     if len(lines) >= 2 and re.match(r"^\s*(?:[-*•]|\u251c|\u2514|\u250c)", lines[1]):
-        return 0.995
+        if "?" in text:
+            return 0.0
+        if re.search(r"\b(?:already\s+fixed|pre-fix|post-fix|i\s+fixed|we\s+fixed|regression|reviewing\s+the)\b", lower):
+            return 0.0
+        if re.search(r"\b(?:goal|sub[- ]?goals?|hierarchy|objective|milestones?|roadmap|action\s+plan|tasks?\s*:|register\s+goals?)\b", lines[0].lower()):
+            return 0.995
+        if re.match(r"^\s*(?:build|create|implement|design|launch|ship|improve)\b", lines[0].lower()) and not re.search(r"\b(?:fixed|passed|failed)\b", lower):
+            return 0.995
+    return 0.0
+
+
+def match_status_update(_cortex: Any, text: str, lower: str) -> float:
+    if len(text) > 8000:
+        return 0.0
+    first_ln = next((ln.strip().lower() for ln in text.splitlines() if ln.strip()), "")
+    if re.match(r"^(?:can\s+you|why\s+did|how\s+do|what\s+does|explain\s+why)\b", first_ln) and "?" in first_ln:
+        return 0.0
+    if re.search(
+        r"###\s*(?:fixes\s+applied|verification)\b"
+        r"|\bran\s+\d+\s+tests\s+in\s+[\d.]+s\b"
+        r"|\b(?:changelog|debug\s+log|test\s+report|stack\s+trace|traceback\s+\(most\s+recent\s+call\s+last\))\b"
+        r"|(?:^|\n)\s*(?:edited|ran|running)\s+[a-z0-9_.-]+\.py\b",
+        lower,
+    ):
+        return 0.9999
+    if "?" in text:
+        return 0.0
+    if re.search(
+        r"\b(?:i|we)\s+(?:just\s+)?(?:fixed|resolved|patched|updated|restarted|verified)\s+(?:the\s+|this\s+|that\s+|all\s+)?(?:issue|bug|bugs|problem|error|errors|failures?|tests?)\b"
+        r"|\b(?:is|are)\s+already\s+fixed\b"
+        r"|\breviewing\s+the\s+(?:\*\*)?pre-fix\b"
+        r"|\ball\s+\d+\s+(?:tests?|questions?)\s+(?:and\s+\d+/\d+\s+tests?\s+)?passed\b",
+        lower,
+    ):
+        return 0.996
     return 0.0
 
 
@@ -638,6 +672,16 @@ def handle_goal_statement(cortex: Any, text: str, lower: str) -> str:
         "goal; contested or low-trust memories stay quarantined instead of being reused.",
     ]
     return cortex._record_turn(text, "\n".join(lines))
+
+
+def handle_status_update(cortex: Any, text: str, _lower: str) -> str:
+    first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), text.strip())
+    summary = re.sub(r"\s+", " ", first_line)[:160].rstrip(" .,:;")
+    reply = (
+        f"Got it — thanks for the status update (*{summary}*). "
+        "I won't register this as a new goal. Let me know what you'd like to test or work on next."
+    )
+    return cortex._record_turn(text, reply)
 
 
 def handle_goal_hierarchy(cortex: Any, text: str, _lower: str) -> str:

@@ -126,6 +126,56 @@ def sanitize_qa_text(text: str) -> str:
     return cleaned
 
 
+def _key_terms_covered(q_terms: Set[str], cand_terms: Set[str]) -> bool:
+    """Require key content words from the query to be covered (not just one shared word)."""
+    if not q_terms:
+        return False
+    matched = len(q_terms & cand_terms)
+    if len(q_terms) <= 3:
+        return matched == len(q_terms)
+    return matched >= max(3, (len(q_terms) * 3 + 3) // 4)
+
+
+def _matches_answer_type(query_low: str, candidate: str) -> bool:
+    """Ensure candidate matches expected answer type for where/who/yes-no questions."""
+    q = query_low.strip()
+    cand_low = candidate.lower().strip()
+    if not cand_low or cand_low.endswith("?"):
+        return False
+    if re.match(r"^(?:where|in\s+which\s+place|which\s+location)\b", q):
+        has_loc = bool(
+            re.search(
+                r"\b(?:in|on|at|inside|under|behind|beside|near|above|below|outside|into|onto|to|from)\s+"
+                r"(?:the\s+|a\s+|an\s+|my\s+)?[a-z0-9]",
+                cand_low,
+            )
+            or re.search(r"\b(?:located|lives|parked|placed|put|moved|stored|hidden|found|kept|sits|rests)\b", cand_low)
+            or re.search(r"[a-z]+\s*\([^)]+\)", cand_low)
+        )
+        return has_loc
+    if re.match(r"^who\b", q):
+        has_person = bool(
+            re.search(r"\s[A-Z][a-z]{1,25}\b", candidate)
+            or re.match(
+                r"^[A-Z][a-z]{1,25}\s+(?:is|was|are|were|has|had|did|does|said|says|thinks?|believes?|put|placed|moved|won|wrote|founded|invented|discovered)\b",
+                candidate.strip(),
+            )
+            or re.match(
+                r"^(?:the|a|an|my)\s+[a-z][a-z0-9 _-]{1,25}\s+[a-z]{2,20}\b",
+                cand_low,
+            )
+            or re.search(
+                r"\b(?:he|she|they|i|my|his|her|their|person|someone|somebody|man|woman|boy|girl|"
+                r"doctor|nurse|captain|sailor|pilot|mechanic|chef|baker|teacher|student|"
+                r"brother|sister|friend|cousin|mentor|mother|father|parent|author|president|"
+                r"mayor|king|queen|leader|founder|inventor|scientist|artist)\b",
+                cand_low,
+            )
+        )
+        return has_person
+    return True
+
+
 def arbitrate_candidate(
     user_text: str,
     candidate: str,
@@ -133,26 +183,27 @@ def arbitrate_candidate(
     normalize_fn: Callable[[str], str],
     stopwords: Set[str],
 ) -> bool:
-    """Reject dataset prompt leaks and zero-subject-overlap candidates."""
+    """Reject dataset prompt leaks, partial single-word overlaps, and answer-type mismatches."""
     if not candidate or not candidate.strip():
         return False
     cand_low = candidate.lower()
     if any(snippet in cand_low for snippet in _CONTAMINATED_SNIPPETS):
         return False
     subj = strip_prefix_fn(normalize_fn(user_text)).strip(" ?!.,")
-    subj_terms = {w for w in re.findall(r"[a-z0-9]+", subj) if len(w) > 3 and w not in stopwords}
+    subj_terms = {
+        _fact_term(w)
+        for w in re.findall(r"[a-z0-9]+", subj)
+        if len(w) >= 3 and w not in stopwords
+    }
     if not subj_terms:
         return False
     cand_words = set(re.findall(r"[a-z0-9]+", cand_low))
-    if any(
-        user_text.lower().strip().startswith(p)
-        for p in ("what is ", "what are ", "who is ", "what do you think", "what do think", "tell me about ")
-    ):
-        if not (subj_terms & cand_words):
-            return False
-        if "coding" in subj_terms and "encoding" in cand_words and "coding" not in cand_words:
-            return False
-    elif not any(t[:4] in cand_low for t in subj_terms):
+    cand_terms = {_fact_term(w) for w in cand_words}
+    if not _key_terms_covered(subj_terms, cand_terms):
+        return False
+    if "coding" in subj_terms and "encoding" in cand_words and "coding" not in cand_words:
+        return False
+    if not _matches_answer_type(user_text.lower(), candidate):
         return False
     return True
 
@@ -164,12 +215,22 @@ _USER_FACT_STOPWORDS = {
 }
 
 
+def _fact_term(term: str) -> str:
+    if term.endswith("ied") and len(term) > 4:
+        return term[:-3] + "y"
+    if term.endswith("ed") and len(term) > 4:
+        return term[:-2]
+    if term.endswith("s") and len(term) > 3:
+        return term[:-1]
+    return term
+
+
 def find_user_taught_claim(world_state, lower: str) -> Optional[str]:
     """Return the most relevant user-taught claim (with 2-hop chaining across user claims) for a factual query."""
     if not world_state or not getattr(world_state, "epistemic_log", None):
         return None
     q_terms = {
-        w for w in re.findall(r"[a-z0-9]+", lower)
+        _fact_term(w) for w in re.findall(r"[a-z0-9]+", lower)
         if w not in _USER_FACT_STOPWORDS and (len(w) >= 3 or w in ("x", "y", "z"))
     }
     if not q_terms:
@@ -211,11 +272,12 @@ def find_user_taught_claim(world_state, lower: str) -> Optional[str]:
     best_claim: Optional[str] = None
     best_overlap: set[str] = set()
     for idx, claim in enumerate(user_claims):
-        c_terms = set(re.findall(r"[a-z0-9]+", claim.lower()))
+        c_terms = {
+            _fact_term(w)
+            for w in re.findall(r"[a-z0-9]+", claim.lower())
+        }
         overlap = q_terms & c_terms
         if not overlap:
-            continue
-        if len(q_terms) >= 2 and len(overlap) < 2:
             continue
         if len(q_terms) == 1 and len(next(iter(overlap))) < 4:
             continue
@@ -234,16 +296,26 @@ def find_user_taught_claim(world_state, lower: str) -> Optional[str]:
     unmatched = q_terms - best_overlap
     if unmatched:
         hop1_terms = {
-            w for w in re.findall(r"[a-z0-9]+", best_claim.lower())
+            _fact_term(w)
+            for w in re.findall(r"[a-z0-9]+", best_claim.lower())
             if w not in _USER_FACT_STOPWORDS and len(w) >= 3
         } - q_terms
         for idx2, claim2 in enumerate(user_claims):
             if idx2 == best_idx:
                 continue
-            c2_terms = set(re.findall(r"[a-z0-9]+", claim2.lower()))
+            c2_terms = {
+                _fact_term(w)
+                for w in re.findall(r"[a-z0-9]+", claim2.lower())
+            }
             if (hop1_terms & c2_terms) and (unmatched & c2_terms):
-                return f"{claim2} (via: {best_claim})"
+                if _matches_answer_type(lower, claim2):
+                    return f"{claim2} (via: {best_claim})"
+        return None
 
+    if not _key_terms_covered(q_terms, best_overlap):
+        return None
+    if not _matches_answer_type(lower, best_claim):
+        return None
     return best_claim
 
 
@@ -268,6 +340,88 @@ def validate_final_reply(user_text: str, reply: str) -> str:
         )
     return cleaned
 
+
+# Turns that are pure conversation: greetings, welfare checks, thanks, and
+# first-person social statements.  Their correct replies are short and rarely
+# repeat the question's words, so lexical overlap is the wrong gate.
+_SOCIAL_TURN_RE = re.compile(
+    r"^(?:"
+    r"hi+|hello+|hey+|yo|hru|thanks?|thank\s+you"
+    r"|good\s+(?:morning|afternoon|evening)"
+    r"|how\s+(?:are|r)\s+\w{1,5}"
+    r"|what\s+(?:are|is)\s+you\s+(?:doing|up\s+to)"
+    r"|what(?:'s|\s+is)\s+(?:my|the)\s+name"
+    r"|(?:what|how)\s+about\s+(?:u|you)"
+    r"|i\s+(?:agree|disagree|see|don'?t\s+know)"
+    r"|i\s+(?:am|'m|im|feel|am\s+feeling)"
+    r")\b[^.!?\n]{0,60}$",
+    re.IGNORECASE,
+)
+
+
+def is_social_turn(text: str) -> bool:
+    """Return whether a turn is conversational rather than a knowledge request."""
+    clean = str(text or "").strip()
+    if not clean or "\n" in clean:
+        return False
+    return bool(_SOCIAL_TURN_RE.match(clean))
+
+
+# Imperative requests.  These ask for reasoning rather than asserting a fact,
+# so they are never a premise themselves ("Give three possible explanations.").
+_REQUEST_START_RE = re.compile(
+    r"^(?:please\s+)?(?:give|list|provide|suggest|name|offer|explain|describe|"
+    r"compare|summarize|define|show|tell\s+me|calculate|compute|derive|prove|"
+    r"find|determine|identify|check|verify|rank|order|solve|answer|state|"
+    r"write|say|think|recall|remember|note)\b",
+    re.IGNORECASE,
+)
+
+# A premise asserts a relation, a membership, a comparison, or a change - it
+# supplies the facts a question will reason over.  Ordinary content verbs are
+# deliberately absent: a sentence like "the report was published in 1998" is
+# background, not a premise for anything asked afterwards.
+_PREMISE_RE = re.compile(
+    r"\b(?:is|are|was|were|am)\b"
+    r"|\b(?:has|have|had|contains?|holds?|owns?|needs?|requires?|uses?|"
+    r"can|cannot|can't|could|must|enables?|prevents?|causes?|implies?)\b"
+    r"|\b(?:gave|give|gives|put|puts|placed|place|moved|move|moves|kept|keep|"
+    r"stored|store|lives|live|located|remains?|stays?|belongs?)\b"
+    r"|\b(?:older|younger|taller|shorter|larger|smaller|bigger|heavier|lighter|"
+    r"faster|slower|higher|lower|before|after|than)\b"
+    r"|\b[a-z0-9_]+\s*(?:>=|<=|>|<)\s*[a-z0-9_]+",
+    re.IGNORECASE,
+)
+
+# A turn is self-contained when it carries its own premises in one sentence
+# and asks about them in another.  Retrieval has nothing to add to such a
+# turn, and a stale hit carried over from an earlier turn would be actively
+# wrong, so these prompts must be reasoned over directly.
+def is_self_contained_reasoning(text: str) -> bool:
+    """Return whether the prompt supplies the premises it asks us to reason over."""
+    clean = str(text or "").strip()
+    if not clean:
+        return False
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?])\s+|\n+", clean)
+        if part.strip()
+    ]
+    if len(sentences) < 2:
+        # A single sentence cannot be both the premise and the request, so
+        # "What is the capital of France?" is never mistaken for one.
+        return False
+    has_premise = False
+    has_request = False
+    for sentence in sentences:
+        # The request may be interrogative ("Is Felix an animal?") or
+        # imperative ("Give three possible explanations."), so both count.
+        if "?" in sentence or _REQUEST_START_RE.match(sentence):
+            has_request = True
+            continue
+        if len(sentence.split()) >= 3 and _PREMISE_RE.search(sentence):
+            has_premise = True
+    return has_premise and has_request
 
 _RESPONSE_RELEVANCE_STOPWORDS = {
     "what", "who", "where", "when", "why", "how", "which", "is", "are",
@@ -305,13 +459,23 @@ _META_INTROSPECTION_RE = re.compile(
 )
 
 
+def is_meta_introspection(user_text: str) -> bool:
+    """Return whether a turn is a live self-model or architecture question."""
+    return bool(_META_INTROSPECTION_RE.search(user_text or ""))
+
+
 def is_response_relevant(user_text: str, reply: str) -> bool:
     """Reject final responses with no meaningful lexical connection to the active turn."""
     if not reply or any(
         signature in reply.lower() for signature in _LEAK_SIGNATURES
     ):
         return False
-    if _META_INTROSPECTION_RE.search(user_text or ""):
+    if is_meta_introspection(user_text):
+        return True
+    # Social/small-talk turns are answered from persona state, not from topic
+    # overlap.  "how are yoiu" and a "thinking clearly" reply share no content
+    # words, but the reply is exactly right.
+    if _SOCIAL_TURN_RE.match((user_text or "").strip().lower()):
         return True
     if "Epistemic Status & Investigation" in reply:
         return True
@@ -322,19 +486,38 @@ def is_response_relevant(user_text: str, reply: str) -> bool:
         return True
     if re.search(r"\b\d+(?:\.\d+)?\s*(?:\*|x|×|/|\+|-|times)\s*\d+(?:\.\d+)?\b", user_text, re.I):
         return True
+    # Numeric questions ("what is 15% of 200?") are legitimately answered by a
+    # bare number ("30").  Requiring lexical overlap would reject a correct
+    # arithmetic result simply because it does not repeat the question words.
+    if re.search(r"\d", user_text) and re.search(r"\d", reply):
+        return True
+
+    def _norm_term(term: str) -> str:
+        # Cheap plural stemming so "Sources ... Contradictions" matches
+        # "sources ... contradictions" without a full NLP dependency.
+        if len(term) > 3 and term.endswith("ies"):
+            return term[:-3] + "y"
+        if len(term) > 3 and term.endswith("es") and term[-3] in "sxzh":
+            return term[:-2]
+        if len(term) > 2 and term.endswith("s") and not term.isdigit():
+            return term[:-1]
+        return term
 
     query_terms = {
-        term for term in re.findall(r"[a-z0-9]+", (user_text or "").lower())
+        _norm_term(term)
+        for term in re.findall(r"[a-z0-9]+", (user_text or "").lower())
         if (len(term) > 2 or term.isdigit())
         and term not in _RESPONSE_RELEVANCE_STOPWORDS
     }
     query_terms = {
-        {"kidneys": "kidney", "anotomy": "anatomy"}.get(term, term)
+        {"kidney": "kidney", "anotomy": "anatomy"}.get(term, term)
         for term in query_terms
     }
     if not query_terms:
         return True
-    reply_terms = set(re.findall(r"[a-z0-9]+", reply.lower()))
+    reply_terms = {
+        _norm_term(term) for term in re.findall(r"[a-z0-9]+", reply.lower())
+    }
     overlap = query_terms & reply_terms
     required = 1 if len(query_terms) <= 3 else max(2, (len(query_terms) + 7) // 8)
     return len(overlap) >= required

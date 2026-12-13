@@ -790,6 +790,11 @@ def build_default_intent_registry() -> IntentRegistry:
 
     # 65. Live self-status & goal introspection (workspace/mind grounded)
     reg.register(
+        "STATUS_UPDATE_ACKNOWLEDGMENT",
+        self_status.match_status_update,
+        self_status.handle_status_update,
+    )
+    reg.register(
         "GOAL_HIERARCHY_REGISTRATION",
         self_status.match_goal_hierarchy,
         self_status.handle_goal_hierarchy,
@@ -1110,6 +1115,15 @@ def _handle_conversational_opinion(cortex: Any, text: str, lower: str) -> str:
         lower,
     )
     subj_op = op_m.group(1).lower() if op_m else "that"
+    # Keep the conversational subject live so follow-ups ("why", "give
+    # example", "i disagree", "ok maybe") elaborate on the same topic instead
+    # of falling back to a generic answer or an unrelated retrieval hit.
+    if subj_op in ("human", "humans", "people", "humanity"):
+        cortex.dialogue_state["subject"] = "humans"
+    else:
+        cortex.dialogue_state["subject"] = subj_op
+    cortex.dialogue_state["topic"] = cortex.dialogue_state["subject"]
+    cortex.dialogue_state["mode"] = "opinion"
     if subj_op in ("human", "humans", "people", "humanity"):
         return cortex._record_turn(
             text,
@@ -2641,6 +2655,15 @@ def _handle_counterfactual_assumption(cortex: Any, text: str, _lower: str) -> st
         lines.append(
             f"  • **Temporary Assumption (`claim_type=hypothetical`, `source_tier=user_text`):** {hyp}"
         )
+        m_hyp_val = re.search(
+            r"(?:'s\s+name\s+is|\bis\s+(?:named|called))\s+([A-Za-z0-9_-]{2,30})\b",
+            hyp,
+            flags=re.IGNORECASE,
+        )
+        if m_hyp_val and "?" in text:
+            lines.append(
+                f"  • **Hypothetical Answer:** **{m_hyp_val.group(1)}** *(within the temporary assumption only)*."
+            )
         lines.append(
             f"  • **Governance & Simulation Verdict:** `promoted={promoted}` (`{sim_res.get('reason', block_reason)}`) — "
             "evaluated only inside an isolated simulation copy; verified/protected core knowledge remains unchanged."

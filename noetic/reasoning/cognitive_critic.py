@@ -299,9 +299,14 @@ class CognitiveCritic:
         for old, new in beliefs.supersessions():
             if not old.object or old.object == new.object:
                 continue
+            if str(old.object).strip().lower() in ("yes", "no", "true", "false"):
+                continue
             if not re.search(rf"\b{re.escape(old.object)}\b", low):
                 continue
             if re.search(rf"\b{re.escape(new.object)}\b", low):
+                continue
+            rel_tokens = [t for t in re.split(r"[\s_]+", str(getattr(old, "relation", "") or "").lower()) if len(t) >= 3]
+            if rel_tokens and not any(rt in user_low or rt in low for rt in rel_tokens):
                 continue
             subject_tokens = [t for t in old.subject.split() if len(t) >= 3]
             if not (

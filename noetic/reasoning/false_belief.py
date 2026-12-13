@@ -1,0 +1,902 @@
+"""Agent belief tracking for object locations (false-belief reasoning).
+
+A false-belief question asks for two different things at once: where an
+object *actually* is, and where an agent *believes* it is.  Those differ
+whenever one agent moved the object without another agent seeing it.
+
+Nothing here is keyed to a particular story.  Events ("Sarah put a book in a
+drawer", "Rachel moved the book into a box", "Sarah left the room") and
+questions ("Where will Sarah look for the book, and where is the book
+actually?") are parsed from the text, and the handler declines -- returns
+None -- whenever the text does not supply both an event it can track and a
+question it can answer, so other handlers keep their turn.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Dict, List, Optional, Tuple
+
+from ..language.word_meaning import location_prep_pattern, normalize_messy_text, prepositions_compatible
+from .situation_parse import (
+    DETERMINERS as _DETERMINERS,
+    PRONOUN_OBJECTS as _PRONOUN_OBJECTS,
+    parse_situation,
+    strip_determiner as _strip_determiner,
+)
+
+# An agent is a proper noun or a personal pronoun.  Matching stays case
+# sensitive on purpose: without that, a lowercase word sitting in front of a
+# movement verb ("...and moved the book into a box") would be taken for the
+# actor.  Everything that legitimately varies in case (verbs, articles,
+# question words) is wrapped in a scoped (?i:...) group instead.
+_AGENT = r"(?P<agent>[Mm]y\s+(?:brother|sister|father|mother|mom|dad|friend|son|daughter|wife|husband|partner|roommate)|[A-Z][a-z]+(?:'[A-Za-z]+)?|I|[Hh]e|[Ss]he|[Tt]hey)"
+
+# Articles and possessives belong to the phrase but not to the name of the
+# thing itself: "the book" and "her charger" are tracked as "book" and
+# "charger".
+_DET = r"(?:(?i:the|a|an|his|her|their|my|its)\s+)?"
+
+# A noun phrase cannot itself be a bare article, which is what stops
+# "Sarah left the room" from parsing as object="the", location="room".
+_NOUN = (
+    r"(?!(?i:the|a|an|his|her|their|my|its|in|into|inside|to|on|at|under|behind|beside|near|from)\b)"
+    r"[A-Za-z][A-Za-z0-9_-]*"
+    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so)\b)[A-Za-z][A-Za-z0-9_-]*)?"
+)
+
+_VERB = (
+    r"(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
+    r"take|left|sets?|stored|stores|store|hid|hides|stuck|sticks|brought|brings|"
+    r"tossed|toss|dropped|drops|slipped|slips|shoved|tucked))"
+)
+
+_PREP = rf"(?P<prep>(?:(?i:back\s+)?{location_prep_pattern()}))"
+
+# Display forms keep the user's preposition whenever it reads naturally.
+_PREP_DISPLAY = {"into": "in", "onto": "on", "to": "in"}
+
+_MOVE_RE = re.compile(
+    rf"\b{_AGENT}\s+{_VERB}\s+"
+    rf"{_DET}(?P<object>{_NOUN})\s+"
+    rf"{_PREP}\s+"
+    rf"{_DET}(?P<location>{_NOUN})"
+)
+
+# An agent who leaves stops being a witness to anything that happens after,
+# which is what makes "Sarah left the room" part of the story rather than
+# background colour.
+_ABSENCE_RE = re.compile(
+    rf"\b{_AGENT}\s+(?i:left|leaves|departed|walked\s+out|went\s+out|go\s+out|went\s+to|goes\s+to)"
+    r"(?:\s+(?i:(?:for\s+[a-z]{2,20}|(?:the\s+)?(?:room|house|building|area|kitchen|store|office|market|school|class))))?(?=\s*[.!?,;]|\s|$)"
+)
+
+# "Where will Sarah most likely look first for her charger?"
+# "Where does Sarah think the red book is?"
+# "What does Amy believe?"
+_LOOK_RE = re.compile(
+    r"\b(?i:where)\s+(?:(?i:will|would|should|shall|does|do|did)\s+)?"
+    + _AGENT
+    + r"(?:\s+(?i:most\s+likely|probably|first))?"
+    r"\s+(?:(?i:look|search|expect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
+    r"(?i:think|believe)\s+" + _DET + r"(?P<think_obj>" + _NOUN + r")\s+(?i:is))"
+    r"|\b(?i:what)\s+(?i:does|do|did)\s+(?P<believe_agent>[A-Z][a-z]+(?:'[A-Za-z]+)?|[Hh]e|[Ss]he|[Tt]hey)\s+(?i:believe|think)\b"
+)
+
+_PASSIVE_MOVE_RE = re.compile(
+    rf"^{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+(?P<verb>(?i:put|placed|moved|stored|hidden|taken))\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
+)
+
+# "Where is the ball?" / "Where is the book actually?"
+_ACTUAL_RE = re.compile(
+    r"\b(?i:where)\s+(?i:is|are|should)\s+"
+    r"(?P<object>[A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,2})"
+    r"(?:\s+(?i:be|actually|now|currently|relative\s+to\s+[^?]+))*\s*(?:\?|$)"
+    r"|\b(?i:where)\s+(?i:does|did)\s+(?P<live_agent>[A-Z][a-z]+)\s+(?i:live)\b"
+)
+
+_PRONOUN_AGENTS = {"he", "she", "they"}
+_PRONOUN_OBJECTS = {"it", "them", "this", "that", "there", "they"}
+_DETERMINERS = ("the ", "a ", "an ", "his ", "her ", "their ", "my ", "its ")
+# Words that can trail the object in a question without being part of it.
+_TRAILING_QUESTION_WORDS = ("actually", "now", "currently", "first", "then", "really")
+
+# How an agent's own action reads back in English.
+_ACTION_PHRASE = {
+    "put": "put it there",
+    "puts": "put it there",
+    "placed": "put it there",
+    "places": "put it there",
+    "place": "put it there",
+    "moved": "moved it there",
+    "moves": "moved it there",
+    "move": "moved it there",
+    "left": "left it there",
+    "took": "took it there",
+    "takes": "took it there",
+    "take": "took it there",
+    "set": "put it there",
+    "sets": "put it there",
+    "stored": "stored it there",
+    "stores": "stored it there",
+    "store": "stored it there",
+    "hid": "hid it there",
+    "hides": "hid it there",
+}
+
+
+def _strip_determiner(phrase: str) -> str:
+    """Drop leading articles/possessives: \"the book\" -> \"book\"."""
+    cleaned = str(phrase or "").strip().lower()
+    changed = True
+    while changed:
+        changed = False
+        for determiner in _DETERMINERS:
+            if cleaned.startswith(determiner):
+                cleaned = cleaned[len(determiner):]
+                changed = True
+    return cleaned
+
+
+def _clean_object(phrase: Optional[str]) -> Optional[str]:
+    """Normalise an object mention from a question."""
+    if not phrase:
+        return None
+    words = str(phrase).split()
+    while words and words[-1].lower() in _TRAILING_QUESTION_WORDS:
+        words.pop()
+    if not words:
+        return None
+    return _strip_determiner(" ".join(words))
+
+
+def _prep_display(prep: Optional[str]) -> str:
+    """Preposition for reporting where something now is."""
+    cleaned = re.sub(r"^back\s+", "", str(prep or "").strip().lower())
+    return _PREP_DISPLAY.get(cleaned, cleaned or "in")
+
+
+def _resolve_agent(name: Optional[str], last_agent: Optional[str]) -> Optional[str]:
+    """Resolve a pronoun against the last actor; keep a name as written."""
+    if not name:
+        return None
+    if name.lower() in _PRONOUN_AGENTS:
+        return last_agent
+    return name
+
+
+def _canonical_entity(name: Optional[str], known: Dict[str, str]) -> Optional[str]:
+    """Unify short noun references like 'book' with existing 'red book'."""
+    if not name:
+        return None
+    if name in known:
+        return name
+    matches = [k for k in known if k.endswith(f" {name}")]
+    if len(matches) == 1:
+        return matches[0]
+    return name
+def _resolve_object(name: Optional[str], last_object: Optional[str]) -> Optional[str]:
+    """Resolve a pronoun against the last moved object; normalise the rest."""
+    if not name:
+        return None
+    if name.lower() in _PRONOUN_OBJECTS:
+        return last_object
+    return _strip_determiner(name)
+
+
+def _events(text: str) -> Tuple[
+    Dict[str, str],
+    Dict[str, Dict[str, str]],
+    List[Dict[str, object]],
+    List[Tuple[int, str]],
+    Optional[str],
+    Optional[str],
+]:
+    """Walk the text once and record where things are and who knows what.
+
+    Returns (actual locations, per-agent beliefs, move history, absence
+    events, last actor, last object).
+    """
+    actual: Dict[str, str] = {}
+    beliefs: Dict[str, Dict[str, str]] = {}
+    moves: List[Dict[str, object]] = []
+    absences: List[Tuple[int, str]] = []
+    last_agent: Optional[str] = None
+    last_object: Optional[str] = None
+
+    # Normalize telegraphic/lowercase actor + missing 'to' ("ravi put ball in basket then he go out. anil move it box. where ravi look?")
+    norm_text = re.sub(
+        r"(^|[.!?]\s+|\bthen\s+)([a-z]{2,15})(?=\s+(?:put|puts|placed|places|move|moves|moved|took|takes|hid|hides|left|leaves|look|looks)\b)",
+        lambda m: m.group(1) + m.group(2).title(),
+        text,
+    )
+    norm_text = re.sub(
+        r"\b(where)\s+([a-z]{2,15})\s+(look)\b",
+        lambda m: f"{m.group(1)} {m.group(2).title()} {m.group(3)}",
+        norm_text,
+        flags=re.IGNORECASE,
+    )
+    norm_text = re.sub(
+        r"\b(move|moves|moved|put|puts)\s+(it|them)\s+(?!(?:in|into|inside|to|on|onto|at|under|from)\b)([a-z][a-z0-9_-]+)\b",
+        r"\1 \2 to \3",
+        norm_text,
+        flags=re.IGNORECASE,
+    )
+
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?])\s+|\n+|(?=\bthen\s+(?:he|she|they)\b)", norm_text)
+        if part.strip()
+    ]
+    for index, sentence in enumerate(sentences):
+        s_clean_temp = re.sub(
+            r"^(?:(?:later|then|now|eventually|afterwards|subsequently|if|actually|maybe|wait(?:\s+no)?)\s*,?\s+)+",
+            "",
+            sentence.strip(),
+            flags=re.IGNORECASE,
+        )
+        s_clean_temp = re.sub(
+            r"^(?:i\s+(?:thought|think|believe|guess|recall|remember)(?:\s+that)?)\s+",
+            "",
+            s_clean_temp,
+            flags=re.IGNORECASE,
+        )
+
+        absence = _ABSENCE_RE.search(sentence)
+        if absence:
+            agent = _resolve_agent(absence.group("agent"), last_agent)
+            if agent:
+                last_agent = agent
+                absences.append((index, agent))
+                # An agent present up to their departure knows the current
+                # object locations before they left.
+                for k, v in actual.items():
+                    beliefs.setdefault(agent, {}).setdefault(k, v)
+
+        init_loc = re.match(
+            rf"^(?:the\s+|a\s+|an\s+|my\s+)?([a-z0-9 _-]{{2,25}}?)\s+(?:(?:is|are|was|were)\s+(?:parked\s+|located\s+)?({location_prep_pattern()}|outside)|lives\s+(in|at))\s+(?:the\s+|a\s+|an\s+|my\s+)?([a-z0-9 _-]{{2,30}}?)[.!]*$",
+            s_clean_temp,
+            flags=re.IGNORECASE,
+        )
+        if not init_loc:
+            # Handle "The car is parked outside."
+            parked_m = re.match(
+                r"^(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]{2,25}?)\s+is\s+(?:parked|located)\s+(outside|inside)[.!]*$",
+                s_clean_temp,
+                flags=re.IGNORECASE,
+            )
+            if parked_m:
+                i_obj = _resolve_object(parked_m.group(1), None)
+                i_loc = parked_m.group(2).strip().lower()
+                if i_obj and i_loc and i_obj not in actual:
+                    actual[i_obj] = i_loc
+                    last_object = i_obj
+        if init_loc and not _ABSENCE_RE.search(sentence) and not _PASSIVE_MOVE_RE.match(s_clean_temp) and not re.search(r"\b(?:says?|said|thinks?|thought|believes?|remembers?)\b", init_loc.group(1), flags=re.IGNORECASE):
+            i_obj = _resolve_object(init_loc.group(1), None)
+            i_loc = init_loc.group(4).strip().lower()
+            if i_obj and i_loc and i_obj not in actual:
+                actual[i_obj] = i_loc
+                last_object = i_obj
+
+        # Intransitive agent/entity relocation: "John moved to Mumbai." / "John arrived in Mumbai."
+        intrans_m = re.match(
+            rf"^{_AGENT}\s+(?i:moved|relocated|arrived)\s+(?i:to|into|in|at)\s+{_DET}(?P<location>{_NOUN})[.!]*$",
+            s_clean_temp,
+        )
+        if intrans_m:
+            ag = intrans_m.group("agent")
+            loc = intrans_m.group("location").lower()
+            prev = actual.get(ag.lower())
+            actual[ag.lower()] = loc
+            beliefs.setdefault(ag, {})[ag.lower()] = loc
+            moves.append({"object": ag.lower(), "agent": ag, "from": prev, "to": loc, "prep": "in", "sentence": index, "verb": "moved"})
+            last_agent = ag
+            last_object = ag.lower()
+
+        # Handle standalone "I brought it inside." / "Wait no, I brought it inside."
+        if re.search(rf"\b{_AGENT}\s+(?i:brought|took|carried|moved|put)\s+(?i:it|them)\s+(inside|outside|home|upstairs|downstairs)\b", s_clean_temp):
+            m_st = re.search(rf"\b{_AGENT}\s+(?P<st_verb>(?i:brought|took|carried|moved|put))\s+(?i:it|them)\s+(?P<st_loc>inside|outside|home|upstairs|downstairs)\b", s_clean_temp)
+            if m_st and last_object:
+                st_ag = _resolve_agent(m_st.group("agent"), last_agent)
+                st_loc = m_st.group("st_loc").lower()
+                prev = actual.get(last_object)
+                actual[last_object] = st_loc
+                if st_ag:
+                    beliefs.setdefault(st_ag, {})[last_object] = st_loc
+                    last_agent = st_ag
+                moves.append({"object": last_object, "agent": st_ag or "Someone", "from": prev, "to": st_loc, "prep": "in", "sentence": index, "verb": m_st.group("st_verb").lower()})
+
+        # Handle "John removes the red book from the blue box and places it in a backpack"
+        # and "John removes the book and puts it into a backpack"
+        # and "Mary takes the backpack out of the closet and puts it in a car"
+        rem_compound = re.search(
+            rf"\b(?P<rem_ag>{_AGENT})\s+(?i:removes?|took|takes)\s+{_DET}(?P<rem_obj>{_NOUN})(?:\s+(?i:from|out\s+of)\s+{_DET}(?P<rem_loc>{_NOUN}))?\s+(?i:and)\s+(?P<act2>{_VERB})\s+(?i:it|them)\b",
+            sentence,
+        )
+        if rem_compound:
+            rem_obj_c = _canonical_entity(_resolve_object(rem_compound.group("rem_obj"), None), actual)
+            rem_loc_raw = rem_compound.group("rem_loc")
+            rem_loc_c = _canonical_entity(_strip_determiner(rem_loc_raw), actual) if rem_loc_raw else None
+            if rem_obj_c and rem_loc_c and rem_obj_c not in actual:
+                actual[rem_obj_c] = rem_loc_c
+        norm_sent = re.sub(
+            rf"\b({_AGENT})\s+(?i:removes?|took|takes)\s+{_DET}(?P<rem_obj>{_NOUN})(?:\s+(?i:from|out\s+of)\s+{_DET}{_NOUN})?\s+(?i:and)\s+(?P<act2>{_VERB})\s+(?i:it|them)\b",
+            r"\1 \g<act2> \g<rem_obj>",
+            s_clean_temp,
+        )
+        # Also handle passive compound: "If the red box is removed from the drawer and placed on a shelf"
+        norm_sent = re.sub(
+            rf"(?:(?i:if)\s+)?({_DET}(?P<p_obj>{_NOUN}))\s+(?i:is|was)\s+(?i:removed|taken|moved)(?:\s+(?i:from|out\s+of)\s+{_DET}{_NOUN})?\s+(?i:and)\s+(?P<p_act2>(?i:put|placed|moved|stored|taken))\s+(?={_PREP}\b)",
+            r"\1 is \g<p_act2> ",
+            norm_sent,
+        )
+        # Also handle "Mike moves the key from the cabinet to a backpack"
+        norm_sent = re.sub(
+            rf"\b({_AGENT}\s+{_VERB}\s+{_DET}{_NOUN})\s+(?i:from|out\s+of)\s+{_DET}{_NOUN}\s+(?={_PREP}\b)",
+            r"\1 ",
+            norm_sent,
+        )
+
+        p_match = _PASSIVE_MOVE_RE.match(
+            re.sub(r"^(?:later|then|now|eventually|afterwards|subsequently|if)\s*,?\s+", "", norm_sent.strip(), flags=re.IGNORECASE)
+        )
+        if p_match:
+            p_obj = _canonical_entity(_resolve_object(p_match.group("object"), last_object), actual)
+            p_loc = p_match.group("location").lower()
+            if p_obj and p_loc:
+                previous = actual.get(p_obj)
+                actual[p_obj] = p_loc
+                moves.append(
+                    {
+                        "object": p_obj,
+                        "agent": last_agent or "Someone",
+                        "from": previous,
+                        "to": p_loc,
+                        "prep": (p_match.group("prep") or "in").lower(),
+                        "sentence": index,
+                        "verb": (p_match.group("verb") or "").lower(),
+                    }
+                )
+                last_object = p_obj
+
+        # Handle witness observation: "Sita sees Anil move the ball to the box."
+        witness_m = re.match(rf"^(?P<witness>{_AGENT})\s+(?i:sees|saw|watches|watched)\s+(?P<rest>.+)$", s_clean_temp)
+        witness_agent = None
+        if witness_m:
+            witness_agent = _resolve_agent(witness_m.group("witness"), last_agent)
+            s_clean_temp = witness_m.group("rest").strip()
+            norm_sent = s_clean_temp
+
+        for match in _MOVE_RE.finditer(norm_sent):
+            agent = _resolve_agent(match.group("agent"), last_agent)
+            obj = _canonical_entity(_resolve_object(match.group("object"), last_object), actual)
+            location = _canonical_entity(_strip_determiner(match.group("location")), actual) or match.group("location").lower()
+            if not agent or not obj or not location:
+                continue
+            previous = actual.get(obj)
+            # If the actor moves a container, they also observe what is currently inside it.
+            for contained_obj, container_loc in list(actual.items()):
+                if container_loc == obj:
+                    beliefs.setdefault(agent, {})[contained_obj] = obj
+            actual[obj] = location
+            # Only the actor (and any explicit witness) learns the new location.
+            beliefs.setdefault(agent, {})[obj] = location
+            if witness_agent:
+                beliefs.setdefault(witness_agent, {})[obj] = location
+            moves.append(
+                {
+                    "object": obj,
+                    "agent": agent,
+                    "from": previous,
+                    "to": location,
+                    "prep": (match.group("prep") or "in").lower(),
+                    "sentence": index,
+                    "verb": (match.group("verb") or "").lower(),
+                }
+            )
+            last_agent = agent
+            last_object = obj
+
+    return actual, beliefs, moves, absences, last_agent, last_object
+
+
+def solve_false_belief(text: str) -> Optional[str]:
+    """Answer a where-is-it / where-will-X-look question from the prompt."""
+    clean = str(text or "").strip()
+    low_clean = clean.lower()
+    if not clean:
+        return None
+    raw_lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+    if len(raw_lines) >= 3 and sum(1 for ln in raw_lines if ln.rstrip().endswith("?")) == len(raw_lines):
+        return None
+    clean = normalize_messy_text(clean)
+    low_clean = clean.lower()
+    if len(re.findall(r"(?:^|\s)\d+[.)]\s+", clean)) >= 2 and len(re.findall(r"\?", clean)) >= 2:
+        return None
+    # Handle event cancellation ("The meeting is tomorrow. The meeting was cancelled. When is the meeting?")
+    cancel_m = re.search(
+        r"\b(?:the|a|an)\s+([a-z0-9 _-]{2,25}?)\s+(?:was|is|has\s+been)\s+(cancelled|canceled)\b",
+        low_clean,
+    )
+    if cancel_m and ("when " in low_clean or "what " in low_clean or "status" in low_clean):
+        subj = cancel_m.group(1).strip()
+        return f"**The {subj} was {cancel_m.group(2)}** — it is no longer scheduled."
+    # Handle delivery completion ("The package is at a warehouse. It was delivered. Where should it be now?")
+    deliv_m = re.search(
+        r"\b(?:the|a|an)\s+([a-z0-9 _-]{2,25}?)\s+is\s+(?:at|in)\s+(?:the|a|an)\s+([a-z0-9 _-]{2,25}?)\.\s*(?:it|the\s+[a-z0-9 _-]+)\s+(?:was|has\s+been)\s+delivered\b",
+        low_clean,
+    )
+    if deliv_m and "where" in low_clean:
+        subj, orig_loc = deliv_m.group(1).strip(), deliv_m.group(2).strip()
+        return f"**The {subj} has been delivered** — it is no longer at the {orig_loc} (it should now be at its destination / with the recipient)."
+    if not any(k in low_clean for k in ("where", "believe", "think", "beliefs", "evidence", "uncertain", "originally", "check first", "check second", "check next", "checked next", "ruled out", "ruled-out", "strongest", "weakest", "confident", "confidence", "most likely", "best guess", "summarize", "summary", "know", "who said", "who thinks", "who believes", "is the ", "are the ", "could the ")):
+        return None
+
+    # Counterfactual: "If Carl never moved the book, where would it be?" / "What if Carl hadn't moved..."
+    never_m = re.search(
+        rf"\b(?i:if|what\s+if|suppose)\s+(?P<nag>{_AGENT})\s+(?i:never|didn'?t|did\s+not|had\s+not|hadn'?t)\s+(?i:move|moved|take|put)\s+{_DET}(?P<nobj>{_NOUN})\b",
+        clean,
+    )
+    if never_m:
+        neg_agent = never_m.group("nag")
+        filtered_text = re.sub(
+            rf"[^.!?\n]*\b{re.escape(neg_agent)}\s+{_VERB}\b[^.!?\n]*[.!?]?",
+            "",
+            clean[:never_m.start()],
+        )
+        cf_actual, _, cf_moves, _, _, cf_last_obj = _events(filtered_text)
+        nobj = _canonical_entity(_resolve_object(never_m.group("nobj"), cf_last_obj), cf_actual)
+        if nobj and nobj in cf_actual:
+            cf_last_move = next((m for m in reversed(cf_moves) if m["object"] == nobj), None)
+            cf_prep = _prep_display(str(cf_last_move.get("prep"))) if cf_last_move else "in"
+            return (
+                f"**The {nobj} would be {cf_prep} the {cf_actual[nobj]}** "
+                f"(if {neg_agent} had not moved it)."
+            )
+
+    # Counterfactual negative location: "If the charger wasn't in the drawer, where would it be?"
+    neg_loc_m = re.search(
+        rf"\b(?i:if|what\s+if|suppose)\s+{_DET}(?P<nl_obj>{_NOUN})\s+(?i:wasn't|was\s+not|isn't|is\s+not|weren't|were\s+not)\s+{_PREP}\s+{_DET}(?P<nl_loc>{_NOUN})\b",
+        clean,
+    )
+    if neg_loc_m:
+        cf_actual, _, cf_moves, _, _, cf_last_obj = _events(clean[:neg_loc_m.start()])
+        nl_obj = _canonical_entity(_resolve_object(neg_loc_m.group("nl_obj"), cf_last_obj), cf_actual)
+        nl_loc = _strip_determiner(neg_loc_m.group("nl_loc"))
+        if nl_obj:
+            alt_locs: List[str] = []
+            for m in cf_moves:
+                if m["object"] == nl_obj:
+                    for cand in (m.get("from"), m.get("to")):
+                        if cand and cand != nl_loc and cand not in alt_locs:
+                            alt_locs.append(str(cand))
+            if alt_locs:
+                return (
+                    f"**If the {nl_obj} wasn't in the {nl_loc}**, the most likely alternative location is "
+                    f"**the {alt_locs[-1]}** (prior/alternative candidate: {', '.join(alt_locs)})."
+                )
+            return f"**If the {nl_obj} wasn't in the {nl_loc}**, its location cannot be determined without another candidate place."
+
+    sit = parse_situation(clean, prep_fn=_prep_display)
+    src_claims = [
+        (c.source, c.obj, c.location, c.weight, c.prep, c.raw_sentence)
+        for c in sit.claims
+    ]
+    ruled_out_locs = sit.ruled_out
+    initial_belief_note = sit.initial_belief
+    ev_last_obj = sit.last_object
+
+    last_q_pre = re.split(r"(?<=[.!?])\s+|\n+", clean)[-1].lower()
+    if sit.unparsed_claims and not src_claims and not ruled_out_locs and re.search(r"\bwhere\b", last_q_pre):
+        return f"I could not parse the reported claim(s): `{'`; `'.join(sit.unparsed_claims)}`."
+    if (
+        len(src_claims) == 1
+        and not ruled_out_locs
+        and src_claims[0][0].lower() not in ("i", "you")
+        and re.search(r"\b(?:says?|said|claims?|claimed|reports?|reported)\b", src_claims[0][5], flags=re.IGNORECASE)
+        and re.search(r"\bwhere\b", last_q_pre)
+    ):
+        c0 = src_claims[0]
+        unp_note = f" *(unparsed claim: `{'`; `'.join(sit.unparsed_claims)}`)*" if sit.unparsed_claims else ""
+        return (
+            f"**{c0[0]}** reported that the {c0[1]} is {c0[4]} the {c0[2]} "
+            f"(unverified — single hearsay source, not confirmed as fact).{unp_note}"
+        )
+    if len(src_claims) >= 2 or ruled_out_locs or (len(src_claims) == 1 and re.search(r"\b(?:who\s+(?:said|says|thinks?|believes?)|strongest|weakest|confiden(?:t|ce))\b", last_q_pre)):
+        last_q = re.split(r"(?<=[.!?])\s+|\n+", clean)[-1].lower()
+        q_obj_m = re.search(r"\bwhere\s+(?:is|are)\s+(?:the\s+|my\s+|a\s+|an\s+)?([a-z0-9_-]{2,20})\b", last_q)
+        target_obj = _strip_determiner(q_obj_m.group(1)) if q_obj_m and q_obj_m.group(1) not in _PRONOUN_OBJECTS else None
+        relevant_claims = [c for c in src_claims if not target_obj or c[1] == target_obj]
+        if not relevant_claims:
+            relevant_claims = src_claims
+        # Filter out ruled-out locations (scoped to target_obj when known)
+        active_ruled = {
+            loc for loc, r_obj in ruled_out_locs.items()
+            if not target_obj or not r_obj or r_obj == target_obj
+        }
+        active_claims = [c for c in relevant_claims if c[2] not in active_ruled]
+        by_loc: Dict[str, float] = {}
+        loc_prep: Dict[str, str] = {}
+        for who, sobj, sloc, w, sprep, _ in active_claims:
+            by_loc[sloc] = by_loc.get(sloc, 0.0) + w
+            loc_prep[sloc] = sprep
+        ranked = sorted(by_loc.items(), key=lambda kv: kv[1], reverse=True)
+        subj_disp = target_obj or ev_last_obj or (relevant_claims[0][1] if relevant_claims else "item")
+
+        # "Who said the key is in the bag?" / "Who thinks the key is in the box?"
+        m_who_q = re.search(r"\bwho\s+(?P<qverb>said|says|thinks?|believes?)\s+(?:that\s+)?(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)\s+(?:is|was)\s+(?:in|on|at|inside)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]{2,25})\?", last_q)
+        if m_who_q and src_claims:
+            q_obj = _strip_determiner(m_who_q.group(2))
+            q_loc = _strip_determiner(m_who_q.group(3))
+            who_match = next((c[0] for c in reversed(src_claims) if c[2] == q_loc), None)
+            if who_match:
+                qv = m_who_q.group("qverb").lower()
+                return f"**{who_match}** {qv} the {q_obj} is in the {q_loc}."
+
+        # "Is the key in the drawer?" / "Are the scissors on the table?" / "Could the key be in the bag now?"
+        m_yn_loc = re.search(rf"\b(?:is|are|could)\s+(?:the\s+|my\s+)?([a-z0-9 _-]{{2,25}}?)\s+(?:be\s+)?(?P<qprep>{location_prep_pattern()})\s+(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]{{2,25}}?)(?:\s+now)?\??$", last_q)
+        if m_yn_loc:
+            yn_obj = _strip_determiner(m_yn_loc.group(1))
+            yn_prep = _prep_display(m_yn_loc.group("qprep"))
+            yn_loc = _strip_determiner(m_yn_loc.group(3))
+            yn_cop = "are" if yn_obj.endswith("s") and not yn_obj.endswith("ss") else "is"
+            if yn_loc in active_ruled:
+                return f"**No** — the {yn_obj} {yn_cop} not {yn_prep} the {yn_loc}."
+            if any(c[2] == yn_loc and prepositions_compatible(c[4], yn_prep) for c in active_claims):
+                return f"**Yes** — based on the latest report, the {yn_obj} could be {yn_prep} the {yn_loc}."
+
+        if "originally" in last_q and "believe" in last_q and initial_belief_note:
+            return f"**You originally believed the {initial_belief_note[0]} was in the {initial_belief_note[1]}** (later ruled out when it wasn't there)."
+        if ("weakest" in last_q) and src_claims:
+            bot_c = min(src_claims, key=lambda c: c[3])
+            return (
+                f"**Weakest Source: {bot_c[0]}** (`{bot_c[5]}`) — "
+                f"older memory or unverified belief carries lower weight than recent observations or direct checks."
+            )
+        if ("strongest" in last_q or "evidence matters most" in last_q) and src_claims:
+            top_c = max(active_claims or src_claims, key=lambda c: c[3])
+            return (
+                f"**Strongest Source: {top_c[0]}** (`{top_c[5]}`) — "
+                f"direct action/recent observation outweighs older memory or passive sightings."
+            )
+        if ("enough evidence" in last_q or "confident" in last_q or "confidence" in last_q) and ranked:
+            distinct_locs = len(by_loc)
+            max_w = max((c[3] for c in active_claims), default=0.0)
+            if distinct_locs >= 2 or max_w < 0.65:
+                top_c = max(active_claims or src_claims, key=lambda c: c[3])
+                others = [f"**{c[0]}** ({c[2]})" for c in active_claims if c is not top_c]
+                reasons = []
+                if ruled_out_locs:
+                    reasons.append(f"  • Ruled out: **{', '.join(sorted(ruled_out_locs))}**.")
+                reasons.append(f"  • Strongest remaining lead: **{top_c[0]}** reported **{top_c[2]}** (`{top_c[5]}`).")
+                if others:
+                    reasons.append(f"  • Other possibilities: {'; '.join(others)}.")
+                reasons.append("  • Current location remains unverified directly.")
+                conf_label = "Low" if max_w < 0.65 else "Moderate"
+                return f"**Confidence: {conf_label}** *(not yet directly verified)*\n**Reason:**\n" + "\n".join(reasons)
+            return f"**Confidence: High** — all active sources agree on **{ranked[0][0]}**."
+        if "summarize" in last_q or "summary" in last_q:
+            copula_s = "were" if initial_belief_note and initial_belief_note[0].endswith("s") and not initial_belief_note[0].endswith("ss") else "was"
+            init_part = (
+                f"You initially believed the {subj_disp} {copula_s} in **{initial_belief_note[1]}**"
+                + (" (ruled out)" if initial_belief_note[1] in ruled_out_locs else "")
+                + ". "
+                if initial_belief_note
+                else ""
+            )
+            other_locs = [c[2] for c in active_claims if c[2] != ranked[0][0]] if ranked else []
+            later_part = f"Later reports mention {', '.join(dict.fromkeys(other_locs))}, " if other_locs else "Reports "
+            lead_part = f"with **{ranked[0][0]}** as the strongest lead, though the location remains unverified." if ranked else "though the location remains unverified."
+            return f"{init_part}{later_part}{lead_part}"
+        if "evidence" in last_q:
+            ev_list = "; ".join(f"`{c[5]}`" for c in src_claims if c[2] not in ruled_out_locs)
+            ruled_txt = f" (ruling out {', '.join(ruled_out_locs)} where it wasn't found)" if ruled_out_locs else ""
+            return f"**Supporting Evidence:** {ev_list}{ruled_txt}."
+        if "uncertain" in last_q:
+            if len(ranked) > 1:
+                other_cands = ", ".join(f"**{loc}**" for loc, _ in ranked[1:])
+                ruled_note = f" (while **{', '.join(sorted(ruled_out_locs))}** has been ruled out)" if ruled_out_locs else ""
+                return (
+                    f"**Uncertain / Unverified:** We do not know whether the {subj_disp} remained at **{ranked[0][0]}**, "
+                    f"was at {other_cands}, or was moved elsewhere after the last report{ruled_note}."
+                )
+            return f"**Uncertain / Unverified:** direct visual confirmation of **{ranked[0][0]}** is still missing."
+        if ("check second" in last_q or ("second" in last_q and "check" in last_q)) and len(ranked) >= 2:
+            return f"**Check the {ranked[1][0]} second** (after **{ranked[0][0]}**) — that is the next-highest weighted candidate."
+        if "ruled out" in last_q or "ruled-out" in last_q:
+            if active_ruled:
+                return f"**Ruled-out location(s):** **{', '.join(sorted(active_ruled))}** (checked and not found there)."
+            return "No locations have been definitively ruled out yet."
+        if ("check first" in last_q or "check next" in last_q or "checked next" in last_q or "where should i look" in last_q) and ranked:
+            fallback = f" (or **{ranked[1][0]}** next)" if len(ranked) > 1 else ""
+            return f"**Check the {ranked[0][0]} next**{fallback} — that is the highest-weighted remaining candidate."
+        m_who_b = re.search(r"\bwhat\s+might\s+(?:my\s+)?([a-z]+)\s+believe\b", last_q)
+        if m_who_b:
+            target_who = m_who_b.group(1).lower()
+            w_claim = next((c for c in reversed(src_claims) if target_who in c[0].lower()), None)
+            if w_claim:
+                return f"**{w_claim[0]}** likely believes the {subj_disp} is {w_claim[4]} the **{w_claim[2]}** (based on what they saw/reported)."
+        if ("where" in last_q or "most likely" in last_q or "best guess" in last_q) and ranked:
+            best_loc = ranked[0][0]
+            best_prep = loc_prep.get(best_loc, "in")
+            claims_summary = "; ".join(f"**{who}** ({sprep} the {sloc})" for who, _, sloc, _, sprep, _ in active_claims)
+            max_w = max((c[3] for c in active_claims), default=0.0)
+            is_close = len(ranked) > 1 and (ranked[0][1] - ranked[1][1]) <= 0.15
+            if is_close and len(ranked) >= 2:
+                return (
+                    f"**Conflicting claims:** {claims_summary} — "
+                    f"the sources have equal evidence weight, so I cannot tell which is true."
+                )
+            if max_w < 0.65:
+                tier = "Low confidence — only unverified beliefs/possibilities remain"
+            else:
+                tier = "Likely, not yet directly confirmed"
+            copula = "are" if subj_disp.endswith("s") and not subj_disp.endswith("ss") else "is"
+            disagree = [f"**{who}** ({sprep} the {sloc})" for who, _, sloc, _, sprep, _ in active_claims if sloc != best_loc]
+            disagree_note = f"; disagreement noted: {', '.join(disagree)}" if disagree else ""
+            return (
+                f"**The {subj_disp} {copula} most likely {best_prep} the {best_loc}** "
+                f"*(confidence: **{tier}** — based on recency & evidence across {claims_summary}{disagree_note})*."
+            )
+
+    actual, beliefs, moves, absences, last_agent, last_object = _events(clean)
+
+    know_m = re.search(
+        rf"\b(?i:does|did)\s+{_AGENT}\s+(?i:know)\s+(?:that\s+)?{_DET}(?P<kobj>{_NOUN})\s+(?i:was|were|is|are|has\s+been|have\s+been)\s+(?i:moved)\b",
+        clean,
+    )
+    if know_m:
+        k_agent = _resolve_agent(know_m.group("agent"), last_agent)
+        k_obj = _canonical_entity(_resolve_object(know_m.group("kobj"), last_object), actual)
+        if k_agent and k_obj and k_obj in actual:
+            believed = beliefs.get(k_agent, {}).get(k_obj)
+            if believed and believed != actual[k_obj]:
+                k_cop = "are" if k_obj.endswith("s") and not k_obj.endswith("ss") else "is"
+                k_pron = "they were" if k_cop == "are" else "it"
+                return f"**No** — {k_agent} still thinks the {k_obj} {k_cop} in the {believed} (and did not see {k_pron} moved to the {actual[k_obj]})."
+            if believed == actual[k_obj]:
+                return f"**Yes** — {k_agent} knows the {k_obj} is in the {actual[k_obj]}."
+
+    if "belief" in low_clean and "differ" in low_clean and (beliefs or moves):
+        b_parts = []
+        for ag, bmap in beliefs.items():
+            for o, loc in bmap.items():
+                b_parts.append(f"**{ag}** thinks the {o} is in/on the **{loc}**")
+        if b_parts:
+            return (
+                "**Why Their Beliefs Differ:** Each person's belief reflects the last state they observed or caused "
+                "(people who left or were not present for later moves retain their earlier belief): "
+                + "; ".join(b_parts)
+                + "."
+            )
+
+    clean_look = re.sub(
+        r"\b(where)\s+([a-z]{2,15})\s+(look|search|think|believe)\b",
+        lambda m: f"{m.group(1)} {m.group(2).title()} {m.group(3)}",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    look_pairs: List[Tuple[Optional[str], Optional[str]]] = []
+    for match in _LOOK_RE.finditer(clean_look):
+        raw_obj = match.group("object") or match.group("think_obj")
+        raw_agent = match.group("agent") or match.group("believe_agent")
+        look_pairs.append(
+            (
+                _resolve_agent(raw_agent, last_agent),
+                _resolve_object(raw_obj, last_object),
+            )
+        )
+
+    asked_objects = [
+        _resolve_object(
+            _clean_object(match.group("object")) if match.group("object") else match.group("live_agent").lower(),
+            last_object,
+        )
+        for match in _ACTUAL_RE.finditer(clean)
+    ]
+
+    answered_looks: List[Tuple[str, str, str]] = []
+    for agent, obj in look_pairs:
+        if not agent:
+            continue
+        if obj is None and len(beliefs.get(agent, {})) == 1:
+            obj = next(iter(beliefs[agent]))
+        elif obj is None and len(actual) == 1:
+            obj = next(iter(actual))
+        if not obj:
+            continue
+        obj = _canonical_entity(obj, beliefs.get(agent, {})) or _canonical_entity(obj, actual)
+        location = beliefs.get(agent, {}).get(obj)
+        if location:
+            answered_looks.append((agent, obj, location))
+
+    answered_actuals: List[Tuple[str, str]] = []
+    for obj in asked_objects:
+        if not obj:
+            continue
+        if obj not in actual:
+            suffix_match = next((k for k in actual if k.endswith(f" {obj}")), None)
+            if suffix_match:
+                obj = suffix_match
+        location = actual.get(obj)
+        if location:
+            chain_locs = [location]
+            cur_l = location
+            seen_l = {obj, cur_l}
+            while cur_l in actual and actual[cur_l] not in seen_l:
+                cur_l = actual[cur_l]
+                seen_l.add(cur_l)
+                chain_locs.append(cur_l)
+            if len(chain_locs) > 1:
+                last_container_move = next((m for m in reversed(moves) if m["object"] == chain_locs[-2]), None)
+                c_prep = _prep_display(str(last_container_move.get("prep"))) if last_container_move else "inside"
+                c_prep_label = "on" if c_prep == "on" else "inside"
+                full_loc = f"{chain_locs[0]} ({c_prep_label} the {' → '.join(chain_locs[1:])})"
+            else:
+                full_loc = location
+            answered_actuals.append((obj, full_loc))
+
+    if not answered_looks and not answered_actuals:
+        m_yn_act = re.search(
+            rf"\b(?:is|are|could)\s+(?:the\s+|my\s+)?([a-z0-9 _-]{{2,25}}?)\s+(?:be\s+)?(?P<qprep>{location_prep_pattern()})\s+(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]{{2,25}}?)(?:\s+now)?\??$",
+            low_clean,
+        )
+        if m_yn_act:
+            yn_obj = _strip_determiner(m_yn_act.group(1))
+            yn_prep = _prep_display(m_yn_act.group("qprep"))
+            yn_loc = _strip_determiner(m_yn_act.group(3))
+            yn_cop = "are" if yn_obj.endswith("s") and not yn_obj.endswith("ss") else "is"
+            if yn_obj not in actual:
+                yn_obj = next((k for k in actual if k.endswith(f" {yn_obj}")), yn_obj)
+            act_loc = actual.get(yn_obj)
+            if act_loc:
+                if act_loc == yn_loc:
+                    return f"**Yes** — the {yn_obj} {yn_cop} {yn_prep} the {yn_loc}."
+                return f"**No** — the {yn_obj} {yn_cop} at/in the {act_loc}, not {yn_prep} the {yn_loc}."
+        return None
+
+    parts: List[str] = []
+    for agent, obj, location in answered_looks:
+        own_move = next(
+            (
+                move
+                for move in reversed(moves)
+                if move["object"] == obj and move["agent"] == agent
+            ),
+            None,
+        )
+        if own_move is not None:
+            clause = (
+                f"**{agent} will look "
+                f"{_prep_display(str(own_move.get('prep')))} the {location}**"
+            )
+            phrase = _ACTION_PHRASE.get(str(own_move["verb"]), "put it there")
+            clause += f" — {agent} {phrase}."
+            # If the object was moved on by somebody else while this agent
+            # was already gone, the stale belief has a stated cause instead
+            # of being asserted without evidence.
+            other_move = next(
+                (
+                    move
+                    for move in moves
+                    if move["object"] == obj
+                    and move["agent"] != agent
+                    and int(move["sentence"]) > int(own_move["sentence"])
+                ),
+                None,
+            )
+            left_before = next(
+                (
+                    index
+                    for index, absent_agent in absences
+                    if absent_agent == agent
+                ),
+                None,
+            )
+            if (
+                other_move is not None
+                and left_before is not None
+                and left_before < int(other_move["sentence"])
+            ):
+                clause = clause.rstrip(".") + (
+                    f". {agent} had already left when the {obj} was moved "
+                    f"{other_move.get('prep')} the {other_move['to']}."
+                )
+        else:
+            clause = f"**{agent} will look in the {location}**."
+            left_before = next(
+                (index for index, absent_agent in absences if absent_agent == agent),
+                None,
+            )
+            if left_before is not None:
+                later_move = next(
+                    (
+                        move
+                        for move in moves
+                        if move["object"] == obj
+                        and move["agent"] != agent
+                        and int(move["sentence"]) > left_before
+                    ),
+                    None,
+                )
+                if later_move is not None:
+                    clause = clause.rstrip(".") + (
+                        f" — {agent} had already left when the {obj} was moved "
+                        f"{later_move.get('prep')} the {later_move['to']}."
+                    )
+        parts.append(clause)
+
+    low_text = text.lower()
+    wants_full_history = any(
+        k in low_text
+        for k in ("explain your reasoning", "what changed", "step by step", "history", "timeline", "state transitions")
+    )
+    for obj, location in answered_actuals:
+        obj_moves = [move for move in moves if move["object"] == obj]
+        last_move = obj_moves[-1] if obj_moves else None
+        preposition = _prep_display(
+            str(last_move.get("prep")) if last_move else "in"
+        )
+        loc_phrase = location if location in ("inside", "outside", "home", "upstairs", "downstairs") else f"{preposition} the {location}"
+        cop = "are" if obj.endswith("s") and not obj.endswith("ss") else "is"
+        if answered_looks:
+            clause = f"**The {obj} {cop} actually {loc_phrase}**"
+        elif "live" in low_text and any(str(m.get("agent", "")).lower() == obj for m in obj_moves):
+            clause = f"**{obj.title()} lives in {location.title()}**"
+            history = next(
+                (move for move in reversed(moves) if move["object"] == obj and move["from"] and move["from"] != move["to"]),
+                None,
+            )
+            if history is not None:
+                clause += f" — {obj.title()} moved from {str(history['from']).title()} to {str(history['to']).title()}."
+            else:
+                clause += "."
+            parts.append(clause)
+            continue
+        else:
+            clause = f"**The {obj} {cop} {loc_phrase}**"
+
+        if wants_full_history and obj_moves:
+            timeline_steps: List[str] = []
+            first_from = next((m["from"] for m in obj_moves if m.get("from")), None)
+            if first_from:
+                timeline_steps.append(f"  1. Initial state: **{obj}** was in/on the **{first_from}**.")
+            for m in obj_moves:
+                actor = m.get("agent") or "Someone"
+                verb = m.get("verb") or "moved"
+                frm = m.get("from")
+                to_loc = m.get("to")
+                m_prep = m.get("prep") or "into"
+                if frm:
+                    timeline_steps.append(
+                        f"  {len(timeline_steps) + 1}. Event (`move({obj}, {frm} -> {to_loc})`): **{actor}** {verb} the **{obj}** from the **{frm}** {m_prep} the **{to_loc}**."
+                    )
+                else:
+                    timeline_steps.append(
+                        f"  {len(timeline_steps) + 1}. Event: **{actor}** placed the **{obj}** {m_prep} the **{to_loc}**."
+                    )
+            first_loc = first_from or obj_moves[0].get("to")
+            clause += (
+                f" — it was moved from the {obj_moves[-1]['from']} {obj_moves[-1].get('prep')} the {obj_moves[-1]['to']}.\n\n"
+                f"**State Change History & Reasoning (`{first_loc} → {location}`):**\n"
+                + "\n".join(timeline_steps)
+            )
+        else:
+            history = next(
+                (
+                    move
+                    for move in reversed(moves)
+                    if move["object"] == obj and move["from"] and move["from"] != move["to"]
+                ),
+                None,
+            )
+            if history is not None:
+                clause += (
+                    f" — it was moved from the {history['from']} "
+                    f"{history.get('prep')} the {history['to']}."
+                )
+            else:
+                clause += "."
+        parts.append(clause)
+
+    return " ".join(parts) if parts else None

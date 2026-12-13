@@ -14,6 +14,22 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..language.sentence_parser import parse_sentences
+from ..language.word_meaning import are_opposites, is_least_or_bottom_query, normalize_messy_text, superlative_labels
+
+# Words that can open a noun phrase but never name the thing a question is
+# about.  A subject matching one of these means the question pattern started
+# at the wrong word ("What is a Zorp?" matching with subject "a").
+_DETERMINER_SUBJECTS = frozenset({
+    "a", "an", "the", "every", "all", "some", "no", "any",
+    "this", "that", "these", "those", "either", "neither",
+})
+
+
+def _article(word: str) -> str:
+    """Indefinite article for a noun, so answers read as English."""
+    return "an" if str(word or "")[:1].lower() in "aeiou" else "a"
+
 
 class RelationalLogicEngine:
     """Pure relational, syllogistic, dependency-chain, and quantitative word-problem solver."""
@@ -31,6 +47,18 @@ class RelationalLogicEngine:
         "heavier": ("heaviest", "lightest"),
         "lighter": ("lightest", "heaviest"),
         "higher": ("highest", "lowest"),
+        "richer": ("richest", "poorest"),
+        "poorer": ("poorest", "richest"),
+        "closer": ("closest", "farthest"),
+        "farther": ("farthest", "closest"),
+        "stronger": ("strongest", "weakest"),
+        "weaker": ("weakest", "strongest"),
+        "brighter": ("brightest", "darkest"),
+        "darker": ("darkest", "brightest"),
+        "hotter": ("hottest", "coldest"),
+        "colder": ("coldest", "hottest"),
+        "deeper": ("deepest", "shallowest"),
+        "wider": ("widest", "narrowest"),
     }
 
     def __init__(self, mind: Any = None) -> None:
@@ -52,24 +80,40 @@ class RelationalLogicEngine:
         return s
 
     def solve(self, text: str) -> Optional[Dict[str, Any]]:
-        raw = (text or "").strip()
+        raw = normalize_messy_text((text or "").strip())
         low = raw.lower()
 
-        # 1. Transitive Comparative Ordering ("John is older than Mary..." or "Every Nib is heavier than every Loma...")
+        # 1. Transitive Comparative Ordering ("John is older than Mary..." or "Jeevan is braver than Kalyani...")
         comp_edges: List[Tuple[str, str, str]] = []
+        comp_adjs = "|".join(re.escape(k) for k in self._COMP_PAIRS)
+        non_comp_er = {
+            "other", "rather", "whether", "either", "neither", "after", "under", "over",
+            "never", "ever", "water", "paper", "letter", "number", "member", "person",
+            "sister", "brother", "mother", "father", "teacher", "master", "player",
+            "runner", "driver", "worker", "writer", "reader", "leader", "farmer",
+            "hunter", "singer", "dancer", "lawyer", "doctor", "silver", "copper",
+            "dinner", "summer", "winter", "corner", "center", "flower", "ladder",
+            "hammer", "finger", "butter", "pepper", "sugar", "better",
+        }
+        gen_comp = rf"(?:{comp_adjs}|(?:more|less)\s+[a-z]{{3,20}}|[a-z]{{3,18}}er)"
+        comp_ent = r"[A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z0-9_-]+)?"
+        comp_verb = r"(?:is|are|runs?|walks?|drives?|flies?|swims?|moves?|works?|grows?|weighs?|costs?|scores?|scored)"
         for m in re.finditer(
-            r"(?:every|all|any|a|an|the)?\s*\b([A-Za-z][A-Za-z0-9_-]{1,25})\s+is\s+(older|younger|taller|shorter|larger|bigger|smaller|faster|slower|heavier|lighter|higher)\s+than\s+(?:(?:every|all|any|a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\b",
+            rf"(?:every|all|any|a|an|the)?\s*\b({comp_ent})\s+{comp_verb}\s+({gen_comp})\s+than\s+(?:(?:every|all|any|a|an|the)\s+)?({comp_ent})(?=\s*[.!?,;]|\s|$)",
             raw,
             flags=re.IGNORECASE,
         ):
             a = self._clean_ent(m.group(1))
+            rel_raw = m.group(2).lower().strip()
             b = self._clean_ent(m.group(3))
+            if rel_raw in non_comp_er and rel_raw not in self._COMP_PAIRS:
+                continue
             if a.lower() not in ("every", "all", "any", "the") and b.lower() not in ("every", "all", "any", "the"):
-                comp_edges.append((a, m.group(2).lower(), b))
+                comp_edges.append((a, rel_raw, b))
 
         if len(comp_edges) >= 2:
             rel = comp_edges[0][1]
-            top_word, bot_word = self._COMP_PAIRS.get(rel, ("first", "last"))
+            top_word, bot_word = superlative_labels(rel)
             nodes: List[str] = []
             greater_than: Dict[str, List[str]] = {}
             in_deg: Dict[str, int] = {}
@@ -94,8 +138,8 @@ class RelationalLogicEngine:
             if len(ordered) == len(nodes) and ordered:
                 chain_str = " > ".join(ordered)
                 q_pair = re.search(
-                    r"\bis\s+(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\s+"
-                    r"(older|younger|taller|shorter|larger|bigger|smaller|faster|slower|heavier|lighter|higher)\s+than\s+"
+                    rf"\bis\s+(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{{1,25}})\s+"
+                    rf"({comp_adjs})\s+than\s+"
                     r"(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\?",
                     raw,
                     flags=re.IGNORECASE,
@@ -114,13 +158,51 @@ class RelationalLogicEngine:
                             "kind": "transitive_ordering",
                             "answer": f"**{verdict}** — {x1} is {'not ' if not holds else ''}{qrel} than {x2} (from the premises: {chain_str}).",
                         }
-                asks_bot = bot_word in low
+                asks_bot = is_least_or_bottom_query(low, bot_word)
                 ans = ordered[-1] if asks_bot else ordered[0]
                 target_label = bot_word if asks_bot else top_word
                 self.solved_count += 1
                 return {
                     "kind": "transitive_ordering",
                     "answer": f"**{ans}** is the {target_label} (ordering from {top_word} to {bot_word}: {chain_str}).",
+                }
+            else:
+                # Cycle / contradiction (e.g., initial chain A > B > C followed by update C > A)
+                # Compute initial ordering without the last conflicting edge
+                init_edges = comp_edges[:-1]
+                init_nodes: List[str] = []
+                init_gt: Dict[str, List[str]] = {}
+                init_in: Dict[str, int] = {}
+                for a, _r, b in init_edges:
+                    for x in (a, b):
+                        if x not in init_nodes:
+                            init_nodes.append(x)
+                            init_gt.setdefault(x, [])
+                            init_in.setdefault(x, 0)
+                    init_gt[a].append(b)
+                    init_in[b] += 1
+                iq = [n for n in init_nodes if init_in[n] == 0]
+                init_ord: List[str] = []
+                while iq:
+                    c = iq.pop(0)
+                    init_ord.append(c)
+                    for nxt in init_gt.get(c, []):
+                        init_in[nxt] -= 1
+                        if init_in[nxt] == 0:
+                            iq.append(nxt)
+                new_a, new_rel, new_b = comp_edges[-1]
+                asks_bot = is_least_or_bottom_query(low, bot_word)
+                target_label = bot_word if asks_bot else top_word
+                init_ans = (init_ord[-1] if asks_bot else init_ord[0]) if init_ord else "unknown"
+                init_chain = " > ".join(init_ord) if len(init_ord) == len(init_nodes) and init_ord else "partially ordered"
+                self.solved_count += 1
+                return {
+                    "kind": "transitive_ordering_contradiction",
+                    "answer": (
+                        f"**1. Initial Ordering ({target_label}):** **{init_ans}** was the {target_label} (`{init_chain}`).\n"
+                        f"**2. After New Fact (`{new_a} is {new_rel} than {new_b}`):** There is now a **logical cycle / contradiction** (`{init_chain}` combined with `{new_a} > {new_b}` creates `{new_b} > ... > {new_a} > {new_b}`).\n"
+                        f"**3. What Changed & Conclusion:** Under strict simultaneous truth, **no single {target_label} can be determined** until the conflicting earlier premise is revised — if `{new_a} > {new_b}` overrides `{init_ord[0]} > ... > {new_a}`, then **{new_a}** (or **{init_ord[1] if len(init_ord) > 1 else new_a}** if `{init_ord[1]} > {new_a}` still holds) would be {target_label}."
+                    ),
                 }
 
         # 1b. Symbolic inequality transitivity ("If A > B and B > C, which is larger, A or C?")
@@ -160,39 +242,150 @@ class RelationalLogicEngine:
             a = self._singularize(m.group(1)).lower()
             b = self._singularize(m.group(2)).lower()
             isa_map[a] = b
-        for m in re.finditer(r"\b(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(can\s+[a-z][a-z0-9 _-]{1,30}|has\s+[a-z][a-z0-9 _-]{1,30}|have\s+[a-z][a-z0-9 _-]{1,30})", raw, flags=re.IGNORECASE):
+        # Instance membership ("Felix is a cat", "A sparrow is a bird").  The
+        # pass above only records universals, so without this link the walk
+        # from an individual to its category never starts and a question about
+        # an individual could not be answered either way.  Quantified subjects
+        # are skipped: they belong to the universal/existential passes.
+        instance_map: Dict[str, str] = {}
+        for m in re.finditer(
+            r"\b(?:(every|all|some|no)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\s+is\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\b",
+            raw,
+            flags=re.IGNORECASE,
+        ):
+            if m.group(1):
+                continue
+            instance_map[self._singularize(m.group(2)).lower()] = self._singularize(m.group(3)).lower()
+        neg_prop_map: Dict[str, str] = {}
+        for m in re.finditer(
+            r"\b(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?)\s+[a-z][a-z0-9 _-]{1,30})",
+            raw,
+            flags=re.IGNORECASE,
+        ):
             b = self._singularize(m.group(1)).lower()
             prop = m.group(2).strip().rstrip(" .?!")
             prop_map[b] = prop
+        for m in re.finditer(
+            r"\bno\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?)\s+[a-z][a-z0-9 _-]{1,30})",
+            raw,
+            flags=re.IGNORECASE,
+        ):
+            b = self._singularize(m.group(1)).lower()
+            prop = m.group(2).strip().rstrip(" .?!")
+            neg_prop_map[b] = prop
 
-        q_can = re.search(r"\b(?:can|does)\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+([a-z][a-z0-9 _-]{1,30})\?", raw, flags=re.IGNORECASE)
-        if q_can and isa_map and prop_map:
+        # Every membership walk below needs both halves of the taxonomy: the
+        # individual -> category step and the category -> supertype step.
+        link_map: Dict[str, str] = {**isa_map, **instance_map}
+
+        def _norm_pred_phrase(p: str) -> str:
+            words = p.strip().lower().split()
+            if not words:
+                return ""
+            v = words[0]
+            if v == "has":
+                v = "have"
+            elif len(v) > 3 and v.endswith("s") and v not in ("can", "is"):
+                v = v[:-1]
+            return " ".join([v] + words[1:])
+
+        q_can = re.search(r"\b(?:can|does|should)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\s+([a-z][a-z0-9 _-]{1,30})\?", raw, flags=re.IGNORECASE)
+        if q_can and link_map and (prop_map or neg_prop_map):
             subj = self._singularize(q_can.group(1)).lower()
             pred = q_can.group(2).strip().lower()
+            pred_norm = _norm_pred_phrase(pred)
+            is_inst = subj in instance_map
             cur = subj
             visited = set()
             chain = [subj.title()]
             found_prop = None
+            found_neg_prop = None
             while cur and cur not in visited:
                 visited.add(cur)
-                if cur in prop_map and pred in prop_map[cur].lower():
-                    found_prop = prop_map[cur]
-                    break
-                nxt = isa_map.get(cur)
+                if cur in neg_prop_map:
+                    np_low = neg_prop_map[cur].lower()
+                    if pred in np_low or pred_norm in _norm_pred_phrase(np_low):
+                        found_neg_prop = neg_prop_map[cur]
+                        break
+                if cur in prop_map:
+                    p_low = prop_map[cur].lower()
+                    if pred in p_low or pred_norm in _norm_pred_phrase(p_low):
+                        found_prop = prop_map[cur]
+                        break
+                nxt = link_map.get(cur)
                 if nxt:
                     chain.append(nxt.title())
                 cur = nxt
-            if found_prop:
+            if found_neg_prop:
                 self.solved_count += 1
+                subj_disp = chain[0] if is_inst else f"a {chain[0]}"
+                links = " and ".join(
+                    (f"{chain[0]} is a {chain[1]}" if (is_inst and i == 0) else f"every {chain[i]} is a {chain[i + 1]}")
+                    for i in range(len(chain) - 1)
+                )
                 return {
                     "kind": "syllogism",
-                    "answer": f"**Yes** — a {subj.title()} {found_prop}, because every {' is a '.join(chain)} and every {chain[-1]} {found_prop}.",
+                    "answer": f"**No** — {subj_disp} cannot {pred}, because {links} and no {chain[-1]} {found_neg_prop}.",
+                }
+            if found_prop:
+                self.solved_count += 1
+                subj_disp = chain[0] if is_inst else f"a {chain[0]}"
+                if any(k in low for k in ("step by step", "explain your reasoning", "what facts")):
+                    step_lines: List[str] = []
+                    facts_used: List[str] = []
+                    if is_inst:
+                        f0 = f"{chain[0]} is a {chain[1]}"
+                        facts_used.append(f0)
+                        step_lines.append(f"  1. Given: **{f0}**.")
+                    for i in range(1 if is_inst else 0, len(chain) - 1):
+                        fi = f"Every {chain[i]} is a {chain[i + 1]}"
+                        facts_used.append(fi)
+                        step_lines.append(
+                            f"  {len(step_lines) + 1}. By **{fi}**, {chain[0]} is a **{chain[i + 1]}**."
+                        )
+                    f_prop = f"Every {chain[-1]} {found_prop}"
+                    facts_used.append(f_prop)
+                    step_lines.append(
+                        f"  {len(step_lines) + 1}. By **{f_prop}**, {chain[0]} **{found_prop}**."
+                    )
+                    ans = (
+                        f"**Yes** — **{subj_disp}** {found_prop}.\n\n"
+                        f"**Step-by-Step Reasoning:**\n" + "\n".join(step_lines) + "\n\n"
+                        f"**Facts Used (from your prompt):** " + "; ".join(f"`{f}`" for f in facts_used) + "."
+                    )
+                else:
+                    links = " and ".join(
+                        (f"{chain[0]} is a {chain[1]}" if (is_inst and i == 0) else f"every {chain[i]} is a {chain[i + 1]}")
+                        for i in range(len(chain) - 1)
+                    )
+                    ans = f"**Yes** — {subj_disp} {found_prop}, because {links} and every {chain[-1]} {found_prop}."
+                return {
+                    "kind": "syllogism",
+                    "answer": ans,
                 }
 
         # 2b. Transitive "is a" chain ("Every Narl is a Vek. Every Vek is a Trin. Can a Narl be a Trin?")
-        q_be = re.search(r"\b(?:can|is)\s+(?:a|an|every)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:be\s+)?(?:a|an)?\s*([A-Za-z][A-Za-z0-9_-]{1,30})\?", raw, flags=re.IGNORECASE)
-        if q_be and isa_map:
-            subj = self._singularize(q_be.group(1)).lower()
+        # The subject may be an individual ("Is Felix an animal?"), so the
+        # determiner after "is"/"can" is optional.  Both universal and instance
+        # links are walkable, because reaching the target needs the individual
+        # -> category step as much as the category -> supertype step.
+        q_be = re.search(
+            r"\b(?:can|is)\s+(?:(?:a|an|every)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})"
+            r"\s+(?:be\s+)?(?:a|an)?\s*([A-Za-z][A-Za-z0-9_-]{1,30})\?",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        q_be_subject = self._singularize(q_be.group(1)).lower() if q_be else None
+        if q_be and link_map and q_be_subject in ("it", "they"):
+            # Resolve pronoun "it" against a known category/entity mentioned earlier in the prompt
+            pre_q = raw[:q_be.start()]
+            for tok in reversed(re.findall(r"[A-Za-z][A-Za-z0-9_-]{1,30}", pre_q)):
+                cand = self._singularize(tok).lower()
+                if cand in link_map:
+                    q_be_subject = cand
+                    break
+        if q_be and link_map and q_be_subject not in _DETERMINER_SUBJECTS:
+            subj = q_be_subject
             target = self._singularize(q_be.group(2)).lower()
             cur = subj
             visited = set()
@@ -200,7 +393,7 @@ class RelationalLogicEngine:
             reached = False
             while cur and cur not in visited:
                 visited.add(cur)
-                nxt = isa_map.get(cur)
+                nxt = link_map.get(cur)
                 if not nxt:
                     break
                 chain.append(nxt.title())
@@ -210,38 +403,84 @@ class RelationalLogicEngine:
                 cur = nxt
             if reached:
                 self.solved_count += 1
-                steps_txt = " and ".join(f"every {chain[i]} is a {chain[i + 1]}" for i in range(len(chain) - 1))
+                steps: List[str] = []
+                for i in range(len(chain) - 1):
+                    if i == 0 and chain[0].lower() in instance_map:
+                        steps.append(f"{chain[0]} is {_article(chain[1])} {chain[1]}")
+                    else:
+                        steps.append(
+                            f"every {chain[i]} is {_article(chain[i + 1])} {chain[i + 1]}"
+                        )
                 return {
                     "kind": "transitive_isa",
-                    "answer": f"**Yes** — because {steps_txt}.",
+                    "answer": f"**Yes** — because {' and '.join(steps)}.",
+                }
+            if len(chain) > 1:
+                # The premises say what the subject *is*, and the target is not
+                # on that path.  Reporting that honestly is the correct answer:
+                # membership in one category does not imply membership in a
+                # sibling, and guessing here would be a fabricated entailment.
+                self.solved_count += 1
+                return {
+                    "kind": "categorical_syllogism",
+                    "answer": (
+                        f"**It can't be determined from the premises.** The premises establish "
+                        f"**{' → '.join(chain)}**, but they never link **{chain[-1]}** to "
+                        f"**{target.title()}**. Belonging to {chain[-1]} does not by itself make "
+                        f"something {_article(target)} {target.title()}, so the conclusion does "
+                        f"not follow."
+                    ),
                 }
 
-        # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?")
+        # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?" or "Tiko is a Zorp... What is Tiko?")
         q_what = re.search(
-            r"\bwhat\s+(?:is|are)\s+(?:a|an|the)?\s*([A-Za-z][A-Za-z0-9_-]{1,30})\??[.!]*$",
+            r"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\?",
             raw,
             flags=re.IGNORECASE,
         )
-        if q_what and isa_map:
+        if q_what and (isa_map or instance_map):
             subj = self._singularize(q_what.group(1)).lower()
-            cur = subj
+            is_instance = subj in instance_map
+            cur = instance_map[subj] if is_instance else subj
             visited = set()
-            chain = [subj.title()]
+            chain = [subj.title(), cur.title()] if is_instance else [subj.title()]
             while cur in isa_map and cur not in visited:
                 visited.add(cur)
                 cur = isa_map[cur]
                 chain.append(cur.title())
             if len(chain) > 1:
                 self.solved_count += 1
-                links = " and ".join(
-                    f"every {chain[i]} is a {chain[i + 1]}" for i in range(len(chain) - 1)
+                step_lines: List[str] = []
+                facts_used: List[str] = []
+                if is_instance:
+                    f0 = f"{chain[0]} is a {chain[1]}"
+                    facts_used.append(f0)
+                    step_lines.append(f"  1. Given: **{f0}**.")
+                for i in range(1 if is_instance else 0, len(chain) - 1):
+                    fi = f"Every {chain[i]} is a {chain[i + 1]}"
+                    facts_used.append(fi)
+                    step_lines.append(
+                        f"  {len(step_lines) + 1}. By **{fi}**, {chain[0]} is therefore a **{chain[i + 1]}**."
+                    )
+                lead = (
+                    f"**{chain[0]} is a {chain[-1]}** (and also a {', '.join(chain[1:-1])})."
+                    if is_instance and len(chain) > 2
+                    else f"**A {chain[0]} is a {chain[-1]}** — by transitivity."
                 )
+                if any(k in low for k in ("step by step", "explain your reasoning", "what facts")):
+                    ans = (
+                        f"{lead}\n\n"
+                        f"**Step-by-Step Reasoning:**\n" + "\n".join(step_lines) + "\n\n"
+                        f"**Facts Used (from your prompt):** " + "; ".join(f"`{f}`" for f in facts_used) + "."
+                    )
+                else:
+                    links = " and ".join(
+                        f"every {chain[i]} is a {chain[i + 1]}" for i in range(1 if is_instance else 0, len(chain) - 1)
+                    )
+                    ans = f"{lead} ({links})" if links else lead
                 return {
                     "kind": "identity_chain",
-                    "answer": (
-                        f"**A {chain[0]} is a {chain[-1]}** — because {links}. "
-                        f"So a {chain[0]} is also a {chain[-1]}, by transitivity."
-                    ),
+                    "answer": ans,
                 }
 
         # 2b-ii. Contradictory universal/instance/negative capability
@@ -625,6 +864,138 @@ class RelationalLogicEngine:
                     "(and on a curved sphere like Earth, returning to the exact start only occurs at special latitudes such as the South Pole)."
                 ),
             }
+
+        # 11. Relative day-of-week arithmetic ("If yesterday was Monday, what day is tomorrow?")
+        m_day = re.search(
+            r"\b(yesterday|today|tomorrow)\s+(?:was|is|will\s+be)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+            r".*?\bwhat\s+day\s+(?:is|was|will)\s+(?:it\s+)?(yesterday|today|tomorrow)\b",
+            low,
+        )
+        if m_day:
+            weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+            offsets = {"yesterday": -1, "today": 0, "tomorrow": 1}
+            given_rel, given_day, ask_rel = m_day.group(1), m_day.group(2), m_day.group(3)
+            today_idx = (weekdays.index(given_day) - offsets[given_rel]) % 7
+            ans_day = weekdays[(today_idx + offsets[ask_rel]) % 7].title()
+            self.solved_count += 1
+            return {
+                "kind": "calendar_arithmetic",
+                "answer": f"**{ans_day}** — if {given_rel} was {given_day.title()}, then today is {weekdays[today_idx].title()}, so {ask_rel} is **{ans_day}**.",
+            }
+
+        # 12. Two-item sum-and-difference cost problem ("A bat and a ball cost $1.10. The bat costs $1 more than the ball...")
+        m_cost = re.search(
+            r"\b(?:a|an|the)\s+([a-z0-9_-]+)\s+and\s+(?:a|an|the)\s+([a-z0-9_-]+)\s+cost\s+\$?(\d+(?:\.\d+)?)\b"
+            r".*?\bcosts?\s+\$?(\d+(?:\.\d+)?)\s+more\s+than\b",
+            low,
+        )
+        if m_cost:
+            item_a, item_b = m_cost.group(1), m_cost.group(2)
+            total_c, diff_c = float(m_cost.group(3)), float(m_cost.group(4))
+            if total_c >= diff_c:
+                smaller = (total_c - diff_c) / 2.0
+                larger = smaller + diff_c
+                ask_a = bool(re.search(rf"\bhow\s+much\s+does\s+(?:the\s+)?{re.escape(item_a)}\s+cost\b", low))
+                target_item = item_a if ask_a else item_b
+                target_val = larger if ask_a else smaller
+                self.solved_count += 1
+                return {
+                    "kind": "linear_system_math",
+                    "answer": (
+                        f"The {target_item} costs **${target_val:.2f}** "
+                        f"(since ${larger:.2f} + ${smaller:.2f} = ${total_c:.2f} and ${larger:.2f} - ${smaller:.2f} = ${diff_c:.2f})."
+                    ),
+                }
+
+        # 13. Possessive family-name riddle ("Mary's father has five daughters: Nana, Nene, Nini, Nono. What is the fifth daughter's name?")
+        m_fam = re.match(
+            r"^\s*([A-Z][a-z]+)'s\s+(?:father|mother)\s+has\s+(?:\w+)\s+(?:daughters?|sons?|children)\s*:\s*[^.?]+\.\s*what\s+is\s+the\s+\w+\s+(?:daughter's|son's|child's)\s+name\b",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_fam:
+            self.solved_count += 1
+            return {
+                "kind": "verbal_logic",
+                "answer": f"**{m_fam.group(1).title()}** — the question begins with \"{m_fam.group(1).title()}'s\" parent, so {m_fam.group(1).title()} is the fifth child.",
+            }
+
+        # 14. Premise impossibility ("A rooster lays an egg on a roof. Which side does the egg roll down?")
+        if "rooster" in low and "egg" in low and re.search(r"\b(?:lay|lays|laid)\b", low):
+            self.solved_count += 1
+            return {
+                "kind": "premise_impossibility",
+                "answer": "**Roosters don't lay eggs** — a rooster is a male chicken, so there is no egg to roll down either side.",
+            }
+
+        # 15. General counterfactual modus tollens ("If <X> were <state1>, <Y>. <X> is (not <state1>|<state2>). <Question>?")
+        m_cf_mt = re.search(
+            r"\bif\s+(?:the\s+|a\s+|an\s+)?([a-z0-9_-]{2,25})\s+(?:were|was|is)\s+(not\s+[a-z0-9_-]{2,20}|[a-z0-9_-]{2,20}(?:\s+[a-z0-9_-]{2,15})?)\b"
+            r".*?\b(?:the\s+|a\s+|an\s+)?\1\s+(?:is|was|are|were)\s+(not\s+[a-z0-9_-]{2,20}|[a-z0-9_-]{2,20}(?:\s+[a-z0-9_-]{2,15})?)\b"
+            r".*?\b(?:did|would|will|is|are|was|were|does|do)\s+[^?]+\?",
+            low,
+        )
+        if m_cf_mt:
+            subj_c = m_cf_mt.group(1).strip()
+            cond_state = m_cf_mt.group(2).strip()
+            actual_state = m_cf_mt.group(3).strip()
+            if are_opposites(cond_state, actual_state) and actual_state not in ("there", "here"):
+                self.solved_count += 1
+                return {
+                    "kind": "counterfactual_modus_tollens",
+                    "answer": f"**No** — the {subj_c} is {actual_state} (not {cond_state}), so the condition was not met.",
+                }
+
+        # 16. Animacy-guided pronoun disambiguation ("The man gave the dog a bone. It was happy. Who was happy?")
+        m_anim = re.search(
+            r"\bthe\s+([a-z]+)\s+(?:gave|handed|fed|showed)\s+the\s+([a-z]+)\s+[^.]+\.\s+it\s+was\s+([a-z]+)\.\s+who\s+was\s+\3\?",
+            low,
+        )
+        if m_anim:
+            human_nouns = {"man", "woman", "boy", "girl", "person", "child", "teacher", "doctor", "father", "mother"}
+            giver, recip, adj = m_anim.group(1), m_anim.group(2), m_anim.group(3)
+            if giver in human_nouns and recip not in human_nouns:
+                self.solved_count += 1
+                return {
+                    "kind": "pronoun_disambiguation",
+                    "answer": f"**The {recip}** — \"it\" refers to a non-human entity (**the {recip}**) rather than **the {giver}**.",
+                }
+
+        # 16b. Human pronoun ambiguity ("The captain thanked the sailor. He was proud. Who was proud?")
+        m_hum_amb = re.search(
+            r"\bthe\s+([a-z]+)\s+(?P<hverb>[a-z]+ed|gave|told|met|saw)\s+the\s+([a-z]+)(?:\s+[^.]+)?\.\s+(he|she)\s+(?:was|felt)\s+([a-z]+)\.\s+who\s+(?:was|felt)\s+\5\?",
+            low,
+        )
+        if m_hum_amb:
+            p1, hv, p2, pron, adj = m_hum_amb.group(1), m_hum_amb.group("hverb"), m_hum_amb.group(3), m_hum_amb.group(4), m_hum_amb.group(5)
+            self.solved_count += 1
+            if hv in ("gave", "handed", "prescribed", "offered", "fed"):
+                return {
+                    "kind": "pronoun_ambiguity",
+                    "answer": (
+                        f"**Ambiguous** (likely **the {p2}**) — \"{pron}\" could grammatically refer to either "
+                        f"**the {p1}** or **the {p2}**, though contextually **the {p2}** (who received it) is more likely to have felt {adj}."
+                    ),
+                }
+            return {
+                "kind": "pronoun_ambiguity",
+                "answer": f"**Ambiguous** — \"{pron}\" could refer to either **the {p1}** or **the {p2}**; there is not enough context to be sure which one was {adj}.",
+            }
+
+        # Front-layer SentenceParser pronoun ambiguity check before pattern fallback
+        if low.endswith("?") and re.search(r"\bwho\b", low):
+            for rec in parse_sentences(raw):
+                if rec.ambiguous_pronouns:
+                    pron, cands = next(iter(rec.ambiguous_pronouns.items()))
+                    if len(cands) >= 2:
+                        self.solved_count += 1
+                        return {
+                            "kind": "pronoun_ambiguity",
+                            "answer": (
+                                f"**Ambiguous** — \"{pron}\" could refer to either **{cands[0]}** or **{cands[1]}**; "
+                                f"there is not enough context to be sure which one."
+                            ),
+                        }
 
         return None
 

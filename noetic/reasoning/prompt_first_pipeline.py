@@ -81,6 +81,10 @@ class PromptFirstPipeline:
             mind.beliefs.begin_turn()
         if hasattr(mind, "working_context"):
             mind.working_context.begin_turn(text)
+        # Retrieval trace is per-turn state; clear it so a previous turn's
+        # answer source can never be mistaken for this turn's.
+        if getattr(mind, "language", None) is not None:
+            mind.language.last_retrieval_trace = None
 
         # Stage 1: Security Gate & Influence Verification
         mind.reset_participation_audit()
@@ -190,7 +194,7 @@ class PromptFirstPipeline:
                 mind.working_context.finish_turn(refusal, critic_verdict="BLOCK", confidence=0.99)
             return refusal
 
-        # Stage 5: Prompt-First Reasoning -> Retrieval Fallback Only If Needed
+        # Stage 5: Single Unified Pipeline (Core Dispatch -> NaturalLanguageCortex -> Reasoning/Retrieval Fallback)
         if mind.active_task_model.get("status") == "active":
             mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
         mind.cognitive_critic.observe_user_input(text)
@@ -218,10 +222,27 @@ class PromptFirstPipeline:
         stages.append("prompt_first_reasoning_or_fallback")
 
         # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
+        _DEDICATED_SUBSYSTEMS = frozenset({
+            "ConstraintDesignEngine",
+            "ConstraintDesign",
+            "CausalReasoningEngine",
+            "CausalReasoning",
+            "AbstractReasoner",
+            "AbstractReasoning",
+            "TribridReasoningCore",
+            "Tribrid",
+            "SymbolicRuleChainer",
+            "ProbabilisticFOLEngine",
+            "RelationalLogicEngine",
+            "CommonSenseWorldReasoner",
+            "SituationReasoner",
+            "OfflineCalculator",
+        })
         is_dedicated_reasoning = (
             sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
+            or selected_sub in _DEDICATED_SUBSYSTEMS
             or (candidate or "").startswith(("**Code Debug Analysis:**", "**Constraint-Based Reasoning", "**Explaining ", "**Passage Inference", "**Causal Explanation", "**Realistic Plan", "**Practical Survival Uses", "**Creative Invention", "**Futuristic Design", "**Three Creative Uses", "**Imaginative ", "**My Decision:**", "Which one do you mean:", "Who do you mean?"))
-            or (candidate or "").lstrip().startswith("1. ")
+            or (candidate or "").lstrip().startswith(("1. ", "**1. "))
         )
         if is_dedicated_reasoning:
             from .cognitive_critic import CognitiveEvaluation
@@ -252,13 +273,29 @@ class PromptFirstPipeline:
             stages.append("executive_verification_flagged")
 
         final_out = validate_final_reply(text, final_out)
+        # Answers produced by the core reasoning stack (creative synthesis,
+        # causal analysis, open-ended explanation) are legitimate even when
+        # they share few words with the prompt - they reason *about* the
+        # prompt instead of repeating it.
+        lang_trace = getattr(mind.language, "last_retrieval_trace", None) or {}
+        is_reasoned_answer = str(lang_trace.get("source", "")).startswith("core_reasoning:")
         is_grounded_followup = bool(
-            (
+            mind.language.is_discourse_followup(text)
+            or mind.language.is_social_turn(text)
+            or final_out.startswith("Got it — thanks for the status update")
+            or (
                 mind.language.active_topics
                 and re.match(
                 r"^(?:tell\s+me\s+more|what\s+else|expand\s+on\s+(?:it|that)|"
                 r"explain\s+(?:it|that))\b",
                 text.strip().lower(),
+                )
+            )
+            or (
+                bool(getattr(mind, "_last_weather_location", None) or getattr(mind.language, "dialogue_state", {}).get("last_weather_location"))
+                and re.match(
+                    r"^(?:what|how)\s+about\s+(?:tomorrow|today|tonight|this\s+week)\s*\??$",
+                    text.strip().lower(),
                 )
             )
             or (
@@ -274,10 +311,11 @@ class PromptFirstPipeline:
             sec.lane != "CODE_OR_SANDBOX"
             and not is_grounded_followup
             and not is_dedicated_reasoning
+            and not is_reasoned_answer
             and not is_response_relevant(text, final_out)
         ):
             final_out = (
-                "I don't have enough verified local evidence to answer that confidently. "
+                "I don't know — I don't have enough verified local evidence to answer that confidently. "
                 "Please clarify the key entities or provide the facts you want me to reason from."
             )
             eval_res.verdict = "REVISED"

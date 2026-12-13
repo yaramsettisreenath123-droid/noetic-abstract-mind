@@ -19,7 +19,10 @@ from . import disambiguation
 from .retrieval_filter import (
     arbitrate_candidate,
     is_direct_qa_excluded,
+    is_meta_introspection,
     is_metadata_node,
+    is_self_contained_reasoning,
+    is_social_turn,
     sanitize_qa_text,
 )
 from ..claim_logic import handle_claim_logic
@@ -42,6 +45,41 @@ _BURST_FILLERS = {
 }
 
 
+def _multi_issue_stream_reply(raw: str) -> Optional[str]:
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if len(lines) < 5:
+        return None
+    lower = raw.lower()
+
+    category_patterns = (
+        ("sleep / exhaustion", r"\b(?:slept|sleep|exhausted|tired|hours)\b"),
+        ("food / budget", r"\b(?:lunch|eaten|hungry|food|budget|rupees|money)\b"),
+        ("transportation / travel", r"\b(?:train|travel|trip|transport|cancelled|flight)\b"),
+        ("phone battery / charger", r"\b(?:phone|battery|charger|charging)\b"),
+        ("schedule / appointment", r"\b(?:dentist|appointment|meeting|monday|schedule)\b"),
+        ("deadline / stress", r"\b(?:deadline|stressed|stress|focus|overwhelmed)\b"),
+    )
+    categories = [
+        label
+        for label, pattern in category_patterns
+        if re.search(pattern, lower)
+    ]
+    if len(categories) < 4:
+        return None
+
+    topics = ", ".join(categories)
+    if "deadline / stress" in categories:
+        priority = "deadline / stress"
+        next_step = f"Start with **{priority}** — tackle first the smallest immediate step."
+    else:
+        priority = categories[0]
+        next_step = f"The most urgent issue is **{priority}**; stabilize that first."
+    return (
+        f"You are describing several different topics at once: {topics}. "
+        f"{next_step}"
+    )
+
+
 def _looks_like_human_burst(raw: str) -> bool:
     """Return True for a pasted multi-message chat burst, False for one prompt.
 
@@ -60,7 +98,7 @@ def _looks_like_human_burst(raw: str) -> bool:
         return False
     if re.search(r"(?m)^\s*(?:\d+[.)]|[-*•])\s+", raw):
         return False
-    if re.search(r"(?im)^\s*(?:requirements?|constraints?|now|next|then)\s*:", raw):
+    if re.search(r"(?im)^\s*(?:requirements?|constraints?|now|next|then|rule|premise|given)\s*:", raw):
         return False
     if lower.startswith((
         "who would win", "im bad at math", "i'm bad at math",
@@ -70,7 +108,9 @@ def _looks_like_human_burst(raw: str) -> bool:
         return False
     if re.search(
         r"\b(?:lives? in|moved to|gave\b.+\bto|is a type of|is a kind of|"
-        r"are a type of|are a kind of)\b",
+        r"are a type of|are a kind of|"
+        r"(?:every|all|no)\s+[a-z]+\s+(?:is|are)\s+(?:a|an)?|"
+        r"(?:older|younger|taller|shorter|larger|bigger|smaller|faster|slower|heavier|lighter|higher|lower)\s+than)\b",
         lower,
     ):
         return False
@@ -83,8 +123,8 @@ def _looks_like_human_burst(raw: str) -> bool:
     question_lines = sum(1 for line in lines if "?" in line)
     if (
         question_lines == 1
-        and re.search(
-            r"(?m)^(?:i\s+(?:need|want|have|am)|my\s+|"
+        and re.match(
+            r"(?:i\s+(?:need|want|have|am)|my\s+|"
             r"(?:all|every|some)\s+|"
             r"[A-Z][a-z0-9_-]*\s+(?:is|are|can|cannot|has|have|was|were)\b)",
             raw,
@@ -197,6 +237,68 @@ class NaturalLanguageCortex:
             stopwords,
         )
 
+    def is_ambiguous_term(self, text: str) -> bool:
+        """Return whether a bare term requires sense clarification."""
+        raw = str(text or "").strip()
+        return disambiguation.match_ambiguous_term(self, raw, raw.lower()) > 0.0
+
+    def is_meta_introspection(self, text: str) -> bool:
+        """Return whether the turn must use live self-model state."""
+        return is_meta_introspection(text)
+
+    def is_social_turn(self, text: str) -> bool:
+        """Return whether a turn is conversation, not a knowledge request.
+
+        Social turns must reach the NLU persona/small-talk path instead of
+        being grounded as a concept, because grounding them produced
+        "not enough evidence" or a concept lecture for a simple greeting.
+        """
+        if is_social_turn(text):
+            return True
+        clean = str(text or "").strip()
+        return bool(
+            re.match(
+                r"^(?:i\s+(?:am|'m|im)\s+|my\s+name\s+is\s+|call\s+me\s+)"
+                r"[a-z][a-z\s'-]{1,40}[.!]*$",
+                clean,
+                re.IGNORECASE,
+            )
+        )
+
+    def is_human_burst(self, text: str) -> bool:
+        """Return whether a pasted block should be segmented as chat messages."""
+        return _looks_like_human_burst(str(text or "").strip())
+
+    def is_discourse_followup(self, text: str) -> bool:
+        """Return whether a short turn continues the current discourse topic.
+
+        These turns ("why", "give example", "i disagree", "ok maybe",
+        "i mean the language") carry no standalone content.  The prompt-first
+        pipeline must route them to the NLU discourse state instead of trying
+        to ground them as a fresh topic.
+        """
+        clean = re.sub(r"[^a-z0-9\s']+", " ", str(text or "").lower()).strip()
+        if not clean:
+            return False
+        state = getattr(self, "dialogue_state", {}) or {}
+        has_context = bool(state.get("subject") or state.get("ambiguous_term"))
+        if not has_context:
+            return False
+        return bool(
+            re.match(
+                r"^(?:why|why so|why do you think that|what makes you think that|"
+                r"how so|give (?:me )?(?:an? )?example|example|for example|"
+                r"i disagree|disagree|i don'?t agree|i do not agree|"
+                r"ok(?:ay)?(?: maybe)?|maybe|fair enough|alright|i see|hmm?|"
+                r"i mean(?: the)? .+|not the .+|actually(?: the)? .+)$",
+                clean,
+            )
+        )
+
+    def is_multi_issue_stream(self, text: str) -> bool:
+        """Return whether the block contains several independent urgent topics."""
+        return _multi_issue_stream_reply(str(text or "").strip()) is not None
+
     def ground_concepts(self, query: str, max_hits: int = 5) -> List[tuple[Any, float]]:
         """Return explicitly query-matched user-facing concepts, excluding storage metadata."""
         stopwords = {
@@ -302,6 +404,27 @@ class NaturalLanguageCortex:
             if workspace is not None:
                 workspace.active_entities = [cid for cid, _label, _domain, _score in ids][-workspace.max_recent:]
 
+    @staticmethod
+    def _matches_how_are_you(lower: str) -> bool:
+        """Tolerate one-character typos in the common greeting ("how are yoiu")."""
+        match = re.match(r"^how\s+(?:are|r)\s+([a-z]+)$", lower.strip())
+        if not match:
+            return bool(re.match(r"^(?:hru)$", lower.strip()))
+        word = match.group(1)
+        if word in ("you", "u", "yu", "u2"):
+            return True
+        if len(word) > 5:
+            return False
+        # Small Levenshtein distance against "you" so "yoiu"/"yo" still match.
+        target = "you"
+        prev = list(range(len(target) + 1))
+        for i, ch in enumerate(word, 1):
+            cur = [i]
+            for j, tch in enumerate(target, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ch != tch)))
+            prev = cur
+        return prev[-1] <= 1
+
     def _small_talk_reply(self, text: str, lower: str) -> Optional[str]:
         if re.match(r"^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))\b", lower):
             meta = self.mind.introspect()
@@ -313,7 +436,7 @@ class NaturalLanguageCortex:
                 len(lattice.domains),
             )
             return self._record_turn(text, reply)
-        if re.match(r"^(?:how\s+are\s+you|how\s+r\s+u|hru)\b", lower):
+        if self._matches_how_are_you(lower):
             meta = self.mind.introspect()
             return self._record_turn(
                 text,
@@ -323,7 +446,122 @@ class NaturalLanguageCortex:
             return self._record_turn(text, self.nlg.small_talk("thanks", None, 0.0))
         if re.match(r"^(?:what\s+(?:can|do)\s+you\s+(?:do|help\s+with)|your\s+capabilities)\b", lower):
             return self._record_turn(text, self.nlg.small_talk("capabilities", None, 0.0))
+        if re.match(r"^what\s+(?:are|is)\s+you\s+doing\b", lower):
+            meta = self.mind.introspect()
+            focus = meta.get("dominant_thought") or "an open exploration with you"
+            return self._record_turn(
+                text,
+                f"Right now I'm focused on **{focus}**. I'm offline, so I'm ready to reason "
+                "with whatever you bring me. What would you like to work on?",
+            )
+
+        loc_match = re.match(
+            r"^(?:i\s+live\s+in|i'm\s+from|im\s+from|my\s+city\s+is)\s+([a-z][a-z\s'-]{1,40})[.!]*$",
+            lower,
+        )
+        if loc_match:
+            city = loc_match.group(1).strip().title()
+            self.dialogue_state["user_location"] = city
+            return self._record_turn(
+                text,
+                f"Got it — I've noted **Location: {city}** in your local profile.",
+            )
+
+        # First-person identity statements record the user's name instead of
+        # turning them into a concept-explanation answer.
+        identity = re.match(
+            r"^(?:i\s+am|i'm|im|my\s+name\s+is|call\s+me|name's)\s+"
+            r"([a-z][a-z\s'-]{1,40}?)\s*[.!]*$",
+            lower,
+        )
+        if identity and not re.search(
+            r"\b(?:good|fine|great|ok|okay|happy|bad|sad|tired|frustrated|a)\b",
+            identity.group(1),
+        ):
+            name = identity.group(1).strip().title()
+            if name.lower() not in {"a", "the", "not", "so", "here"}:
+                state = getattr(self, "dialogue_state", None)
+                if state is not None:
+                    state["user_name"] = name
+                workspace = getattr(self.mind, "working_context", None)
+                if workspace is not None:
+                    workspace.dialogue_state = self.dialogue_state
+                return self._record_turn(
+                    text,
+                    f"Nice to meet you, **{name}**. I'll keep that with your local profile.",
+                )
+
+        # First-person social statements ("i am good", "what about u") are
+        # conversation, not knowledge requests.  They must never fall through
+        # to the retrieval path and come back as "not enough evidence".
+        if re.match(r"^(?:i\s+(?:am|'m|feel|am\s+feeling)|im)\s+", lower):
+            mood = re.sub(
+                r"^i\s+(?:am|'m|feel|am\s+feeling)\s+",
+                "",
+                lower,
+            ).split()[0] if lower.split() else ""
+            if mood and re.search(r"\b(?:good|great|fine|ok|okay|happy|alright|not\s+bad|wonderful)\b", lower):
+                return self._record_turn(
+                    text,
+                    "Good to hear. I'm running offline and clear-headed, so I'm here for "
+                    "whatever you want to explore or build.",
+                )
+            mood_match = re.search(
+                r"\b(bad|sad|tired|frustrated|stressed|angry|down|upset|worried|anxious)\b",
+                lower,
+            )
+            if mood_match:
+                return self._record_turn(
+                    text,
+                    f"Thanks for telling me you're feeling {mood_match.group(1)}. "
+                    "If you want, we can work through it together - or just talk. "
+                    "What's weighing on you?",
+                )
+            return self._record_turn(
+                text,
+                "Got it. What would you like to explore or build together?",
+            )
+
+        name_query = re.match(
+            r"^(?:what(?:'s|\s+is)|tell\s+me)\s+(?:my|the)\s+name\s*[?!.]*$",
+            lower,
+        )
+        if name_query:
+            state = getattr(self, "dialogue_state", {}) or {}
+            name = state.get("user_name")
+            if name:
+                return self._record_turn(text, f"Your name is **{name}**.")
+            return self._record_turn(
+                text,
+                "I don't have your name stored yet. Tell me \"my name is ...\" and I'll "
+                "keep it with your local profile.",
+            )
         return None
+
+    def _core_reasoning_reply(self, text: str) -> Optional[str]:
+        """Run the prompt-based reasoning stack; return a reply or None.
+
+        Every engine inside is guarded and returns None when the turn is not
+        its kind of problem, so None simply means "no engine claimed it".
+        """
+        core_reasoning = getattr(self.mind, "reason_from_prompt_fallback", None)
+        if not callable(core_reasoning):
+            return None
+        try:
+            reasoned = core_reasoning(text)
+        except Exception:
+            return None
+        if not reasoned:
+            return None
+        source, answer = reasoned
+        self.last_retrieval_trace = {
+            "source": f"core_reasoning:{source}",
+            "query": text,
+            "score": 0.80,
+        }
+        self._current_intent_name = str(source).lower()
+        self._current_intent_score = 0.80
+        return self._record_turn(text, answer)
 
     def _grounded_qa_reply(self, text: str) -> Optional[str]:
         if is_direct_qa_excluded(text.lower()):
@@ -349,6 +587,135 @@ class NaturalLanguageCortex:
                 }
                 return self._record_turn(text, answer)
         return None
+
+    def _grounded_rag_reply(self, text: str) -> Optional[str]:
+        """Answer from indexed local documents when the QA index has no direct hit.
+
+        The RAG index already contains curated facts (for example the
+        geography seed records ``France (Paris)``).  Previously the NLU only
+        consulted the QA index and then gave the generic "not enough evidence"
+        reply, even though the answer was present in local documents.  This
+        path keeps that evidence connected to the answer pipeline.
+        """
+        if is_direct_qa_excluded(text.lower()):
+            return None
+        query = self._strip_query_prefixes(text).strip(" ?!.")
+        if not query:
+            return None
+        rag = getattr(self.mind, "rag_index", None)
+        if rag is None:
+            return None
+        try:
+            hits = rag.search(query, top_k=8, min_score=0.30)
+        except TypeError:
+            hits = rag.search(query, top_k=8)
+        except Exception:
+            return None
+        if not hits:
+            return None
+
+        query_terms = {
+            term
+            for term in re.findall(r"[a-z0-9]+", query.lower())
+            if len(term) > 2
+            and term not in {
+                "the", "and", "for", "what", "which", "who", "how",
+                "many", "much", "does", "did", "are", "was", "were",
+                "with", "from", "that", "this", "into", "about",
+            }
+        }
+
+        # Relation questions ("capital of France") must be answered from the
+        # passage that actually states the relation.  Falling back to the
+        # highest-overlap sentence in an unrelated hit is how a correct
+        # "France (Paris)" fact turned into a paragraph about Brazzaville.
+        capital_match = re.search(
+            r"\bcapital\s+(?:city\s+)?of\s+([a-z][a-z\s'-]{1,40})\??$",
+            query.lower(),
+        )
+        if capital_match:
+            country = capital_match.group(1).strip()
+            pair_re = re.compile(
+                rf"\b{re.escape(country)}\s*\(([^)]+)\)",
+                re.IGNORECASE,
+            )
+            for source, passage, score in hits:
+                pair = pair_re.search(str(passage or ""))
+                if pair:
+                    answer = (
+                        f"The capital of **{country.title()}** is "
+                        f"**{pair.group(1).strip()}**."
+                    )
+                    self.last_retrieval_trace = {
+                        "source": f"local_rag:{source}",
+                        "query": query,
+                        "score": score,
+                    }
+                    return self._record_turn(text, answer)
+            return None
+
+        for source, passage, score in hits:
+            answer = self._extract_rag_answer(query, query.lower(), passage)
+            if answer and self._arbitrate_candidate(text, answer):
+                self.last_retrieval_trace = {
+                    "source": f"local_rag:{source}",
+                    "query": query,
+                    "score": score,
+                }
+                return self._record_turn(text, answer)
+        return None
+
+    @staticmethod
+    def _extract_rag_answer(query: str, lower: str, passage: str) -> Optional[str]:
+        """Extract a focused answer sentence from a retrieved local passage."""
+        clean = sanitize_qa_text(str(passage or "")).strip()
+        if not clean:
+            return None
+
+        # Capital-city relations are stored in the form "France (Paris)".
+        capital_match = re.search(
+            r"\bcapital\s+(?:city\s+)?of\s+([a-z][a-z\s'-]{1,40})\??$",
+            lower,
+        )
+        if capital_match:
+            country = capital_match.group(1).strip()
+            pair = re.search(
+                rf"\b{re.escape(country)}\s*\(([^)]+)\)",
+                clean,
+                re.IGNORECASE,
+            )
+            if pair:
+                return (
+                    f"The capital of **{country.title()}** is "
+                    f"**{pair.group(1).strip()}**."
+                )
+
+        sentences = [
+            sentence.strip()
+            for sentence in re.split(r"(?<=[.!?])\s+|\n+", clean)
+            if sentence.strip()
+        ]
+        if not sentences:
+            return None
+        query_terms = {
+            term
+            for term in re.findall(r"[a-z0-9]+", lower)
+            if len(term) > 2
+        }
+        best = max(
+            sentences,
+            key=lambda sentence: len(
+                query_terms & set(re.findall(r"[a-z0-9]+", sentence.lower()))
+            ),
+        )
+        overlap = len(
+            query_terms & set(re.findall(r"[a-z0-9]+", best.lower()))
+        )
+        if overlap == 0:
+            return None
+        if len(query_terms) >= 2 and overlap < max(2, len(query_terms) // 2):
+            return None
+        return best
 
     def _memory_reply(self, text: str, lower: str) -> Optional[str]:
         typo_map = {
@@ -423,7 +790,11 @@ class NaturalLanguageCortex:
                 lower,
             )
         )
-        weather_request = bool(
+        weather_followup = bool(
+            self.dialogue_state.get("last_weather_location")
+            and re.match(r"^(?:what|how)\s+about\s+(?:tomorrow|today|tonight|this\s+week)\s*\??$", lower)
+        )
+        weather_request = weather_followup or bool(
             re.match(
                 r"^(?:(?:what(?:'s| is)?\s+)?(?:the\s+)?(?:weather|forecast)\b"
                 r"|will\s+it\s+rain\b|is\s+it\s+going\s+to\s+rain\b"
@@ -438,14 +809,44 @@ class NaturalLanguageCortex:
         online_lookup_request = bool(
             re.search(r"\b(?:search online|look up online|check online)\b", lower)
         )
-        if state_request or weather_request or online_lookup_request:
+        code_gen_request = bool(
+            re.search(
+                r"\b(?:write\s+(?:a\s+)?(?:python\s+)?function|create\s+(?:a|an)\s+(?:automated\s+)?(?:chess\s+game|task\s+tracker|[a-z]+\s+(?:game|tracker|calculator|app)))\b",
+                lower,
+            )
+        )
+        if re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?(?:current\s+)?time|what\s+time\s+is\s+it)\b", lower):
+            from datetime import datetime
+            now_str = datetime.now().strftime("%I:%M %p on %A, %B %d, %Y").lstrip("0")
+            return self._record_turn(raw, f"It is currently **{now_str}** (local system time).")
+
+        if re.search(r"(?m)^(?:def |class |import |from )", raw) or (
+            any(k in lower for k in ("debug", "fix", "explain the bug")) and "def " in lower
+        ):
+            m_code = re.search(r"(?m)^(?:def |class |import |from ).*", raw, re.DOTALL)
+            if m_code and hasattr(self.mind, "code_engine"):
+                code_snip = m_code.group(0).strip()
+                self._last_pasted_code = code_snip
+                dbg_res = self.mind.code_engine.debug_code(code_snip)
+                if dbg_res:
+                    return self._record_turn(raw, dbg_res)
+
+        if state_request or weather_request or online_lookup_request or code_gen_request:
             from ..world_model import analyze_intent_and_requirements, retrieve_reason_answer
 
-            analysis = analyze_intent_and_requirements(self.mind, raw)
-            if analysis.intent in ("WORLD_STATE_INSPECTION", "WEATHER_FORECAST", "LIVE_INTERNET_LOOKUP"):
+            query_for_wm = raw
+            if weather_followup:
+                query_for_wm = f"what is the weather in {self.dialogue_state['last_weather_location']} tomorrow?"
+            elif weather_request and self.dialogue_state.get("user_location") and not re.search(r"\bin\s+[a-z]", lower):
+                query_for_wm = f"{raw.rstrip('?.!')} in {self.dialogue_state['user_location']}?"
+
+            analysis = analyze_intent_and_requirements(self.mind, query_for_wm)
+            if analysis.intent in ("WORLD_STATE_INSPECTION", "WEATHER_FORECAST", "LIVE_INTERNET_LOOKUP", "CODE_GENERATION"):
+                if analysis.intent == "WEATHER_FORECAST" and getattr(analysis, "location", None):
+                    self.dialogue_state["last_weather_location"] = analysis.location
                 self._current_intent_name = analysis.intent.lower()
                 self._current_intent_score = analysis.confidence
-                reply = retrieve_reason_answer(self.mind, raw, analysis=analysis)
+                reply = retrieve_reason_answer(self.mind, query_for_wm, analysis=analysis)
                 if reply is not None:
                     return self._record_turn(raw, reply)
 
@@ -455,7 +856,7 @@ class NaturalLanguageCortex:
             return self._record_turn(raw, self.mind.world_state.format_world_state())
 
         explain_belief = re.match(
-            r"^(?:please\s+)?(?:explain|show)\s+belief(?:\s*:\s*|\s+about\s+|\s+)(.+?)\s*[?.!]*$",
+            r"^(?:please\s+)?(?:explain|show)\s+belief(?:\s+and\s+confidence)?(?:\s*:\s*|\s+(?:about|for|of)\s+|\s+)(.+?)\s*[?.!]*$",
             raw,
             re.IGNORECASE | re.DOTALL,
         )
@@ -466,28 +867,6 @@ class NaturalLanguageCortex:
                 raw,
                 self.mind.world_state.explain_belief(explain_belief.group(1).strip()),
             )
-
-        burst_markers = sum(
-            bool(re.search(rf"\b{re.escape(marker)}\b", lower))
-            for marker in ("joke", "shopping list", "gravity", "solve", "summarize", "estimate")
-        )
-        if "\n" in raw and re.search(r"(?im)^\s*(?:now|next)\b", raw) and burst_markers >= 3:
-            segment_starts = re.split(r"(?im)^\s*(?:now|next|then)\b\s*[:,-]*\s*", raw)
-            segments = [segment.strip(" \t\r\n,") for segment in segment_starts if segment.strip()]
-            if len(segments) > 1:
-                replies: List[str] = []
-                completed: List[str] = []
-                for index, segment in enumerate(segments, 1):
-                    if re.match(r"^summarize\b", segment, re.IGNORECASE):
-                        summary = "what we did" + (" in this instruction burst" if completed else "")
-                        replies.append(f"**Summary: what we did**\n" + "\n".join(
-                            f"{i}. {item}" for i, item in enumerate(completed, 1)
-                        ))
-                        continue
-                    reply = self.converse(segment)
-                    completed.append(segment.splitlines()[0].strip(" ."))
-                    replies.append(f"{index}. {reply}")
-                return self._record_turn(raw, "\n\n".join(replies))
 
         analogy_reply = resolve_that_analogy(raw)
         if analogy_reply is not None:
@@ -509,6 +888,56 @@ class NaturalLanguageCortex:
         if definition_reply is not None:
             return self._record_turn(raw, definition_reply)
 
+        # --- Burst handling (must come before design turn) ---
+        # A pasted multi-message chat burst or multi-instruction block must be
+        # answered message-by-message instead of collapsed into one reply.
+        # Design briefs, numbered procedures, premises, code, and coherent
+        # multi-line prompts are excluded by the burst detectors.
+
+        # 1. "now/next" burst: "Tell me a joke. Now solve: 17 x 24. Now..."
+        burst_markers = sum(
+            bool(re.search(rf"\b{re.escape(marker)}\b", lower))
+            for marker in ("joke", "shopping list", "gravity", "solve", "summarize", "estimate")
+        )
+        if "\n" in raw and re.search(r"(?im)^\s*(?:now|next)\b", raw) and burst_markers >= 3:
+            segment_starts = re.split(r"(?im)^\s*(?:now|next|then)\b\s*[:,-]*\s*", raw)
+            segments = [segment.strip(" \t\r\n,") for segment in segment_starts if segment.strip()]
+            if len(segments) > 1:
+                replies: List[str] = []
+                completed: List[str] = []
+                for index, segment in enumerate(segments, 1):
+                    if re.match(r"^summarize\b", segment, re.IGNORECASE):
+                        summary = "what we did" + (" in this instruction burst" if completed else "")
+                        replies.append(f"**Summary: what we did**\n" + "\n".join(
+                            f"{i}. {item}" for i, item in enumerate(completed, 1)
+                        ))
+                        continue
+                    try:
+                        reply = self.converse(segment)
+                    except Exception:
+                        reply = f"I couldn't process that part: {segment.splitlines()[0].strip(' .')[:80]}"
+                    completed.append(segment.splitlines()[0].strip(" ."))
+                    replies.append(f"{index}. {reply}")
+                return self._record_turn(raw, "\n\n".join(replies))
+
+        # 2. Human burst: line-by-line chat messages ("hey\nwhat do you think of me")
+        if _looks_like_human_burst(raw):
+            segments = [line.strip() for line in raw.splitlines() if line.strip()]
+            burst_replies: List[str] = []
+            for index, segment in enumerate(segments, 1):
+                try:
+                    burst_replies.append(f"{index}. {self.converse(segment)}")
+                except Exception:
+                    burst_replies.append(
+                        f"{index}. I couldn't process: {segment[:80]}"
+                    )
+            return self._record_turn(raw, "\n\n".join(burst_replies))
+
+        # 3. Multi-issue stream: 5+ lines with 4+ independent urgent topics
+        multi_issue_reply = _multi_issue_stream_reply(raw)
+        if multi_issue_reply is not None:
+            return self._record_turn(raw, multi_issue_reply)
+
         design_reply = handle_design_turn(self, raw, lower)
         if design_reply is not None:
             # Route design-session turns through the same recorder as every
@@ -517,17 +946,6 @@ class NaturalLanguageCortex:
             # discourse router already does this; the direct NLU path used to
             # return the raw string and silently drop the turn.
             return self._record_turn(raw, design_reply)
-
-        # A pasted multi-message chat burst ("hey\nwhat do you think of me")
-        # must be answered message-by-message instead of collapsed into one
-        # reply.  Design briefs, numbered procedures, premises, code, and
-        # coherent multi-line prompts are excluded above.
-        if _looks_like_human_burst(raw):
-            segments = [line.strip() for line in raw.splitlines() if line.strip()]
-            burst_replies: List[str] = []
-            for index, segment in enumerate(segments, 1):
-                burst_replies.append(f"{index}. {self.converse(segment)}")
-            return self._record_turn(raw, "\n\n".join(burst_replies))
 
         remembered_claim = re.match(
             r"^(?:please\s+)?(?:remember|note|learn)\s+that\s+(.+?)\s*[.!]*$",
@@ -540,21 +958,10 @@ class NaturalLanguageCortex:
                 "I can't record that belief because learning is disabled.",
             )
 
+        # "remember that X" is already handled by core.dispatch_user_turn
+        # (world_state.record_claim).  Here we only route capability claims
+        # ("X can/cannot Y") through claim_logic to avoid double recording.
         claim_reply = handle_claim_logic(self, raw, lower)
-        remembered_record = None
-        if remembered_claim:
-            claim = remembered_claim.group(1).strip()
-            record = self.mind.world_state.record_claim(
-                claim,
-                epistemic_type="FACT",
-                source="user_statement",
-                confidence=0.85,
-            )
-            self._current_intent_name = "world_state_belief_update"
-            self._current_intent_score = 0.9
-            remembered_record = record
-            if claim_reply is not None:
-                return self._record_turn(raw, claim_reply)
         if claim_reply is not None:
             return self._record_turn(raw, claim_reply)
 
@@ -594,6 +1001,11 @@ class NaturalLanguageCortex:
 
         calculation = self.calculator.calculate(raw)
         if calculation is not None:
+            self.last_retrieval_trace = {
+                "source": "offline_calculator",
+                "query": raw,
+                "score": 0.95,
+            }
             return self._record_turn(raw, calculation)
 
         memory_reply = self._memory_reply(raw, lower)
@@ -617,9 +1029,24 @@ class NaturalLanguageCortex:
                     reply += "."
                 return self._record_turn(raw, reply)
 
+        # A self-contained prompt supplies the premises it asks about
+        # ("All cats are animals. Felix is a cat. Is Felix an animal?").
+        # Nothing in the index can improve on facts the prompt already gives,
+        # and a hit carried over from an earlier turn would be actively wrong,
+        # so reason from the prompt first.  Only when no engine claims the
+        # turn do we continue to retrieval as before.
+        if is_self_contained_reasoning(raw):
+            reasoned_first = self._core_reasoning_reply(raw)
+            if reasoned_first is not None:
+                return reasoned_first
+
         grounded = self._grounded_qa_reply(raw)
         if grounded is not None:
             return grounded
+
+        grounded_rag = self._grounded_rag_reply(raw)
+        if grounded_rag is not None:
+            return grounded_rag
 
         is_information_request = (
             "?" in raw
@@ -643,13 +1070,17 @@ class NaturalLanguageCortex:
             }
             return self._record_turn(raw, reply)
 
-        if remembered_record is not None:
-            return self._record_turn(
-                raw,
-                f"**Belief recorded:** {remembered_record.claim}\n"
-                f"Source: {remembered_record.source}; "
-                f"confidence: {int(remembered_record.confidence * 100)}%.",
-            )
+        # Retrieval has failed, but that does not mean the request is
+        # unanswerable: open-ended prompts ("give three possible
+        # explanations") carry no stored fact to retrieve and must be
+        # answered by the core reasoning stack instead of by declaring
+        # ignorance.  This is the NLU -> core reasoning connection.  It runs
+        # for any turn that exhausted retrieval, not only for "?" questions,
+        # because imperative requests ("Give three possible explanations.")
+        # are answers-by-reasoning too.
+        core_reasoned = self._core_reasoning_reply(raw)
+        if core_reasoned is not None:
+            return core_reasoned
 
         if is_information_request:
             # Nothing in the local index, world model, or persona store answered
@@ -670,6 +1101,6 @@ class NaturalLanguageCortex:
 
         return self._record_turn(
             raw,
-            "I don't have enough verified local evidence to answer that confidently. "
+            "I don't know — I don't have enough verified local evidence to answer that confidently. "
             "You can teach me a fact, ingest local text, or ask a more specific question.",
         )

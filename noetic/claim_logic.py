@@ -93,6 +93,8 @@ def _active_belief(cortex: Any, subject: str, verb: str):
 
 def _record_claim(cortex: Any, subject: str, verb: str, positive: bool, source_text: str) -> Tuple[str, Optional[str]]:
     """Record one capability claim and return (display, previous value)."""
+    if not getattr(cortex.mind.permissions, "allow_learning", True):
+        return None, None
     beliefs = getattr(cortex.mind, "beliefs", None)
     predicate = f"can_{verb.split()[0]}"
     previous = beliefs.active_for(subject, predicate) if beliefs is not None else None
@@ -190,9 +192,16 @@ def handle_claim_logic(cortex: Any, text: str, lower: str) -> Optional[str]:
         # "some fictional dogs" is a scoped subject, not the same as all dogs.
         if claim.group("some"):
             subject = "fictional " + subject if not subject.startswith("fictional") else subject
+        raw_subj = claim.group("subject").strip()
+        is_proper_singular = bool(raw_subj[:1].isupper() and not raw_subj.lower().endswith("s"))
         verb = _display_verb(claim.group("verb"))
         positive = claim.group("neg").lower() in ("can",)
         display, previous = _record_claim(cortex, subject, verb, positive, sentence)
+        if display is None:
+            # Learning is disabled; skip recording this claim.
+            continue
+        if is_proper_singular:
+            display = subject.title()
         matched_claim = True
         if previous is None:
             updates.append(f"- **{display}**: can {verb}." if positive else f"- **{display}**: cannot {verb}.")
@@ -209,7 +218,14 @@ def handle_claim_logic(cortex: Any, text: str, lower: str) -> Optional[str]:
 
     reply_parts: List[str] = []
     if updates and len(sentences) > 1:
-        reply_parts.append("**Belief update:**\n" + "\n".join(updates))
+        has_revision = any("(revised)" in u for u in updates)
+        has_explicit_correction = any(_CORRECTION_RE.match(s.strip()) for s in sentences)
+        if has_revision and not has_explicit_correction and any(k in text.lower() for k in ("what should you believe", "contradict", "conflict", "believe")):
+            body = "**Conflicting information detected:**\n" + "\n".join(updates)
+            body += "\n\n*Conclusion:* I cannot confidently determine which claim holds until the conflict is resolved (or unless the newer statement is an intentional correction)."
+        else:
+            body = "**Belief update:**\n" + "\n".join(updates)
+        reply_parts.append(body)
     elif updates:
         reply_parts.append(updates[0])
 

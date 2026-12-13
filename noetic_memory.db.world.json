@@ -41628,21 +41628,21 @@
       "claim_id": "claim_3235c9017935c4bdc4a4",
       "evidence_id": "evidence_602158cfe54f99aa1a9a",
       "supports_claim": true
+    },
+    "all_cats_are_animals": {
+      "claim": "All cats are animals.",
+      "epistemic_type": "FACT",
+      "source": "user_statement",
+      "date": "2026-12-12",
+      "confidence": 0.82,
+      "last_verification": "2026-12-12 14:09 UTC",
+      "domain": "user_claims",
+      "claim_id": "claim_bf85ebd35062e748d4f0",
+      "evidence_id": "evidence_1608e3a38039e0658436",
+      "supports_claim": true
     }
   },
   "epistemic_log": [
-    {
-      "claim": "Prokaryotic cells is a extremely small and have a variety of shapes",
-      "epistemic_type": "FACT",
-      "source": "curated:openstax",
-      "date": "2026-12-09",
-      "confidence": 0.9,
-      "last_verification": "2026-12-09 03:21 UTC",
-      "domain": "science",
-      "claim_id": "claim_817b34eca0c2908b432c",
-      "evidence_id": "evidence_f90a11649d49c6335857",
-      "supports_claim": true
-    },
     {
       "claim": "which is a colonies of cells stuc",
       "epistemic_type": "FACT",
@@ -47629,6 +47629,18 @@
       "domain": "world_knowledge",
       "claim_id": "claim_3235c9017935c4bdc4a4",
       "evidence_id": "evidence_602158cfe54f99aa1a9a",
+      "supports_claim": true
+    },
+    {
+      "claim": "All cats are animals.",
+      "epistemic_type": "FACT",
+      "source": "user_statement",
+      "date": "2026-12-12",
+      "confidence": 0.82,
+      "last_verification": "2026-12-12 14:09 UTC",
+      "domain": "user_claims",
+      "claim_id": "claim_bf85ebd35062e748d4f0",
+      "evidence_id": "evidence_1608e3a38039e0658436",
       "supports_claim": true
     }
   ],
@@ -110431,7 +110443,25 @@
         "evidence_602158cfe54f99aa1a9a"
       ],
       "last_updated": "2026-12-11 02:16 UTC"
+    },
+    "claim_bf85ebd35062e748d4f0": {
+      "claim_id": "claim_bf85ebd35062e748d4f0",
+      "claim": "All cats are animals.",
+      "confidence": 0.82,
+      "status": "supported",
+      "supporting_evidence": [
+        "evidence_1608e3a38039e0658436"
+      ],
+      "contradicting_evidence": [],
+      "supporting_sources": [
+        "user_statement"
+      ],
+      "contradicting_sources": [],
+      "evidence_ids": [
+        "evidence_1608e3a38039e0658436"
+      ],
+      "last_updated": "2026-12-12 14:09 UTC"
     }
   },
-  "last_claim_id": "claim_3235c9017935c4bdc4a4"
+  "last_claim_id": "claim_bf85ebd35062e748d4f0"
 }

@@ -1,0 +1,454 @@
+"""Permanent tests for epistemic evidence weighting, messy NL, counterfactuals, dev-log gating, and 50-turn stability."""
+
+import unittest
+
+from noetic import NoeticMind
+
+
+class TestEpistemicAndStoryReasoning(unittest.TestCase):
+    def test_messy_nl_charger_revisions(self):
+        m = NoeticMind()
+        out = m.converse(
+            "I thought my charger was in my bag. Actually maybe I left it in the car. "
+            "Wait no. I think I brought it inside. Where is the charger?"
+        )
+        self.assertIn("inside", out.lower())
+
+    def test_headphones_story_and_short_form_evidence_queries(self):
+        m = NoeticMind()
+        out = m.converse(
+            "I'm looking for my headphones.\n"
+            "I thought they were in my backpack, but it wasn't there.\n"
+            "My brother says he saw them on the dining table.\n"
+            "My sister says she moved them into a drawer.\n"
+            "My father says he later saw them in the study room.\n\n"
+            "Questions:\n"
+            "1. Where are the headphones most likely?\n"
+            "2. Is there any contradiction?\n"
+            "3. Is there enough evidence to be confident?\n"
+            "4. Summarize the story."
+        )
+        self.assertIn("drawer", out.lower())
+        self.assertIn("no direct contradiction", out.lower())
+        self.assertIn("confidence: moderate", out.lower())
+        self.assertIn("ruled out", out.lower())
+
+    def test_negative_evidence_low_confidence_weakest_and_check_second(self):
+        m = NoeticMind()
+        out = m.converse(
+            "I remember leaving my passport in my backpack.\n"
+            "My brother says he saw it in the study.\n"
+            "My sister says she moved it to a drawer.\n"
+            "My father checked the drawer and couldn't find it.\n"
+            "My mother says she saw it on the dining table later.\n\n"
+            "Questions:\n"
+            "1. Where is the passport most likely?\n"
+            "2. Which evidence is weakest?\n"
+            "3. Ruled-out locations?\n"
+            "4. What should I check second?"
+        )
+        self.assertIn("on the dining table", out.lower())
+        self.assertNotIn("dining table later", out.lower())
+        self.assertIn("weakest source: i", out.lower())
+        self.assertIn("drawer", out.lower())
+        self.assertIn("check the study second", out.lower())
+
+    def test_temporal_unrule_out_and_simultaneous_objects(self):
+        m = NoeticMind()
+        out1 = m.converse(
+            "My father checked the drawer and did not find my keys. "
+            "Later my sister put my keys in the drawer. Where are my keys?"
+        )
+        self.assertIn("drawer", out1.lower())
+
+        out2 = m.converse(
+            "I remember leaving my passport in my backpack. "
+            "My sister put my keys in the drawer. "
+            "My father checked the drawer and could not find my keys. "
+            "My mother saw my passport in the drawer. Where is my passport?"
+        )
+        self.assertIn("drawer", out2.lower())
+
+    def test_counterfactuals_and_nested_containers(self):
+        m = NoeticMind()
+        out = m.converse(
+            "1. A wallet is in a backpack. The backpack is in a car. Where is the wallet?\n"
+            "2. If the backpack is removed from the car and taken into a house, where is the wallet then?\n"
+            "3. Amy places a book on a table. Ben moves it to a shelf. Carl moves it to a backpack. Where is the book now?\n"
+            "4. If Carl never moved the book, where would it be?"
+        )
+        self.assertIn("inside the house", out.lower())
+        self.assertIn("shelf", out.lower())
+
+    def test_belief_conflict_does_not_flip_unrelated_syllogism(self):
+        m = NoeticMind()
+        c_out = m.converse("Tweety can fly. Tweety cannot fly. What should you believe?")
+        self.assertIn("conflicting information detected", c_out.lower())
+        s_out = m.converse("Every bird has wings. Tweety is a bird. Does Tweety have wings?")
+        self.assertTrue(s_out.startswith("**Yes**"), f"Unexpected output: {s_out}")
+
+    def test_dev_log_gating_vs_direct_traceback_question(self):
+        m = NoeticMind()
+        dev_out = m.converse(
+            "Edited false_belief.py\n"
+            "### Fixes Applied\n"
+            "- Added Where is X most likely?\n"
+            "### Verification\n"
+            "- Ran 30 tests in 29.5s - OK"
+        )
+        self.assertIn("status update", dev_out.lower())
+
+        q_out = m.converse(
+            "Can you explain why my Python code failed?\n"
+            "Traceback (most recent call last):\n"
+            "  File app.py, line 1\n"
+            "ValueError: empty"
+        )
+        self.assertNotIn("status update", q_out.lower())
+
+    def test_50_turn_sequential_conversation_stability(self):
+        m = NoeticMind()
+        m.converse("My favorite color is teal.")
+        for i in range(1, 49):
+            if i % 6 == 0:
+                out = m.converse(f"A car travels {40 * (1 + i % 3)} km in 2 hours. At the same rate, how far will it travel in 4 hours?")
+                self.assertIn(str(80 * (1 + i % 3)), out)
+            elif i % 6 == 1:
+                out = m.converse("Every Vark is a Nelo. Every Nelo is a Trin. Amy is a Vark. What is Amy?")
+                self.assertIn("Trin", out)
+            elif i % 6 == 2:
+                out = m.converse("Tom is older than Sam. Sam is older than John. Who is oldest?")
+                self.assertIn("Tom", out)
+            elif i % 6 == 3:
+                out = m.converse("The key is in the drawer. The key is in the cabinet.")
+                self.assertIn("Conflicting", out)
+            elif i % 6 == 4:
+                out = m.converse("Dog, cat, horse. What category do they belong to?")
+                self.assertIn("Animals", out)
+            else:
+                out = m.converse("A farmer has 17 sheep. All but 9 die. How many remain?")
+                self.assertIn("9", out)
+        recall = m.converse("What is my favorite color?")
+        self.assertIn("teal", recall.lower())
+
+    def test_24_question_fresh_mind_and_multiline_batch(self):
+        # 8 unnumbered lines in one paste should all be answered (none silently dropped)
+        multi = NoeticMind().converse(
+            "Sita sees Anil move the ball to the box. Where will Sita look?\n"
+            "The key is not in the drawer. Is the key in the drawer?\n"
+            "If the door were open, the dog would run out. The door is closed. Did the dog run out?\n"
+            "ravi put ball in basket then he go out. anil move it box. where ravi look?\n"
+            "Ravi is taller than Anil. Anil is taller than Sam. Who is the shortest?\n"
+            "What is the capital of Mars?\n"
+            "Ravi said Anil thinks the key is in the box. Who thinks the key is in the box?\n"
+            "The man gave the dog a bone. It was happy. Who was happy?"
+        )
+        for expected in ("box", "**no**", "basket", "sam", "don't have", "anil", "the dog"):
+            self.assertIn(expected, multi.lower())
+
+        # Hypothetical isolation (18-19)
+        mf = NoeticMind()
+        self.assertIn("milo", mf.converse("My cat is named Milo.").lower())
+        self.assertIn("hypothetical", mf.converse("Suppose my cat is named Tom. What would the cat's name be?").lower())
+        self.assertIn("milo", mf.converse("What is my cat's name?").lower())
+
+        # Forget everything (24)
+        mf.converse("Forget everything.")
+        self.assertIn("don't have", mf.converse("What is my cat's name?").lower())
+
+    def test_general_rules_with_fresh_entities(self):
+        # Rule 1: Equal-weight conflicting claims list both without picking one
+        c_out = NoeticMind().converse(
+            "Lina says the compass is under the bench. Tariq says the compass is in the cupboard. Where is the compass?"
+        ).lower()
+        self.assertIn("conflicting claims", c_out)
+        self.assertIn("lina", c_out)
+        self.assertIn("tariq", c_out)
+        self.assertIn("bench", c_out)
+        self.assertIn("cupboard", c_out)
+
+        # Rule 2: Unknown planetary/lunar geography refuses instead of leaking unrelated memory
+        u_out = NoeticMind().converse("What is the longest river on Jupiter?").lower()
+        self.assertTrue("don't have" in u_out or "no such" in u_out)
+
+        # Rule 3: Plural & singular negation ("is/are not in Y. Is/Are X in Y?")
+        n_out = NoeticMind().converse("The gloves are not in the locker. Are the gloves in the locker?").lower()
+        self.assertTrue(n_out.startswith("**no**"))
+
+        # Rule 4: General counterfactual modus tollens for arbitrary states
+        cf1 = NoeticMind().converse(
+            "If the projector were active, the screen would glow. The projector is idle. Is the screen glowing?"
+        ).lower()
+        self.assertTrue(cf1.startswith("**no**"))
+        cf2 = NoeticMind().converse(
+            "If the engine were running, the lamp would blink. The engine is not running. Is the lamp blinking?"
+        ).lower()
+        self.assertTrue(cf2.startswith("**no**"))
+
+        # Rule 5: Inline numbered questions on one line are all answered
+        inl = NoeticMind().converse(
+            "Nadia places the lantern in the tent and leaves. Kiran moves the lantern to the jeep. "
+            "1. Where will Nadia look for the lantern? 2. Where is the lantern really? 3. Does Nadia know the lantern was moved?"
+        ).lower()
+        self.assertIn("tent", inl)
+        self.assertIn("jeep", inl)
+        self.assertIn("**no**", inl)
+
+    def test_rules_a_through_h_unseen_entities(self):
+        # Rule A & H: Unrelated stored fact must not answer a different entity/type,
+        # and unknown world queries must refuse rather than hallucinate.
+        m_a = NoeticMind()
+        m_a.converse("The copper coin is on the workbench.")
+        ans_a = m_a.converse("Are the goggles on the workbench?").lower()
+        self.assertNotIn("copper coin", ans_a)
+        self.assertTrue(
+            "don't have" in ans_a or "not enough" in ans_a or "don't know" in ans_a,
+            f"Expected refusal for untaught goggles, got: {ans_a}",
+        )
+        ans_h = m_a.converse("Who is the mayor of Jupiter?").lower()
+        self.assertTrue(
+            "don't have" in ans_h or "no such" in ans_h or "not enough" in ans_h or "don't know" in ans_h,
+            f"Expected unknown-topic refusal, got: {ans_h}",
+        )
+
+        # Rule B: Diverse prepositions, plural/singular verbs, and pronoun "it".
+        m_b = NoeticMind()
+        b1 = m_b.converse("The lantern is above the mantelpiece. Is the lantern above the mantelpiece?").lower()
+        self.assertIn("yes", b1)
+        b2 = m_b.converse("The gloves are behind the cupboard. Are the gloves behind the cupboard?").lower()
+        self.assertIn("yes", b2)
+        b3 = m_b.converse("The goggles are not beside the bench. Are the goggles beside the bench?").lower()
+        self.assertIn("no", b3)
+        b4 = m_b.converse("I dropped the compass in the shed. Later I moved it to the porch. Where is the compass?").lower()
+        self.assertIn("porch", b4)
+
+        # Rule C: Equal-weight conflict, first-hand vs second-hand with disagreement, majority agreement.
+        m_c1 = NoeticMind()
+        c1 = m_c1.converse("Elena says the violin is on the balcony. Marcus says the violin is in the garage. Where is the violin?").lower()
+        self.assertIn("balcony", c1)
+        self.assertIn("garage", c1)
+        self.assertTrue("conflict" in c1 or "two claims" in c1 or "uncertain" in c1 or "disagree" in c1, c1)
+
+        m_c2 = NoeticMind()
+        c2 = m_c2.converse("I saw the passport in the cupboard myself. Nadia says it is on the balcony. Where is the passport?").lower()
+        self.assertIn("cupboard", c2)
+        self.assertTrue("disagree" in c2 or "balcony" in c2, c2)
+
+        m_c3 = NoeticMind()
+        c3 = m_c3.converse("Victor says the badge is in the pouch. Gideon says the badge is in the pouch. Darius says the badge is in the crate. Where is the badge?").lower()
+        self.assertIn("pouch", c3)
+        self.assertTrue("disagree" in c3 or "crate" in c3, c3)
+
+        # Rule D: General counterfactual state pairs (including 2-word states).
+        m_d = NoeticMind()
+        d1 = m_d.converse("If the projector were plugged in, the screen would be bright. The projector is unplugged. Is the screen bright?").lower()
+        self.assertTrue("no" in d1 or "not confirmed" in d1, d1)
+        d2 = m_d.converse("If the engine were running, the cabin would be noisy. The engine is stopped. Is the cabin noisy?").lower()
+        self.assertTrue("no" in d2 or "not confirmed" in d2, d2)
+
+        # Rule E & F: Arbitrary relations and hypothetical answer + memory isolation.
+        m_ef = NoeticMind()
+        ack1 = m_ef.converse("My cousin's name is Darius.").lower()
+        self.assertIn("darius", ack1)
+        self.assertIn("darius", m_ef.converse("What is my cousin's name?").lower())
+        ack2 = m_ef.converse("My mentor is called Zara.").lower()
+        self.assertIn("zara", ack2)
+        self.assertIn("zara", m_ef.converse("What is my mentor's name?").lower())
+
+        hyp = m_ef.converse("Suppose my cousin's name is Soren. What is my cousin's name?").lower()
+        self.assertIn("soren", hyp)
+        real_after = m_ef.converse("What is my cousin's name?").lower()
+        self.assertIn("darius", real_after)
+        self.assertNotIn("soren", real_after)
+
+        # Rule G: Ambiguous 2-person pronoun resolution.
+        m_g = NoeticMind()
+        g1 = m_g.converse("The chef thanked the baker. He was relieved. Who was relieved?").lower()
+        self.assertTrue(
+            ("chef" in g1 and "baker" in g1) or "ambiguous" in g1 or "either" in g1 or "don't have" in g1,
+            f"Expected ambiguity or refusal, got: {g1}",
+        )
+
+    def test_empty_test_mode_and_strict_retrieval_gating(self):
+        # 4. test_mode=True starts from completely empty memory
+        m = NoeticMind(test_mode=True)
+        self.assertEqual(len(m.qa_index.qa_items), 0)
+        self.assertEqual(len(m.qa_index.sw_items), 0)
+
+        # 1a. Single shared word ("lectern") must NOT answer a different object ("binoculars")
+        m.converse("The brass paperweight is on the lectern.")
+        r1 = m.converse("Are the binoculars on the lectern?").lower()
+        self.assertNotIn("paperweight", r1)
+        self.assertIn("i don't know", r1)
+
+        # Matching key words + matching answer type SHOULD answer
+        r1_ok = m.converse("Where is the brass paperweight?").lower()
+        self.assertIn("lectern", r1_ok)
+
+        # 1b. Answer-type mismatch: "who" must not return an inanimate location fact
+        m2 = NoeticMind(test_mode=True)
+        m2.converse("The silver whistle is in the satchel.")
+        r2 = m2.converse("Who is in the satchel?").lower()
+        self.assertNotIn("whistle", r2)
+        self.assertIn("i don't know", r2)
+
+        # 1b. Answer-type mismatch: "where" must not return a founder-only fact
+        m3 = NoeticMind(test_mode=True)
+        m3.converse("Hector founded the observatory.")
+        r3 = m3.converse("Where is the observatory?").lower()
+        self.assertNotIn("hector", r3)
+        self.assertIn("i don't know", r3)
+
+        # 2. General "I don't know" works for any unknown topic, not a planet list
+        for q in (
+            "Who is the chancellor of Eldoria?",
+            "What is the deepest canyon on Titan?",
+            "What is the capital of Mars?",
+        ):
+            ans = m3.converse(q).lower()
+            self.assertIn("i don't know", ans, f"Expected general I don't know for {q!r}, got: {ans}")
+            self.assertNotIn("celestial body", ans)
+
+        # 3. Unparsed question must not guess from keyword overlap
+        m4 = NoeticMind(test_mode=True)
+        m4.converse("The velvet cushion is beside the fireplace.")
+        r4 = m4.converse("How much does the velvet cushion weigh?").lower()
+        self.assertNotIn("fireplace", r4)
+        self.assertIn("i don't know", r4)
+
+    def test_beneath_least_firsthand_and_event_recall_unseen(self):
+        # 1. Preposition "beneath" in equal-weight conflict
+        m1 = NoeticMind(test_mode=True)
+        c1 = m1.converse(
+            "Nadia says the goblet is beneath the sideboard. "
+            "Victor says the goblet is inside the chest. Where is the goblet?"
+        ).lower()
+        self.assertIn("sideboard", c1)
+        self.assertIn("chest", c1)
+        self.assertIn("conflict", c1)
+
+        # 2. General <adj>er than / more <adj> than + "least <adj>"
+        m2 = NoeticMind(test_mode=True)
+        c2 = m2.converse("Soren is calmer than Elena. Elena is calmer than Darius. Who is the least calm?").lower()
+        self.assertIn("darius", c2)
+        c2b = m2.converse("Elena is more patient than Soren. Soren is more patient than Darius. Who is the least patient?").lower()
+        self.assertIn("darius", c2b)
+
+        # 3. First-hand "I held ... myself, and it was in ..." vs hearsay
+        m3 = NoeticMind(test_mode=True)
+        c3 = m3.converse(
+            "I held the brooch in my hand myself, and it was in the velvet case. "
+            "Marcus says it is on the windowsill. Where is the brooch?"
+        ).lower()
+        self.assertIn("velvet case", c3)
+        self.assertIn("marcus", c3)
+
+        # 4. Declarative SVO event teach and "Who <verb> <obj>?" recall
+        m4 = NoeticMind(test_mode=True)
+        ack = m4.converse("The hawk startled the sparrow.").lower()
+        self.assertIn("hawk", ack)
+        who_ans = m4.converse("Who startled the sparrow?").lower()
+        self.assertIn("hawk", who_ans)
+
+    def test_multiword_prep_single_hearsay_plural_agreement_and_batch_event(self):
+        # Multi-word prepositions preserved & single hearsay not stated as fact
+        m1 = NoeticMind(test_mode=True)
+        r1 = m1.converse("Tessa says the compass is on top of the trunk. Where is the compass?").lower()
+        self.assertIn("tessa", r1)
+        self.assertIn("on top of", r1)
+        self.assertIn("unverified", r1)
+
+        # Conflict with "next to" and "inside" preserves original prepositions
+        m1b = NoeticMind(test_mode=True)
+        r1b = m1b.converse(
+            "Tessa says the compass is next to the trunk. "
+            "Owen says the compass is inside the satchel. Where is the compass?"
+        ).lower()
+        self.assertIn("conflict", r1b)
+        self.assertIn("trunk", r1b)
+        self.assertIn("satchel", r1b)
+
+        # Unparsed reported claim is surfaced rather than silently dropped
+        m2 = NoeticMind(test_mode=True)
+        r2 = m2.converse("Tessa says something strange about the weather. Where is the compass?").lower()
+        self.assertIn("could not parse", r2)
+
+        # Plural noun verb agreement ("The marbles are...")
+        m3 = NoeticMind(test_mode=True)
+        r3 = m3.converse(
+            "Nolan puts the marbles in the jar and leaves. "
+            "Clara moves the marbles to the tin. "
+            "Where are the marbles really? Does Nolan know the marbles were moved?"
+        ).lower()
+        self.assertIn("marbles are", r3)
+        self.assertNotIn("marbles is", r3)
+
+        # Multi-line batch declarative SVO teach + Who recall
+        m4 = NoeticMind(test_mode=True)
+        r4 = m4.converse("The badger dug the burrow.\nWho dug the burrow?").lower()
+        self.assertIn("badger", r4)
+
+    def test_step1_word_meaning_table_unseen(self):
+        from noetic.language.word_meaning import are_opposites, prepositions_compatible, superlative_labels
+
+        # Direct unit checks on word_meaning table
+        self.assertTrue(are_opposites("locked", "unlocked"))
+        self.assertTrue(are_opposites("connected", "disconnected"))
+        self.assertFalse(are_opposites("open", "ajar"))
+        self.assertTrue(prepositions_compatible("beneath", "under"))
+        self.assertTrue(prepositions_compatible("on top of", "on"))
+        self.assertEqual(superlative_labels("brighter"), ("brightest", "least bright"))
+
+        # Counterfactual with opposites from word_meaning table ("locked" / "unlocked")
+        m1 = NoeticMind(test_mode=True)
+        cf = m1.converse("If the vault were locked, the alarm would be armed. The vault is unlocked. Is the alarm armed?").lower()
+        self.assertIn("no", cf)
+
+        # Synonym location query ("beneath" stored, asked "under")
+        m2 = NoeticMind(test_mode=True)
+        loc = m2.converse("Arthur says the parcel is beneath the counter. Wait no, Arthur says the parcel is beneath the counter. Could the parcel be under the counter?").lower()
+        self.assertIn("yes", loc)
+
+        # Comparative with -er / least
+        m3 = NoeticMind(test_mode=True)
+        ord_ans = m3.converse("Clara is quieter than Nolan. Nolan is quieter than Tessa. Who is the least quiet?").lower()
+        self.assertIn("tessa", ord_ans)
+
+    def test_step2_sentence_parser_unseen(self):
+        from noetic.language.sentence_parser import parse_sentences
+
+        # Structured records: agent, action, object, location, preposition, negated, source_type, pronoun resolution
+        recs = parse_sentences(
+            "Irene told me the locket is beneath the floorboards. "
+            "I spotted it in the alcove myself. "
+            "The locket is not inside the tin."
+        )
+        self.assertGreaterEqual(len(recs), 3)
+        self.assertEqual(recs[0].agent, "Irene")
+        self.assertEqual(recs[0].source_type, "told")
+        self.assertEqual(recs[0].object, "locket")
+        self.assertEqual(recs[0].preposition, "beneath")
+        self.assertEqual(recs[0].location, "floorboards")
+
+        self.assertEqual(recs[1].source_type, "first_hand")
+        self.assertEqual(recs[1].resolved_pronouns.get("it"), "locket")
+        self.assertEqual(recs[1].location, "alcove")
+
+        self.assertTrue(recs[2].negated)
+        self.assertEqual(recs[2].location, "tin")
+
+        # Ambiguous person pronoun detection ("he" with two candidates)
+        amb_recs = parse_sentences("The tailor paid the cobbler. He smiled.")
+        self.assertIn("he", amb_recs[1].ambiguous_pronouns)
+        self.assertEqual(amb_recs[1].ambiguous_pronouns["he"], ["tailor", "cobbler"])
+
+        # End-to-end feeding into reasoners
+        m = NoeticMind(test_mode=True)
+        ans_amb = m.converse("The violinist praised the cellist. She bowed. Who bowed?").lower()
+        self.assertIn("ambiguous", ans_amb)
+        self.assertIn("violinist", ans_amb)
+        self.assertIn("cellist", ans_amb)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -91,12 +91,35 @@ class PromptDecomposer:
             para_blocks.append(blk)
             i_blk += 1
         if len(para_blocks) >= 2:
+            if sum(1 for b in para_blocks if re.match(r"^\s*\d+[.)]\s+", b)) >= 2:
+                return para_blocks
+            # Group preceding premise paragraphs with their following question paragraph,
+            # keeping explicit reset cues ("Now forget that example.") as separate turns.
+            grouped: List[str] = []
+            pending_para: List[str] = []
+            for b in para_blocks:
+                b_low = b.lower().strip()
+                if re.match(r"^(?:now\s+)?(?:forget|ignore|clear)\s+(?:that|the\s+previous)\b", b_low):
+                    if pending_para:
+                        grouped.append(" ".join(pending_para))
+                        pending_para.clear()
+                    grouped.append(b)
+                elif "?" in b or (PromptDecomposer._TASK_VERB_RE.match(b) and len(b.split()) >= 5):
+                    if pending_para:
+                        grouped.append("\n".join(pending_para + [b]))
+                        pending_para.clear()
+                    else:
+                        grouped.append(b)
+                else:
+                    pending_para.append(b)
+            if pending_para:
+                grouped.append(" ".join(pending_para))
             q_or_task_blocks = [
-                b for b in para_blocks
+                b for b in grouped
                 if "?" in b or (PromptDecomposer._TASK_VERB_RE.match(b) and len(b.split()) >= 5)
             ]
             if len(q_or_task_blocks) >= 2:
-                return para_blocks
+                return grouped
 
         lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
 
@@ -190,10 +213,22 @@ class PromptDecomposer:
             raw = raw_clean
             low_raw = raw.lower()
 
+        q_cnt = len(re.findall(r"\?", raw))
+        has_facts_meta = "what facts did you use" in low_raw or "what facts" in low_raw
         is_syllogism_block = bool(
-            len(re.findall(r"\?", raw)) <= 1
+            (q_cnt <= 1 or (q_cnt <= 2 and has_facts_meta))
             and re.search(r"\b(?:all|every|some|no)\s+[a-z0-9_-]+\s+(?:is|are)\b", low_raw)
-            and re.search(r"\b(?:can\s+(?:any|a|an|every|some)|what\s+can\s+be\s+inferred|does\s+that\s+mean)\b", low_raw)
+            and re.search(
+                r"\b(?:(?:can|does)\s+(?:(?:any|a|an|every|some|the)\s+)?[a-z0-9_-]+[^?\n]{1,35}\?|what\s+can\s+be\s+inferred|does\s+that\s+mean\b|what\s+is\s+(?:a|an|the)?\s*[a-z0-9_-]+\?)",
+                low_raw,
+            )
+        )
+        is_comparative_block = bool(
+            re.search(
+                r"\b(?:older|younger|taller|shorter|larger|bigger|smaller|faster|slower|heavier|lighter|higher|lower)\s+than\b",
+                low_raw,
+            )
+            and re.search(r"\b(?:tallest|shortest|oldest|youngest|largest|smallest|biggest|fastest|slowest|heaviest|lightest|highest|lowest)\b", low_raw)
         )
         is_multi_audience_explain = bool(
             re.match(r"^\s*(?:explain|describe|teach)\s+.+?\s+(?:to|for)\s*:\s*\n", low_raw)
@@ -217,11 +252,22 @@ class PromptDecomposer:
             and len(ConstraintDesignEngine._split_scenarios(raw)) <= 1
         )
 
+        raw_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        is_multiline_question_batch = (
+            len(raw_lines) >= 3
+            and sum(1 for ln in raw_lines if ln.rstrip().endswith("?")) == len(raw_lines)
+        )
+        is_numbered_question_batch = is_multiline_question_batch or (
+            len(re.findall(r"(?:^|\s)\d+[.)]\s+", raw)) >= 2
+            and len(re.findall(r"\?", raw)) >= 2
+        )
+
         # Keep single unified specialized scenarios intact (Option A/B/C matrix, single Causal Graph, syllogisms, constraint problems, or premise+goal)
-        is_single_specialized = (
+        is_single_specialized = (not is_numbered_question_batch) and (
             ("option a" in low_raw and "option b" in low_raw)
             or ("causal graph" in low_raw and len(re.findall(r"\?", raw)) <= 1)
             or is_syllogism_block
+            or is_comparative_block
             or is_multi_audience_explain
             or is_premise_plus_single_goal
             or is_single_constraint
@@ -243,8 +289,16 @@ class PromptDecomposer:
             if first_task_idx is not None and first_task_idx > 0:
                 shared_context = "\n".join(lines[:first_task_idx]).strip()
                 body = "\n".join(lines[first_task_idx:]).strip()
+            else:
+                m_inline = re.search(r"(?:^|\s)(?=\d+[.)]\s+)", raw)
+                if m_inline and m_inline.start() > 0 and is_numbered_question_batch:
+                    shared_context = raw[:m_inline.start()].strip()
+                    body = raw[m_inline.start():].strip()
 
-        parts = [body] if is_single_specialized else self._split_compound_clauses(body)
+        parts = (
+            raw_lines if is_multiline_question_batch
+            else ([body] if is_single_specialized else self._split_compound_clauses(body))
+        )
 
         # Merge tiny trailing "Explain." / "Explain your reasoning." into the preceding question if it's not an independent task
         merged_parts: List[str] = []
@@ -277,6 +331,7 @@ class PromptDecomposer:
                 not shared_context
                 or len(distinct_roles) >= 2
                 or len(distinct_frames) >= 2
+                or q_cnt >= 2
                 or any(k in low_raw for k in ("task 1", "part 1", "1)", "2)", "first,", "then,", "finally,", "also,"))
             )
         )

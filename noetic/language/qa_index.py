@@ -37,9 +37,22 @@ class LargeQAIndex:
         self,
         data_dir: Optional[str] = None,
         load_persisted_learnings: bool = False,
+        empty: bool = False,
     ) -> None:
         base = os.path.abspath(data_dir or os.path.join(os.path.dirname(os.path.dirname(__file__)), "data"))
         self._learned_path = os.path.join(base, "learned_qa_cache.json")
+
+        if empty:
+            self.qa_items: List[Dict[str, str]] = []
+            self.sw_items: List[Dict[str, str]] = []
+            self._qa_tokens: List[Set[str]] = []
+            self._sw_tokens: List[Set[str]] = []
+            self._qa_inv: Dict[str, List[int]] = defaultdict(list)
+            self._sw_inv: Dict[str, List[int]] = defaultdict(list)
+            self._learned_items: List[Dict[str, str]] = []
+            self._seen_q: Set[str] = set()
+            self._seen_a: Set[str] = set()
+            return
 
         if base not in _STATIC_CORPUS_CACHE:
             _STATIC_CORPUS_CACHE[base] = self._build_static_cache(base)
@@ -158,7 +171,11 @@ class LargeQAIndex:
             return False
         norm_q = q_clean.lower()
         norm_a = a_clean.lower()
-        if norm_q in self._seen_q or norm_a in self._seen_a:
+        # Only a repeated *question* is redundant.  Reusing an answer sentence
+        # for a new, distinct question is normal (two questions can point at the
+        # same fact), and suppressing the question meant a canonical seed
+        # entry could silently disappear depending on load order.
+        if norm_q in self._seen_q:
             return False
         self._seen_q.add(norm_q)
         self._seen_a.add(norm_a)
@@ -187,11 +204,37 @@ class LargeQAIndex:
                 counts[idx] += 1
         if not counts:
             return None
+
+        # An exact (normalised) question match is always authoritative.  This
+        # prevents a noisy dataset question that merely shares a few words with
+        # the user from outranking the curated seed entry for the same question.
+        norm_query = re.sub(r"[^a-z0-9 ]+", " ", query.lower())
+        norm_query = re.sub(r"\s+", " ", norm_query).strip()
+        for idx in counts:
+            norm_item = re.sub(r"[^a-z0-9 ]+", " ", self.qa_items[idx]["q"].lower())
+            norm_item = re.sub(r"\s+", " ", norm_item).strip()
+            if norm_item == norm_query:
+                return self.qa_items[idx]
+
         best_idx = -1
         best_score = 0.0
         for idx, hit in counts.items():
             union = len(q_toks | self._qa_tokens[idx])
-            score = hit / max(1, union)
+            # Query coverage is the signal that matters: a long, correct answer
+            # should not be penalised just because it contains many extra words.
+            # The old Jaccard-only score made almost every explanatory answer
+            # fall below the retrieval threshold even when every query term was
+            # present, which is why valid local knowledge was reported as
+            # "not enough evidence".
+            coverage = hit / max(1, len(q_toks))
+            jaccard = hit / max(1, union)
+            # A question that shares only one or two words with a much longer
+            # dataset question is not the same question (e.g. "capital of
+            # France" vs. "what served as the capital of France in spirit
+            # during the Occupation?").  Require half the union to overlap.
+            if jaccard < 0.45:
+                continue
+            score = (0.8 * coverage) + (0.2 * jaccard)
             if hit >= 2 and score > best_score:
                 best_score = score
                 best_idx = idx

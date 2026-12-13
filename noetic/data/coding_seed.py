@@ -66,6 +66,32 @@ _CODING_FACTS: List[Tuple[str, str, str, str]] = [
 
 def seed_coding_knowledge(mind: "NoeticMind") -> int:
     count = 0
+    # General "how does coding work" anchor.  Without an explicit Coding node,
+    # mechanism questions about coding fell through to an unrelated concept
+    # that merely contained the same letters ("Memory Encoding ...").
+    mind.perceive_concept(
+        "code_coding",
+        "Coding",
+        domain="software_engineering",
+        level=AbstractionLevel.SCHEMA,
+        focus=False,
+        properties={
+            "description": (
+                "Coding is the practice of writing precise instructions in a "
+                "programming language so a machine can execute them."
+            ),
+            "mechanism": (
+                "writing source code, checking it against the language grammar, "
+                "then running it through an interpreter or compiler that turns "
+                "those instructions into machine behavior"
+            ),
+            "pipeline": (
+                "requirements -> design -> source code -> parse/lint -> test -> "
+                "run -> debug -> maintain"
+            ),
+            "aliases": ["programming", "software development", "writing code"],
+        },
+    )
     for subj, rel, obj, prose in _CODING_FACTS:
         s_id = f"code_{subj.lower().replace(' ', '_')}"
         o_id = f"code_{obj.lower().replace(' ', '_')}"

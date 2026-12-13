@@ -15,11 +15,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 _ADV_CUE_RE = re.compile(
-    r"\b(?:unlimited|abundant|plenty|ample|vast|rich|surplus|excess|cheap|free|no\s+fuel|gains?\s+energy|lighter|lightweight|stronger|strong|excellent|skilled|experienced|great|high\s+[a-z]+|resistant|resists?|immune|durable|fast|flexible|reusable|low\s+cost|easy|non-?magnetic|conducts?(?:\s+[a-z]+)?|twice\s+as|superconduct\w*|heat-?resistant|waterproof|fireproof|biocompatible|transparent|elastic|malleable|melts\s+at\s+\d{3,4}|withstands\s+\d+|no\s+(?:natural\s+)?(?:predators|enemies|threats|competition|debt|friction))\b",
+    r"\b(?:unlimited|abundant|plenty|ample|vast|rich|surplus|excess|cheap|free|(?:uses?|needs?|requires?)\s+no\s+fuel|gains?\s+energy|lighter|lightweight|stronger|strong|excellent|skilled|experienced|great|high\s+[a-z]+|resistant|resists?|immune|durable|fast|flexible|reusable|low\s+cost|easy|non-?magnetic|conducts?(?:\s+[a-z]+)?|twice\s+as|superconduct\w*|heat-?resistant|waterproof|fireproof|biocompatible|transparent|elastic|malleable|melts\s+at\s+\d{3,4}|withstands\s+\d+|no\s+(?:natural\s+)?(?:predators|enemies|threats|competition|debt|friction))\b",
     re.IGNORECASE,
 )
 _LIM_CUE_RE = re.compile(
-    r"\b(?:only\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|can\s+only\s+focus|one\s+task\s+at\s+a\s+time|cannot\b|can't\b|limited|scarce|shortage|short\b|very\s+little|little\s+[a-z]+|lack|no\s+(?!(?:natural\s+)?(?:predators|enemies|threats|competition|debt|friction|fuel)\b)[a-z]+|zero\s+[a-z]+|minimal|insufficient|depleted|low\s+[a-z]+|unreliable|unstable|poor\s+[a-z]+|frequent\s+(?:storms|outages|failures|disruptions)|without|brittle|shatters?|fractures?|corrodes?|rusts?|warps?|oxidizes?|flammable|sudden\s+impact|softens|melts\s+(?:at\s+(?:low|room)|below)|cracks|degrades|expensive|costly|slow|heavy|toxic|fragile|cold|freezing|below\s+-?\d+|above\s+-?\d+|fails?\s+(?:at|when|below|above)|flood(?:ing)?|sandstorm|hurricane|earthquake|drought|disaster|wildfire)\b",
+    r"\b(?:only\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|can\s+only\s+focus|one\s+task\s+at\s+a\s+time|cannot\b|can't\b|limited|scarce|shortage|short\b|very\s+little|little\s+[a-z]+|lack|has\s+no\s+fuel|out\s+of\s+(?:fuel|gas|power|water)|no\s+(?!(?:natural\s+)?(?:predators|enemies|threats|competition|debt|friction|fuel)\b)[a-z]+|zero\s+[a-z]+|minimal|insufficient|depleted|low\s+[a-z]+|unreliable|unstable|poor\s+[a-z]+|frequent\s+(?:storms|outages|failures|disruptions)|without|brittle|shatters?|fractures?|corrodes?|rusts?|warps?|oxidizes?|flammable|sudden\s+impact|softens|melts\s+(?:at\s+(?:low|room)|below)|cracks|degrades|expensive|costly|slow|heavy|toxic|fragile|cold|freezing|below\s+-?\d+|above\s+-?\d+|fails?\s+(?:at|when|below|above)|flood(?:ing)?|sandstorm|hurricane|earthquake|drought|disaster|wildfire)\b",
     re.IGNORECASE,
 )
 _STOPWORDS = {
@@ -434,18 +434,19 @@ class ConstraintDesignEngine:
         strategy; without this guard the budget alone made every trip look like
         a constraint-design prompt.
         """
+        from .travel_planner import is_travel_question
         low = (raw or "").lower()
-        travel = bool(re.search(r"\b(?:travel|trip|flight|fly|visa|passport|itinerary|abroad)\b", low))
-        first_person = bool(re.search(r"\b(?:i|i'm|i've|my|me|we|our)\b", low))
-        design_ask = bool(re.search(r"\b(?:design|engineer|synthesi[sz]e|propose|invent|build|manufactur|material|product|system)\b", low))
-        return travel and first_person and not design_ask
+        design_ask = bool(re.search(r"\b(?:design|engineer|synthesi[sz]e|propose|invent|manufactur|material|product)\b", low))
+        return is_travel_question(raw) and not design_ask
 
     @classmethod
     def _is_single_constraint_problem(cls, raw: str) -> bool:
         if len(raw) < 20:
             return False
         low = raw.lower()
-        if cls._is_personal_logistics(raw):
+        if cls._is_personal_logistics(raw) and not (
+            re.search(r"\bleaves\s+at\s+\d{1,2}", low) and re.search(r"\bneed\s+\d+\s+minutes?\b", low)
+        ):
             return False
         if ("option a" in low and "option b" in low) or any(
             kw in low for kw in ("def ", "class ", "import ", "return ", "rank them", "most likely cause", "ruled out", "what do i pay", "% off", "how much")
@@ -453,14 +454,20 @@ class ConstraintDesignEngine:
             return False
         advantages, limits = cls._extract_constraints(raw)
         has_choice_tradeoff = bool(
-            re.search(r"\b(?:should\s+(?:it|we|they)|prioritize|tradeoffs?|split\b|equally\b|rather\s+than)\b", low)
-            and re.search(r"\b(?:or\b|versus\b|vs\.?)\b", low)
+            (re.search(r"\b(?:should\s+(?:it|we|they)|prioritize|tradeoffs?|split\b|equally\b|rather\s+than)\b", low)
+            and re.search(r"\b(?:or\b|versus\b|vs\.?)\b", low))
+            or re.search(r"\b(?:what\s+is\s+(?:my|the)\s+best\s+option|which\s+(?:is\s+better|option\s+is\s+best))\b", low)
         )
         has_operational_plan_ask = bool(
             re.search(r"\b(?:create\s+(?:a|an)\s+plan|develop\s+(?:a|an)\s+(?:[\w-]+\s+)?(?:plan|strategy)|make\s+(?:a|an)\s+plan)\b", low)
         )
+        has_practical_goal = bool(
+            re.search(r"\bi\s+(?:need|want|must)\b", low)
+            and re.search(r"\b(?:what\s+(?:should\s+i\s+do|problem\s+do\s+i\s+face|are\s+my\s+options))\b", low)
+        )
         has_structural_constraints = (
-            (len(advantages) >= 1 and len(limits) >= 1)
+            has_practical_goal
+            or (len(advantages) >= 1 and len(limits) >= 1)
             or (len(limits) >= 1 and (has_choice_tradeoff or has_operational_plan_ask))
             or (len(advantages) + len(limits) >= 3)
             or (
@@ -530,6 +537,92 @@ class ConstraintDesignEngine:
                     f"First secure the minimum viable floor for essential survival needs, then concentrate any remaining capacity on the highest-return option paired with conservation/efficiency measures."
                 )
                 return "\n".join(lines)
+
+        # 0b. Vehicle / option selection under a blocking constraint ("I have a bicycle and a car. The car has no fuel. What is my best option?")
+        m_have = re.search(r"\bi\s+have\s+(?:a|an)\s+([a-z0-9 _-]+?)\s+and\s+(?:a|an)\s+([a-z0-9 _-]+?)[.!?]", low)
+        if m_have and limits and re.search(r"\b(?:best\s+option|which\s+(?:is\s+better|should\s+i))\b", low):
+            opt_a, opt_b = m_have.group(1).strip(), m_have.group(2).strip()
+            lim_blob = " ".join(limits).lower()
+            a_blocked = opt_a in lim_blob
+            b_blocked = opt_b in lim_blob
+            if a_blocked != b_blocked:
+                viable = opt_b if a_blocked else opt_a
+                blocked = opt_a if a_blocked else opt_b
+                return (
+                    f"**Best Available Option: Use the {viable}** *(constraint: {'; '.join(limits)})*:\n"
+                    f"  • **Why `{viable}` wins right now:** The **{blocked}** is currently unusable due to `{'; '.join(limits)}`, whereas the **{viable}** requires no fuel and works immediately.\n"
+                    f"  • **Tradeoff:** If distance is large (e.g., 100 km), a **{viable}** is slower and more physically demanding — so your practical choice is either taking the **{viable}** (possibly with breaks) or refueling/obtaining fuel for the **{blocked}** first."
+                )
+
+        # 0c. Time-deadline scheduling ("I must reach work by 9 AM. My bus leaves at 8:30 AM. I need 20 minutes...")
+        m_dep = re.search(r"\bleaves\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", low)
+        m_dur = re.search(r"\bneed\s+(\d+)\s+minutes?\b", low)
+        if m_dep and m_dur:
+            hr = int(m_dep.group(1))
+            mn = int(m_dep.group(2) or 0)
+            ampm = (m_dep.group(3) or "").upper()
+            dur = int(m_dur.group(1))
+            total_min = hr * 60 + mn - dur
+            if total_min < 0:
+                total_min += 12 * 60
+            dep_hr, dep_mn = divmod(total_min, 60)
+            dep_str = f"{dep_hr}:{dep_mn:02d}" + (f" {ampm}" if ampm else "")
+            orig_str = f"{hr}:{mn:02d}" + (f" {ampm}" if ampm else "")
+            return (
+                f"**Leave by {dep_str} at the latest** — since transport leaves at {orig_str} and you need "
+                f"{dur} minutes to reach the stop, departing by **{dep_str}** ensures you catch it on time."
+            )
+
+        # 0d. Missing-resource bottleneck or ordered first-step preparation ("I need to <goal>..." / "My phone is dead. I need GPS.")
+        m_dead = re.search(r"\b(?:my\s+)?([a-z0-9 _-]{2,20})\s+is\s+(?:dead|broken|out\s+of\s+battery|unusable)\b", low)
+        m_need_noun = re.search(r"\bi\s+need\s+(?:a|an|the)?\s*([a-z0-9 _-]{2,25}?)[.!?]", low)
+        if m_dead and m_need_noun and "need to " not in low:
+            dead_dev, needed = m_dead.group(1).strip(), m_need_noun.group(1).strip()
+            return (
+                f"**Practical Options ({dead_dev} unavailable, need {needed}):**\n"
+                f"  1. Charge the **{dead_dev}** using a power bank, car charger, or nearby outlet.\n"
+                f"  2. Use a backup device (e.g. a vehicle/standalone **{needed}** unit or a companion's device).\n"
+                f"  3. Fall back to offline navigation (road signs, printed maps, or asking locals for directions)."
+            )
+
+        m_goal = re.search(r"\bi\s+(?:need|must|want)\s+to\s+([^.?!\n]+)", low)
+        if m_goal:
+            goal_phrase = m_goal.group(1).strip()
+            m_no = re.search(r"\b(?:but\s+no|there\s+is\s+no|without)\s+(?:a\s+|an\s+|the\s+)?([a-z0-9 _-]{2,25})[.!?]", low)
+            m_have_list = re.search(r"\bi\s+have\s+([^.?!\n]+?)(?:\s+but\s+no\b|[.!?])", low)
+            if m_no:
+                missing = m_no.group(1).strip()
+                have_txt = m_have_list.group(1).strip() if m_have_list else ""
+                if "problem" in low:
+                    have_clause = f"have **{have_txt}**, but " if have_txt else ""
+                    return (
+                        f"**Missing Dependency ({missing}):** You want to **{goal_phrase}** and {have_clause}"
+                        f"you lack a **{missing}** needed to apply or complete the task. "
+                        f"You need to obtain/borrow a **{missing}** or use a suitable substitute tool."
+                    )
+                if any(k in missing for k in ("electricity", "power", "outlet")):
+                    return (
+                        f"**Options to {goal_phrase} without {missing}:**\n"
+                        f"  1. Use a portable **power bank** (USB-C PD) or backup battery/UPS.\n"
+                        f"  2. Charge from a **car adapter/inverter** or **solar charger**.\n"
+                        f"  3. Move to a location with available power, or enable **battery-saver mode** until {missing} returns."
+                    )
+                return (
+                    f"**Options to {goal_phrase} without {missing}:**\n"
+                    f"  1. Acquire, borrow, or rent a **{missing}**.\n"
+                    f"  2. Use a safe substitute tool or alternative method to complete **{goal_phrase}**."
+                )
+            if m_have_list and "first" in low:
+                items = [
+                    re.sub(r"^(?:a|an|the)\s+", "", x.strip(), flags=re.IGNORECASE)
+                    for x in re.split(r",\s*(?:and\s+)?|\s+and\s+", m_have_list.group(1))
+                    if x.strip()
+                ]
+                if len(items) >= 2:
+                    return (
+                        f"**First Step to {goal_phrase}:** Prepare and combine the primary inputs (**{', '.join(items[:-1])}**), "
+                        f"then use the **{items[-1]}** to execute the process."
+                    )
 
         # 1. Item-affordance / survival synthesis ("stranded ... with: - item1 - item2 ... Give 5 useful ...")
         if ("stranded" in low or "using these items" in low) and len(advantages) >= 2:
