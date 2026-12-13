@@ -192,10 +192,9 @@ class SentenceParser:
             if child.dep_ == "ccomp" and root.lower_ in _REPORT_SOURCE:
                 target_verb = child
 
-        if outer_agent and outer_agent.lower() == "i" and source_type in ("saw", "first_hand"):
+        if outer_agent and outer_agent.lower() in ("i", "you") and (source_type in ("saw", "first_hand") or "myself" in text.lower()):
             source_type = "first_hand"
-        elif outer_agent and outer_agent.lower() == "i" and "myself" in text.lower():
-            source_type = "first_hand"
+            outer_agent = "You"
 
         agent = outer_agent
         obj = None
@@ -214,6 +213,12 @@ class SentenceParser:
                 if pobj is not None:
                     prep = child.lower_
                     loc = _strip_det("".join(t.text_with_ws for t in pobj.subtree).strip())
+                    if prep == "on" and loc and loc.lower().startswith("top of "):
+                        prep = "on top of"
+                        loc = _strip_det(loc[7:])
+                    elif prep == "in" and loc and loc.lower().startswith("front of "):
+                        prep = "in front of"
+                        loc = _strip_det(loc[9:])
 
         if not any((agent, obj, loc)):
             return None

@@ -731,10 +731,15 @@ class NoeticMind:
             return belief_reply
         last_ctx = getattr(self, "_last_story_context", "")
         if last_ctx and not any(s.strip() and not s.strip().endswith("?") for s in re.split(r"(?<=[.!?])\s+|\n+", raw)):
-            combined_reply = solve_false_belief(f"{last_ctx}\n{raw}")
-            if combined_reply:
-                self._submit_core_response(combined_reply, "agent_belief_tracking", 0.97)
-                return combined_reply
+            _ctx_stop = {"what", "who", "where", "when", "why", "how", "which", "is", "are", "was", "were", "the", "a", "an", "my", "in", "on", "at", "actually", "really", "now", "does", "did", "will", "would", "story", "evidence", "believe", "think", "look"}
+            _q_words = {w for w in re.findall(r"[a-z0-9]{3,}", lower) if w not in _ctx_stop}
+            _ctx_words = {w for w in re.findall(r"[a-z0-9]{3,}", last_ctx.lower()) if w not in _ctx_stop}
+            _is_pron_followup = bool(re.search(r"\b(?:it|they|he|she|there)\b", lower)) and not _q_words
+            if _is_pron_followup or (_q_words & _ctx_words):
+                combined_reply = solve_false_belief(f"{last_ctx}\n{raw}")
+                if combined_reply:
+                    self._submit_core_response(combined_reply, "agent_belief_tracking", 0.97)
+                    return combined_reply
         elif last_ctx and not raw.strip().endswith("?") and any(k in lower for k in ("actually", "earlier", "but now", "put", "moved")):
             self._last_story_context = f"{last_ctx}\n{raw}"
             combined_reply = solve_false_belief(self._last_story_context)

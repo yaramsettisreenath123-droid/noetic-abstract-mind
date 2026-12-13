@@ -181,18 +181,27 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
             "",
             s_str,
         )
-        # Track first-hand observation/holding clause like "I held the ring in my hand myself"
+        # Witnessed action: "X saw/watched/noticed Y put/move Z ..." -> tracked by false_belief._events, not m_src
+        if re.match(
+            r"^(?:[A-Za-z][a-z]+)\s+(?:sees?|saw|watches?|watched|notices?|noticed)\s+(?:[A-Za-z][a-z]+)\s+"
+            r"(?:put|puts|place|places|placed|move|moves|moved|take|takes|took|drop|drops|dropped|hide|hides|hid|tuck|tucks|tucked)\b",
+            s_str,
+            flags=re.IGNORECASE,
+        ):
+            continue
+
+        # Track first-hand "I <verb> <obj> ... myself" for any non-mental action verb
         m_fh = re.search(
-            r"\b(?P<fwho>i)\s+(?:held|saw|noticed|spotted|found)\s+(?:the\s+|my\s+|a\s+|an\s+)?(?P<fobj>[a-z0-9 _-]{2,25}?)(?:\s+(?:in|on|with)\s+my\s+[a-z]+)?\s+(?:myself\b|[.!]*$)",
+            r"\b(?P<fwho>i)\s+(?P<fverb>[a-z]{2,20})\s+(?:the\s+|my\s+|a\s+|an\s+)?(?P<fobj>[a-z0-9 _-]{2,25}?)(?:\s+(?:in|on|with)\s+my\s+[a-z]+)?\s+(?:myself\b|[.!]*$)",
             s_str,
             flags=re.IGNORECASE,
         )
-        if m_fh:
-            fobj = strip_determiner(m_fh.group("fobj"))
-            if fobj and fobj not in PRONOUN_OBJECTS:
-                last_obj = fobj
-            last_first_hand_who = "You"
-            continue
+        if m_fh and m_fh.group("fverb").lower() not in ("think", "thought", "remember", "recall", "guess", "guessed", "assume", "assumed", "imagine", "imagined", "believe", "believed"):
+            if "myself" in s_low or m_fh.group("fverb").lower() in ("held", "saw", "noticed", "spotted", "found"):
+                fobj = strip_determiner(m_fh.group("fobj"))
+                if fobj and fobj not in PRONOUN_OBJECTS:
+                    last_obj = fobj
+                last_first_hand_who = "You"
 
         # Follow-up clause after first-hand observation: "it was in the box"
         if last_first_hand_who and last_obj:
@@ -219,7 +228,7 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
             r"\b(?P<who>i|my\s+[a-z]+|[A-Za-z][a-z]+)\s+"
             r"(?P<sverb>remembers?|recalls?|thought|thinks?|believes?|suspects?|assumes?|guesses?|guessed|claims?|claimed|reports?|reported|"
             r"(?:says?|said)\s+(?:(?:that\s+)?(?:he|she|they)\s+(?:(?:later|then|also|earlier|recently|just)\s+)?(?:saw|put|placed|moved|left))|says?|said|saw|held|noticed|spotted|found|checked|searched|put|placed|moved)\s+"
-            r"(?:that\s+)?(?:(?:leaving|putting|placing)\s+)?(?:the\s+|my\s+|a\s+|an\s+)?(?P<sobj>[a-z0-9 _-]{2,25}?)\s*"
+            r"(?:that\s+)?(?:(?:leaving|putting|placing)\s+)?(?:the\s+|my\s+|a\s+|an\s+)?(?P<sobj>[a-z0-9 _-]{2,25}?)\s+"
             rf"(?:(?:'s|'re|\bis|\bwas|\bare|\bwere)\s+)?(?P<sprep>{_LOC_PREP})\s+"
             r"(?:the\s+|a\s+|an\s+|my\s+)?(?P<sloc>[a-z0-9 _-]{2,30}?)"
             r"(?:\s+(?:myself|himself|herself|themselves|while|when|before|after|yesterday|today|later|earlier|recently|this\s+morning|this\s+evening|last\s+night|tonight|just\s+now)\b[^.!]*)?[.!]*$",
@@ -240,6 +249,8 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
                 last_obj = sobj
             sloc = strip_determiner(m_src.group("sloc"))
             sprep = _norm_prep(m_src.group("sprep"))
+            if who.lower() in ("i", "you") and sloc in ("hand", "hands") and "myself" in s_low:
+                continue
             last_loc = sloc
             if who.lower() in ("i", "you") and any(k in sv for k in ("thought", "think", "remember", "recall")):
                 initial_belief = (sobj, sloc)
@@ -250,7 +261,7 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
             elif any(k in sv for k in ("put", "placed", "moved", "left")):
                 ruled_out.pop(sloc, None)
                 w = 1.05
-            elif any(k in sv for k in ("saw", "held", "noticed", "spotted", "found")):
+            elif any(k in sv for k in ("saw", "held", "noticed", "spotted", "found")) or (who.lower() in ("i", "you") and "myself" in s_low):
                 ruled_out.pop(sloc, None)
                 w = 1.10 if who.lower() in ("i", "you") else 0.90
             elif any(k in sv for k in ("say", "says", "said")):
@@ -266,8 +277,11 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
 
     # Front-layer SentenceParser supplement: add any structured claims/negations missed by patterns
     existing_keys = {(c.source.lower(), c.obj.lower(), c.location.lower()) for c in claims}
+    existing_raws = {c.raw_sentence.strip().lower() for c in claims if c.raw_sentence}
     _src_weights = {"first_hand": 1.10, "saw": 0.90, "said": 0.70, "told": 0.70, "thought": 0.45}
     for r_idx, rec in enumerate(parse_sentences(text)):
+        if rec.raw.strip().lower() in existing_raws:
+            continue
         if rec.location and rec.object:
             sloc = strip_determiner(rec.location)
             sobj = strip_determiner(rec.object)
@@ -280,6 +294,7 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
                 key = (who.lower(), sobj.lower(), sloc.lower())
                 if key not in existing_keys:
                     existing_keys.add(key)
+                    existing_raws.add(rec.raw.strip().lower())
                     claims.append(EvidenceClaim(who, sobj, sloc, _src_weights[rec.source_type] + 0.05 * r_idx, sprep, rec.raw))
                     unparsed_claims = [u for u in unparsed_claims if u != rec.raw]
 

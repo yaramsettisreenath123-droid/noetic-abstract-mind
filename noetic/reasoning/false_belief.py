@@ -360,7 +360,7 @@ def _events(text: str) -> Tuple[
                 last_object = p_obj
 
         # Handle witness observation: "Sita sees Anil move the ball to the box."
-        witness_m = re.match(rf"^(?P<witness>{_AGENT})\s+(?i:sees|saw|watches|watched)\s+(?P<rest>.+)$", s_clean_temp)
+        witness_m = re.match(rf"^(?P<witness>{_AGENT})\s+(?i:sees|saw|watches|watched|notices|noticed)\s+(?P<rest>.+)$", s_clean_temp)
         witness_agent = None
         if witness_m:
             witness_agent = _resolve_agent(witness_m.group("witness"), last_agent)
@@ -497,6 +497,10 @@ def solve_false_belief(text: str) -> Optional[str]:
         and re.search(r"\bwhere\b", last_q_pre)
     ):
         c0 = src_claims[0]
+        q_m1 = re.search(r"\bwhere\s+(?:is|are)\s+(?:the\s+|my\s+|a\s+|an\s+)?([a-z0-9 _-]{2,25}?)(?:\s+(?:actually|now|currently))?\??$", last_q_pre)
+        t1 = _strip_determiner(q_m1.group(1)) if q_m1 and q_m1.group(1).strip() not in _PRONOUN_OBJECTS else None
+        if t1 and c0[1] != t1 and not c0[1].endswith(f" {t1}"):
+            return None
         unp_note = f" *(unparsed claim: `{'`; `'.join(sit.unparsed_claims)}`)*" if sit.unparsed_claims else ""
         return (
             f"**{c0[0]}** reported that the {c0[1]} is {c0[4]} the {c0[2]} "
@@ -504,16 +508,19 @@ def solve_false_belief(text: str) -> Optional[str]:
         )
     if len(src_claims) >= 2 or ruled_out_locs or (len(src_claims) == 1 and re.search(r"\b(?:who\s+(?:said|says|thinks?|believes?)|strongest|weakest|confiden(?:t|ce))\b", last_q_pre)):
         last_q = re.split(r"(?<=[.!?])\s+|\n+", clean)[-1].lower()
-        q_obj_m = re.search(r"\bwhere\s+(?:is|are)\s+(?:the\s+|my\s+|a\s+|an\s+)?([a-z0-9_-]{2,20})\b", last_q)
-        target_obj = _strip_determiner(q_obj_m.group(1)) if q_obj_m and q_obj_m.group(1) not in _PRONOUN_OBJECTS else None
-        relevant_claims = [c for c in src_claims if not target_obj or c[1] == target_obj]
-        if not relevant_claims:
-            relevant_claims = src_claims
+        q_obj_m = re.search(r"\bwhere\s+(?:is|are)\s+(?:the\s+|my\s+|a\s+|an\s+)?([a-z0-9 _-]{2,25}?)(?:\s+(?:actually|now|currently|most\s+likely))?\??$", last_q)
+        target_obj = _strip_determiner(q_obj_m.group(1)) if q_obj_m and q_obj_m.group(1).strip() not in _PRONOUN_OBJECTS else None
+        relevant_claims = [
+            c for c in src_claims
+            if not target_obj or c[1] == target_obj or c[1].endswith(f" {target_obj}")
+        ]
         # Filter out ruled-out locations (scoped to target_obj when known)
         active_ruled = {
             loc for loc, r_obj in ruled_out_locs.items()
-            if not target_obj or not r_obj or r_obj == target_obj
+            if not target_obj or not r_obj or r_obj == target_obj or r_obj.endswith(f" {target_obj}")
         }
+        if target_obj and not relevant_claims and not active_ruled:
+            return None
         active_claims = [c for c in relevant_claims if c[2] not in active_ruled]
         by_loc: Dict[str, float] = {}
         loc_prep: Dict[str, str] = {}
@@ -540,9 +547,11 @@ def solve_false_belief(text: str) -> Optional[str]:
             yn_prep = _prep_display(m_yn_loc.group("qprep"))
             yn_loc = _strip_determiner(m_yn_loc.group(3))
             yn_cop = "are" if yn_obj.endswith("s") and not yn_obj.endswith("ss") else "is"
-            if yn_loc in active_ruled:
+            yn_ruled = {loc for loc, r_obj in ruled_out_locs.items() if not r_obj or r_obj == yn_obj}
+            yn_claims = [c for c in active_claims if c[1] == yn_obj or c[1].endswith(f" {yn_obj}")]
+            if yn_loc in yn_ruled:
                 return f"**No** — the {yn_obj} {yn_cop} not {yn_prep} the {yn_loc}."
-            if any(c[2] == yn_loc and prepositions_compatible(c[4], yn_prep) for c in active_claims):
+            if any(c[2] == yn_loc and prepositions_compatible(c[4], yn_prep) for c in yn_claims):
                 return f"**Yes** — based on the latest report, the {yn_obj} could be {yn_prep} the {yn_loc}."
 
         if "originally" in last_q and "believe" in last_q and initial_belief_note:

@@ -449,6 +449,29 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("violinist", ans_amb)
         self.assertIn("cellist", ans_amb)
 
+    def test_scoping_no_leak_myself_any_verb_and_witnessed_action(self):
+        # 1 & 2. No state leaking across unrelated objects in the same conversation
+        m = NoeticMind(test_mode=True)
+        m.converse("Irene puts the chalice in the cupboard and leaves. Owen moves the chalice to the crate.")
+        leak_ans = m.converse("Where is the hourglass?").lower()
+        self.assertIn("i don't know", leak_ans)
+        self.assertNotIn("cupboard", leak_ans)
+        self.assertNotIn("crate", leak_ans)
+
+        # 4. Any "I <verb> ... myself" is first-hand evidence
+        m2 = NoeticMind(test_mode=True)
+        fh = m2.converse(
+            "I tucked the scroll in my coat myself, and it was inside the drawer. "
+            "Tessa says it is on the counter. Where is the scroll?"
+        ).lower()
+        self.assertIn("drawer", fh)
+        self.assertIn("you", fh)
+
+        # 5. Witnessed action "X watched Y place Z in W"
+        m3 = NoeticMind(test_mode=True)
+        wit = m3.converse("Maya watched Karan place the quill in the jar. Where will Maya look for the quill?").lower()
+        self.assertIn("jar", wit)
+
 
 if __name__ == "__main__":
     unittest.main()
