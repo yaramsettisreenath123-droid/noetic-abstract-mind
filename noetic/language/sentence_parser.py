@@ -104,6 +104,29 @@ class SentenceParser:
         text = (clause or "").strip()
         if not text:
             return None
+        # Witnessed action: "X saw/watched/noticed Y <do> Z <prep> W"
+        m_wit = re.match(
+            rf"^(?P<witness>[A-Za-z][a-z]+)\s+(?:sees?|saw|watches?|watched|notices?|noticed)\s+"
+            rf"(?P<actor>[A-Za-z][a-z]+)\s+"
+            rf"(?P<averb>put|puts|place|places|placed|move|moves|moved|take|takes|took|drop|drops|dropped|hide|hides|hid|tuck|tucks|tucked|leave|leaves|left)\s+"
+            rf"(?P<obj>(?:the|my|a|an)\s+[a-z0-9 _-]{{2,25}}?|it|them)\s+"
+            rf"(?P<prep>{_LOC_PREP_RE})\s+"
+            rf"(?:the|a|an|my)?\s*(?P<loc>[a-z0-9 _-]{{2,30}})[.!]*$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if m_wit:
+            return SentenceRecord(
+                agent=m_wit.group("actor").strip(),
+                action=m_wit.group("averb").strip().lower(),
+                object=_strip_det(m_wit.group("obj")),
+                location=_strip_det(m_wit.group("loc")),
+                preposition=m_wit.group("prep").strip().lower(),
+                negated=False,
+                source_type="saw",
+                raw=text,
+                parser_backend="structural",
+            )
         if self._nlp is not None:
             rec = self._parse_spacy(text)
             if rec is not None:

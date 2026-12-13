@@ -184,7 +184,7 @@ def parse_situation(text: str, prep_fn=None) -> SituationParse:
         # Witnessed action: "X saw/watched/noticed Y put/move Z ..." -> tracked by false_belief._events, not m_src
         if re.match(
             r"^(?:[A-Za-z][a-z]+)\s+(?:sees?|saw|watches?|watched|notices?|noticed)\s+(?:[A-Za-z][a-z]+)\s+"
-            r"(?:put|puts|place|places|placed|move|moves|moved|take|takes|took|drop|drops|dropped|hide|hides|hid|tuck|tucks|tucked)\b",
+            r"(?:put|puts|place|places|placed|move|moves|moved|take|takes|took|drop|drops|dropped|hide|hides|hid|tuck|tucks|tucked|leave|leaves|left)\b",
             s_str,
             flags=re.IGNORECASE,
         ):

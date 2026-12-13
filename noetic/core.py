@@ -2822,10 +2822,12 @@ class NoeticMind:
         try:
             multi_batch = len(dp.sub_prompts) >= 3
             rolling_story_sents: List[str] = []
+            _grp_stop = {
+                "the", "a", "an", "and", "from", "into", "inside", "was", "were", "are", "is",
+                "what", "who", "where", "when", "why", "how", "which", "will", "would", "could",
+                "should", "does", "did", "look", "actually", "really", "now", "most", "likely",
+            }
             for sp in dp.sub_prompts[:60]:
-                if multi_batch and sp.independent:
-                    for k in ("spatial", "spatial_conflicts", "spatial_changes", "event_log", "attrs", "attr_conflicts"):
-                        self.language.dialogue_state.pop(k, None)
                 sp_clean = re.sub(r"^\s*\d+[.)]\s+", "", sp.text).strip()
                 sp_low = sp_clean.lower()
 
@@ -2837,34 +2839,50 @@ class NoeticMind:
                         s for s in sp_sents
                         if not s.endswith("?")
                         and not s.lower().startswith(("explain ", "summarize ", "what ", "where ", "is ", "can ", "does ", "should ", "which ", "who ", "if "))
-                        and re.search(r"\b(?:is|isn't|was|wasn't|are|were|might|may|could|puts?|places?|placed|moves?|moved|takes?|took|removes?|removed|hides?|hid|leaves?|left|says?|said|saw|checked|searched|looked|thought|thinks?|believes?|suspects?|assumes?|remembers?|recalls?)\b", s.lower())
+                        and re.search(r"\b(?:is|isn't|was|wasn't|are|were|might|may|could|puts?|places?|placed|moves?|moved|takes?|took|removes?|removed|hides?|hid|leaves?|left|says?|said|saw|watched|noticed|checked|searched|looked|thought|thinks?|believes?|suspects?|assumes?|remembers?|recalls?)\b", s.lower())
                     ]
                     if story_sents:
                         # Check if this continues the previous rolling story (shared noun/object) or starts a new one
                         if rolling_story_sents:
-                            prev_words = set(re.findall(r"\b[a-z]{3,}\b", " ".join(rolling_story_sents).lower())) - {"the", "and", "from", "into", "inside", "was", "are"}
-                            first_sent_words = set(re.findall(r"\b[a-z]{3,}\b", story_sents[0].lower())) - {"the", "and", "from", "into", "inside", "was", "are"}
+                            prev_words = set(re.findall(r"\b[a-z]{3,}\b", " ".join(rolling_story_sents).lower())) - _grp_stop
+                            first_sent_words = set(re.findall(r"\b[a-z]{3,}\b", story_sents[0].lower())) - _grp_stop
                             if not (prev_words & first_sent_words) or (len(story_sents) >= 2 and len(prev_words & first_sent_words) <= 1):
                                 rolling_story_sents = list(story_sents)
+                                self._last_story_context = ""
+                                for k in ("spatial", "spatial_conflicts", "spatial_changes", "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities"):
+                                    self.language.dialogue_state.pop(k, None)
                             else:
                                 rolling_story_sents.extend(s for s in story_sents if s not in rolling_story_sents)
                         else:
                             rolling_story_sents = list(story_sents)
-                    is_followup = bool(rolling_story_sents) and (
-                        not story_sents
-                        and (
-                            sp_low.startswith("if ")
-                            or re.search(r"\b(?:where\s+(?:is|are|does|will|would|should\s+i\s+look)|what\s+(?:does|might)\s+[a-z\s]+\s+(?:believe|think)|what\s+did\s+i\s+originally\s+believe|beliefs?\s+differ|what\s+evidence|evidence\s+matters\s+most|which\s+facts\s+are\s+uncertain|remains?\s+uncertain|ruled[- ]out|check\s+(?:first|second|next)|checked\s+next|strongest|weakest|enough\s+evidence|confiden(?:t|ce)|most\s+likely|best\s+guess)\b", sp_low)
-                            or any(
-                                k in sp_low
-                                for k in (
-                                    "story", "sequence of events", "state transitions",
-                                    "what changed", "contradiction", "what facts did you use",
-                                    "summarize", "relative to",
-                                )
+                    if rolling_story_sents and not story_sents:
+                        roll_words = set(re.findall(r"\b[a-z]{3,}\b", " ".join(rolling_story_sents).lower())) - _grp_stop
+                        q_words = set(re.findall(r"\b[a-z]{3,}\b", sp_low)) - _grp_stop
+                        shares_entity = bool(roll_words & q_words)
+                        is_pron_only = bool(re.search(r"\b(?:it|they|he|she|there)\b", sp_low)) and not q_words
+                        is_meta_story_q = any(
+                            k in sp_low
+                            for k in (
+                                "the story", "sequence of events", "state transitions",
+                                "what changed", "contradiction", "what facts did you use",
+                                "summarize the", "beliefs differ", "originally believe",
                             )
                         )
-                    )
+                        is_followup = (shares_entity or is_pron_only or is_meta_story_q) and (
+                            sp_low.startswith("if ")
+                            or re.search(r"\b(?:where\s+(?:is|are|does|will|would|should\s+i\s+look)|what\s+(?:does|might)\s+[a-z\s]+\s+(?:believe|think)|what\s+did\s+i\s+originally\s+believe|beliefs?\s+differ|what\s+evidence|evidence\s+matters\s+most|which\s+facts\s+are\s+uncertain|remains?\s+uncertain|ruled[- ]out|check\s+(?:first|second|next)|checked\s+next|strongest|weakest|enough\s+evidence|confiden(?:t|ce)|most\s+likely|best\s+guess)\b", sp_low)
+                            or is_meta_story_q
+                        )
+                        if not is_followup:
+                            # Unrelated standalone question: isolate it in fresh state and break rolling story
+                            rolling_story_sents = []
+                            self._last_story_context = ""
+                            for k in ("spatial", "spatial_conflicts", "spatial_changes", "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities"):
+                                self.language.dialogue_state.pop(k, None)
+                    elif sp.independent and not story_sents:
+                        self._last_story_context = ""
+                        for k in ("spatial", "spatial_conflicts", "spatial_changes", "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities"):
+                            self.language.dialogue_state.pop(k, None)
                     if is_followup:
                         effective_ctx = "\n".join(rolling_story_sents)
 

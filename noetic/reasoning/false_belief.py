@@ -47,8 +47,8 @@ _NOUN = (
 
 _VERB = (
     r"(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
-    r"take|left|sets?|stored|stores|store|hid|hides|stuck|sticks|brought|brings|"
-    r"tossed|toss|dropped|drops|slipped|slips|shoved|tucked))"
+    r"take|left|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
+    r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck))"
 )
 
 _PREP = rf"(?P<prep>(?:(?i:back\s+)?{location_prep_pattern()}))"

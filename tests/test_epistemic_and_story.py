@@ -472,6 +472,58 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         wit = m3.converse("Maya watched Karan place the quill in the jar. Where will Maya look for the quill?").lower()
         self.assertIn("jar", wit)
 
+    def test_20_line_unrelated_message_no_leak_or_confident_wrong(self):
+        lines = [
+            "1. Arav puts the thimble in the tin and leaves. Bhavna moves the thimble to the pouch. Where will Arav look for the thimble?",
+            "2. Where are the thimble actually?",
+            "3. Who is the monarch of the Sun?",
+            "4. If the latch were shut, the bell would chime. The latch is open. Is the bell chiming?",
+            "5. Chetan is swifter than Deepa. Deepa is swifter than Eshan. Who is the slowest?",
+            "6. Where is the missing sapphire?",
+            "7. Farhan saw Gauri hide the parchment inside the chest. Where will Farhan look for the parchment?",
+            "8. What is the deepest canyon on Polaris?",
+            "9. The lynx chased the hare.",
+            "10. Who chased the hare?",
+            "11. Ishita says the monocle is beneath the blotter. Jatin says the monocle is inside the coffer. Where is the monocle?",
+            "12. What is my cousin's favorite dish?",
+            "13. The gloves are not in the locker. Are the gloves in the locker?",
+            "14. Where is the velvet tapestry?",
+            "15. Kavita puts the acorn in the kettle and leaves. Lalit moves the acorn to the crate. Does Kavita know the acorn was moved?",
+            "16. Where is the acorn really?",
+            "17. Who invented the perpetual cloud engine in 1402?",
+            "18. Meera is calmer than Nikhil. Nikhil is calmer than Om. Who is the least calm?",
+            "19. What is the capital of Zorvath?",
+            "20. The otter cracked the shell.",
+        ]
+        m = NoeticMind(test_mode=True)
+        out = m.converse("\n".join(lines))
+        low = out.lower()
+
+        import re
+        # Split numbered sections from reply
+        secs = {}
+        parts = re.split(r"\*\*(\d+)\.\s*[^\n]*\*\*\n?", out)
+        for i in range(1, len(parts) - 1, 2):
+            secs[int(parts[i])] = parts[i + 1].lower()
+
+        # Unanswerable questions must NOT receive leaked answers from other lines (0 confident wrong)
+        for q_num in (3, 6, 8, 12, 14, 17, 19):
+            ans = secs.get(q_num, "")
+            self.assertTrue(
+                "i don't know" in ans or "not enough" in ans,
+                f"Confident wrong / leaked answer on line {q_num}: {ans}",
+            )
+        # Witnessed action must not put "gauri hide" into the object name
+        self.assertIn("chest", secs.get(7, ""))
+        self.assertNotIn("gauri hide", secs.get(7, ""))
+        self.assertNotIn("helmet", low)
+        # Other key lines should be answered accurately
+        self.assertIn("tin", secs.get(1, ""))
+        self.assertIn("no", secs.get(4, ""))
+        self.assertIn("eshan", secs.get(5, ""))
+        self.assertIn("conflict", secs.get(11, ""))
+        self.assertIn("om", secs.get(18, ""))
+
 
 if __name__ == "__main__":
     unittest.main()
