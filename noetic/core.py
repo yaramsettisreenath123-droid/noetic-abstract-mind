@@ -752,6 +752,51 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
+        # Single-line multi-question batch (e.g. 2+ questions pasted on one line separated by spaces):
+        # split into independent question blocks BEFORE single-question matchers (like all_but_match)
+        # can hijack the whole prompt.
+        if (
+            "\n" not in raw
+            and raw.count("?") >= 2
+            and len(raw) >= 60
+            and selected_subsystem != "BatchItem"
+            and "```" not in raw
+            and not raw.lstrip().lower().startswith("sim:")
+            and not re.search(r'\bteach\s*:\s*"', raw, re.IGNORECASE)
+            and not re.search(r"(?im)\b(?:questions?|context|story)\s*:", raw)
+            and not (
+                raw.count("?") <= 3
+                and re.search(r"\b(?:and\s+leaves|leaves\s+the\s+room|while\s+\w+\s+is\s+away)\b", lower)
+            )
+            and not re.search(r"(?:^|\s)1\.\s+.*\s2\.\s+", raw)
+        ):
+            _raw_blocks = [b.strip() for b in re.split(r"(?<=\?)\s+", raw) if b.strip()]
+            _blocks: List[str] = []
+            for _blk in _raw_blocks:
+                if _blocks and (
+                    len(_blk) <= 16
+                    or _blk.lower().rstrip(".!") in {"explain", "why", "why not"}
+                ):
+                    _blocks[-1] = f"{_blocks[-1]} {_blk}".strip()
+                else:
+                    _blocks.append(_blk)
+            if len(_blocks) >= 2:
+                _b_out: List[str] = []
+                for _idx, _blk in enumerate(_blocks, 1):
+                    if len(_blocks) >= 3 and hasattr(self.language, "dialogue_state"):
+                        for _k in (
+                            "spatial", "spatial_conflicts", "spatial_changes",
+                            "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities",
+                        ):
+                            self.language.dialogue_state.pop(_k, None)
+                    _ans = self.dispatch_user_turn(_blk, selected_subsystem="BatchItem")
+                    if _ans is None:
+                        _ans = self.language.converse(_blk)
+                    _b_out.append(f"**{_idx}. {_blk}**\n{_ans}")
+                _joined_b = "\n\n".join(_b_out)
+                self._submit_core_response(_joined_b, "single_line_batch", 0.95)
+                return _joined_b
+
         all_but_match = re.search(
             r"\ball\s+but\s+(?P<remaining>\d+)\s+"
             r"(?:die|died|were\s+dead|pass\s+away)\b",

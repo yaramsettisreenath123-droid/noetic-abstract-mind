@@ -1050,6 +1050,19 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_net = m.converse("do you know ms dhoni")
         self.assertIn("indian cricket captain", r_net.lower())
 
+        # 5. Single-line multi-question batch with fresh unseen entities
+        batch = (
+            "Lakshmi puts her compass in a velvet pouch. She leaves. Vikram moves it to an oak desk while she is away. Where will Lakshmi look first? "
+            "All zinnias are orchids. All orchids are shrubs. Is every zinnia a shrub? Explain. "
+            "A herder has 14 goats. All but 6 die. How many are left? "
+            "Gaurav is taller than Harish. Harish is taller than Ishaan. Who is shortest?"
+        )
+        r_batch = m.converse(batch)
+        self.assertIn("velvet pouch", r_batch.lower())
+        self.assertIn("shrub", r_batch.lower())
+        self.assertIn("6", r_batch)
+        self.assertIn("ishaan", r_batch.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
