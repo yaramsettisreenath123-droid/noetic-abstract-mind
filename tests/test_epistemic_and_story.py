@@ -688,6 +688,78 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertNotIn("oldest", why_ans)
         self.assertIn("probably not", m.converse("If there was no wind, would the dust rise?").lower())
 
+    def test_web_ui_api_chat_sequential_and_multiline_paste(self):
+        import json
+        import threading
+        import urllib.request
+        from noetic.ui.server import start_dashboard_server
+
+        mind = NoeticMind(test_mode=True)
+        server = start_dashboard_server(mind=mind, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def send_chat(msg: str) -> str:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/chat",
+                data=json.dumps({"message": msg}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))["reply"]
+
+        try:
+            seq = [
+                "Nikhil lives in Mysore.",
+                "Nikhil has a green cycle.",
+                "Where does Nikhil live?",
+                "What colour is Nikhil's cycle?",
+                "Pooja is Nikhil's aunt.",
+                "Who is Nikhil's aunt?",
+                "Where does Pooja live?",
+                "The bus leaves at 5.",
+                "Correction: the bus leaves at 8.",
+                "When does the bus leave?",
+                "All fish are cold-blooded.",
+                "A shark is a fish.",
+                "Is a shark cold-blooded?",
+                "Fire makes wood burn.",
+                "Burning wood makes the room smoky.",
+                "Why is the room smoky?",
+                "If there was no fire, would the wood burn?",
+                "Where does Gopal live?",
+            ]
+            replies = [send_chat(line).lower() for line in seq]
+            self.assertIn("mysore", replies[2])
+            self.assertIn("green", replies[3])
+            self.assertIn("pooja", replies[5])
+            self.assertIn("i don't know", replies[6])
+            self.assertIn("8", replies[9])
+            self.assertIn("yes", replies[12])
+            self.assertIn("fire", replies[15])
+            self.assertIn("burning wood", replies[15])
+            self.assertIn("probably not", replies[16])
+            self.assertIn("i don't know", replies[17])
+
+            # Multi-line paste in a fresh server session
+            mind2 = NoeticMind(test_mode=True)
+            server.mind = mind2
+            from noetic.ui.server import NoeticDashboardHandler
+            NoeticDashboardHandler.mind = mind2
+            multi = send_chat("\n".join(seq)).lower()
+            self.assertIn("mysore", multi)
+            self.assertIn("green", multi)
+            self.assertIn("pooja", multi)
+            self.assertIn("8", multi)
+            self.assertIn("yes", multi)
+            self.assertIn("burning wood", multi)
+            self.assertIn("probably not", multi)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

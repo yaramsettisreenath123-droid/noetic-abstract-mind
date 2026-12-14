@@ -687,6 +687,30 @@ class NoeticMind:
             self._submit_core_response(reply, "status_update_acknowledgment", 0.99)
             return reply
 
+        # Unnumbered multi-line chat paste (e.g. browser paste of statements + multiple questions):
+        # process each line in order on the shared session state so no earlier lines are dropped.
+        if (
+            "\n" in raw
+            and len(re.findall(r"\?", raw)) >= 2
+            and not re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw)
+            and not re.search(r"(?m)^\s*\d+[.)]\s+", raw)
+        ):
+            _ml_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+            if len(_ml_lines) >= 3:
+                _ml_out: List[str] = []
+                _q_idx = 0
+                for _ln in _ml_lines:
+                    _ans = self.dispatch_user_turn(_ln, selected_subsystem="MultiLineLine")
+                    if _ans is None:
+                        _ans = self.language.converse(_ln)
+                    if _ln.endswith("?"):
+                        _q_idx += 1
+                        _ml_out.append(f"**{_q_idx}. {_ln}**\n{_ans}")
+                if _ml_out:
+                    _joined = "\n\n".join(_ml_out)
+                    self._submit_core_response(_joined, "multiline_sequential", 0.96)
+                    return _joined
+
         if (
             selected_subsystem == "PromptDecomposer"
             and not getattr(self.language, "_in_decomposed_subprompt", False)
