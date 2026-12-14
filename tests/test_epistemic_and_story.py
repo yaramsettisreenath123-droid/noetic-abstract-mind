@@ -1028,6 +1028,26 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         )
         self.assertIn("drawer", r_informed.lower())
 
+        # 1b. False belief with "believes ... Unknown to them" + original location + who knows
+        r_unk = m.converse(
+            "A visitor believes the badge is in the tray. "
+            "Unknown to them, it was moved to a locker. "
+            "Where will they search first?"
+        )
+        self.assertIn("tray", r_unk.lower())
+        r_orig = m.converse(
+            "Kiran puts the watch in the box. Kiran leaves. Priya moves the watch to the bag. "
+            "Where was the watch originally?"
+        )
+        self.assertIn("box", r_orig.lower())
+        r_wk = m.converse(
+            "Kiran puts the watch in the box. Kiran leaves. Priya moves the watch to the bag. "
+            "Priya tells Dev the watch is in the bag. Who knows where the watch is?"
+        )
+        self.assertIn("priya", r_wk.lower())
+        self.assertIn("dev", r_wk.lower())
+        self.assertIn("kiran", r_wk.lower())
+
         # 2. Confidence scoring: unknown -> low (<= 0.28), grounded clock -> high (>= 0.85)
         m.converse("do you know unknown_entity_xyz")
         self.assertLessEqual(m.last_confidence or 0.0, 0.28)

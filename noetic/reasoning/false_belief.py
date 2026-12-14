@@ -42,7 +42,7 @@ _DET = r"(?:(?i:the|a|an|his|her|their|my|its)\s+)?"
 _NOUN = (
     r"(?!(?i:the|a|an|his|her|their|my|its|in|into|inside|to|on|at|under|behind|beside|near|from)\b)"
     r"[A-Za-z][A-Za-z0-9_-]*"
-    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so)\b)[A-Za-z][A-Za-z0-9_-]*)?"
+    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so|while|when|before|after)\b)[A-Za-z][A-Za-z0-9_-]*)?"
 )
 
 _VERB = (
@@ -84,7 +84,10 @@ _LOOK_RE = re.compile(
 )
 
 _PASSIVE_MOVE_RE = re.compile(
-    rf"^{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+(?P<verb>(?i:put|placed|moved|stored|hidden|taken))\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
+    rf"^(?:(?i:(?:unknown|unbeknownst)\s+to\s+(?:them|him|her|[A-Za-z]+),?\s+))?{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+(?P<verb>(?i:put|placed|moved|stored|hidden|taken))\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
+)
+_STATIC_LOC_RE = re.compile(
+    rf"\b{_DET}(?P<object>{_NOUN})\s+(?i:is|was|are|were)\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
 )
 
 # "Where is the ball?" / "Where is the book actually?"
@@ -359,6 +362,22 @@ def _events(text: str) -> Tuple[
                 )
                 last_object = p_obj
 
+        # Handle initial belief statements: "A person believes the chocolate is in the fridge."
+        believes_m = re.match(
+            rf"^(?P<believer>(?:(?:A|An|The)\s+[a-z]{{2,20}}|{_AGENT}))\s+(?i:believes?|thinks?|assumes?)\s+(?:that\s+)?"
+            rf"{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})",
+            s_clean_temp,
+        )
+        if believes_m:
+            b_ag = _strip_determiner(believes_m.group("believer")).title() if believes_m.group("believer").lower().startswith(("a ", "an ", "the ")) else _resolve_agent(believes_m.group("believer"), last_agent)
+            b_obj = _canonical_entity(_strip_determiner(believes_m.group("object")), actual) or believes_m.group("object").lower()
+            b_loc = _canonical_entity(_strip_determiner(believes_m.group("location")), actual) or believes_m.group("location").lower()
+            if b_ag and b_obj and b_loc:
+                beliefs.setdefault(b_ag, {})[b_obj] = b_loc
+                actual.setdefault(b_obj, b_loc)
+                last_agent = b_ag
+                last_object = b_obj
+
         # Handle witness observation: "Sita sees Anil move the ball to the box."
         witness_m = re.match(rf"^(?P<witness>{_AGENT})\s+(?i:sees|saw|watches|watched|notices|noticed)\s+(?P<rest>.+)$", s_clean_temp)
         witness_agent = None
@@ -384,7 +403,7 @@ def _events(text: str) -> Tuple[
                 witness_agent = told_listener
             # Also handle static location claims inside "tells X that the coin is in the drawer"
             if not _MOVE_RE.search(norm_sent):
-                for _im in _INIT_RE.finditer(norm_sent):
+                for _im in _STATIC_LOC_RE.finditer(norm_sent):
                     _iobj = _canonical_entity(_resolve_object(_im.group("object"), last_object), actual)
                     _iloc = _canonical_entity(_strip_determiner(_im.group("location")), actual) or _im.group("location").lower()
                     if told_listener and _iobj and _iloc:
@@ -769,6 +788,39 @@ def solve_false_belief(text: str) -> Optional[str]:
             answered_actuals.append((obj, full_loc))
 
     if not answered_looks and not answered_actuals:
+        m_orig = re.search(
+            r"\bwhere\s+was\s+(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)\s+(?:originally|initially|at\s+first|in\s+the\s+beginning)\??$",
+            low_clean,
+        )
+        if m_orig:
+            o_obj = _canonical_entity(_strip_determiner(m_orig.group(1)), actual) or _strip_determiner(m_orig.group(1))
+            orig_loc = None
+            for mv in moves:
+                if mv.get("object") == o_obj:
+                    orig_loc = mv.get("from") or mv.get("to")
+                    break
+            if not orig_loc:
+                orig_loc = actual.get(o_obj)
+            if orig_loc:
+                return f"Originally, the **{o_obj}** was in/on the **{orig_loc}**."
+
+        m_who_knows = re.search(
+            r"\bwho\s+(?:knows|believes)\s+where\s+(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)\s+is\??$",
+            low_clean,
+        )
+        if m_who_knows and beliefs:
+            k_obj = _canonical_entity(_strip_determiner(m_who_knows.group(1)), actual) or _strip_determiner(m_who_knows.group(1))
+            act_loc = actual.get(k_obj)
+            knowers = [ag for ag, bmap in beliefs.items() if act_loc and bmap.get(k_obj) == act_loc]
+            unaware = [(ag, bmap.get(k_obj)) for ag, bmap in beliefs.items() if bmap.get(k_obj) and bmap.get(k_obj) != act_loc]
+            if knowers or unaware:
+                lines_wk: List[str] = []
+                if knowers:
+                    lines_wk.append(f"**Knows the actual location ({act_loc}):** {', '.join(knowers)}.")
+                if unaware:
+                    lines_wk.append("**Still holds an outdated belief:** " + "; ".join(f"{ag} believes **{loc}**" for ag, loc in unaware) + ".")
+                return "\n".join(lines_wk)
+
         m_yn_act = re.search(
             rf"\b(?:is|are|could)\s+(?:the\s+|my\s+)?([a-z0-9 _-]{{2,25}}?)\s+(?:be\s+)?(?P<qprep>{location_prep_pattern()})\s+(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]{{2,25}}?)(?:\s+now)?\??$",
             low_clean,
