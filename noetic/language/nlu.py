@@ -478,8 +478,14 @@ class NaturalLanguageCortex:
             r"\b(?:good|fine|great|ok|okay|happy|bad|sad|tired|frustrated|a)\b",
             identity.group(1),
         ):
-            name = identity.group(1).strip().title()
-            if name.lower() not in {"a", "the", "not", "so", "here"}:
+            raw_name = re.split(
+                r"\b(?:what|who|where|when|why|how|and|but)\b|\?",
+                identity.group(1),
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
+            name = raw_name.strip(" .!?,;:").title()
+            if name and name.lower() not in {"a", "the", "not", "so", "here"}:
                 state = getattr(self, "dialogue_state", None)
                 if state is not None:
                     state["user_name"] = name

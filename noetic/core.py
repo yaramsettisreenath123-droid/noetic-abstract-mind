@@ -825,7 +825,7 @@ class NoeticMind:
         _ev_skip_verbs = (
             r"\b(?:is|are|was|were|be|am|has|have|had|can|could|will|would|should|may|might|must|"
             r"says?|said|thinks?|thought|believes?|believed|lives?|lived|remember|remembers|"
-            r"forget|forgets|suppose|imagine|in|on|at|under|beneath|underneath|inside|behind|beside|near|above|below|to|into|from)\b"
+            r"forget|forgets|suppose|imagine|code|program|script|for|in|on|at|under|beneath|underneath|inside|behind|beside|near|above|below|to|into|from)\b"
         )
         _ev_skip_starts = (
             "i", "you", "we", "they", "he", "she", "it", "there", "here", "this", "that",
@@ -833,6 +833,7 @@ class NoeticMind:
             "show", "list", "tell", "explain", "describe", "summarize", "check", "verify",
             "run", "test", "inspect", "display", "print", "give", "find", "search",
             "help", "remember", "reset", "clear", "open", "close", "start", "stop",
+            "create", "craete", "write", "make", "generate", "program", "code", "script",
             "get", "set", "update", "create", "delete", "build", "let", "please",
         )
         if "\n" in raw:
