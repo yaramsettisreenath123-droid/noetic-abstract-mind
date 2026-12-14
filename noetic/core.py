@@ -1607,10 +1607,21 @@ class NoeticMind:
                         if st not in hist:
                             hist.append(st)
 
-        # Plain statement ingestion (single sentence)
+        # Plain statement ingestion (single sentence) or multi-sentence block ending in a question
         if "?" not in text and self._ingest_structured_fact_sentence(text):
             meta = self.language.dialogue_state.get("last_fact_meta")
             return f"Got it — I'll remember that **{meta['disp']}**." if meta else "Got it — stored."
+
+        if "?" in text:
+            _sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+            if len(_sents) >= 2:
+                for _s in _sents[:-1]:
+                    if not _s.endswith("?"):
+                        self._ingest_structured_fact_sentence(_s)
+                if _sents[-1].endswith("?"):
+                    q_last = self._query_structured_fact(_sents[-1])
+                    if q_last is not None:
+                        return q_last
 
         # Plain query lookup against structured facts or premise history
         q_res = self._query_structured_fact(text)
