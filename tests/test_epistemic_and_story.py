@@ -547,6 +547,27 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("dream & consolidation cycle complete", dream_out)
         self.assertIsNotNone(m.last_dream_report)
 
+    def test_self_awareness_and_core_central_authority(self):
+        m = NoeticMind(test_mode=True)
+        integ = m.cognitive_integration_report()
+        self.assertTrue(integ["peer_links"].get("self_awareness_connected"))
+        self.assertTrue(integ["peer_links"].get("core_central_authority_connected"))
+
+        # Normal reasoning turn goes through central Core decision & self-awareness reflection
+        m.converse("Simulate what happens if we decide to save power.")
+        trace = m.pipeline_trace()
+        stages = trace.get("stages_executed", [])
+        self.assertIn("core_central_decision", stages)
+        self.assertIn("self_awareness_reflection", stages)
+        self.assertGreaterEqual(len(m.self_awareness.subsystem_reports), 2)
+        self.assertGreaterEqual(len(m.self_awareness.important_changes), 1)
+        self.assertGreaterEqual(len(m.self_awareness.self_reflections), 1)
+
+        # Live self-awareness report via converse()
+        sa_rep = m.converse("self awareness report").lower()
+        self.assertIn("central authority", sa_rep)
+        self.assertIn("important core changes logged", sa_rep)
+
 
 if __name__ == "__main__":
     unittest.main()

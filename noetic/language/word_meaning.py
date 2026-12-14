@@ -262,7 +262,13 @@ def _edit_dist_1(a: str, b: str) -> bool:
     if abs(len(a) - len(b)) > 1:
         return False
     if len(a) == len(b):
-        return sum(c1 != c2 for c1, c2 in zip(a, b)) == 1
+        diffs = [i for i, (c1, c2) in enumerate(zip(a, b)) if c1 != c2]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2 and diffs[1] == diffs[0] + 1:
+            i, j = diffs
+            return a[i] == b[j] and a[j] == b[i]
+        return False
     if len(a) < len(b):
         a, b = b, a
     for i in range(len(a)):

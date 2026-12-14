@@ -240,7 +240,7 @@ class ExecutiveController:
         follow-up instructions such as "add categories" extend the active one.
         """
         raw_lines = [(line or "").strip() for line in (text or "").splitlines() if (line or "").strip()]
-        first_line = raw_lines[0] if raw_lines else clean
+        first_line = raw_lines[0] if raw_lines else ""
         first_line = re.sub(r"^\s*(?:task|brief)\s*:\s*", "", first_line, flags=re.IGNORECASE)
         clean = " ".join(first_line.split())[:180]
         if not clean:

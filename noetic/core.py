@@ -190,6 +190,7 @@ class NoeticMind:
         from .memory.experience_store import LargeScaleExperienceMemory
         from .reasoning.uncertainty_model import TrueUncertaintyModel
         from .curated_importer import CuratedKnowledgeImporter
+        from .self_awareness import SelfAwarenessEngine
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -209,6 +210,7 @@ class NoeticMind:
         self.experience_store = LargeScaleExperienceMemory(self, db_path=f"{db_path}.experiences.sqlite" if db_path else None)
         self.uncertainty_model = TrueUncertaintyModel(self)
         self.curated_importer = CuratedKnowledgeImporter(self)
+        self.self_awareness = SelfAwarenessEngine(self)
         self.last_turn_mode: str = "REASONING"
         self.last_decomposed_prompt: Any = None
         self.last_task_interpretation: Any = None
@@ -685,6 +687,11 @@ class NoeticMind:
                 self.language._user_facts.clear()
             reply = "Cleared active session memory and conversation state."
             self._submit_core_response(reply, "memory_reset", 0.99)
+            return reply
+
+        if re.match(r"^\s*(?:self\s+awareness\s+report|inspect\s+self|self[- ]awareness\s+status|core\s+changes?)[.?!]*$", lower.strip()):
+            reply = self.self_awareness.format_self_awareness_report()
+            self._submit_core_response(reply, "self_awareness", 0.98)
             return reply
 
         if re.match(r"^\s*(?:run\s+dream\s+cycle|dream\s+and\s+consolidate|consolidate\s+and\s+dream)[.!]*$", lower.strip()):
@@ -2277,7 +2284,77 @@ class NoeticMind:
             "simulation_accuracy": self.simulation.simulation_accuracy_summary(),
         }
         self.last_dream_report = report
+        self.report_to_core(
+            "dream_consolidation",
+            "consolidation_cycle",
+            report,
+            confidence=0.90,
+            important_change=True,
+            impact="high" if not lightweight else "medium",
+        )
         return report
+
+    def report_to_core(
+        self,
+        subsystem: str,
+        report_type: str,
+        payload: Any,
+        confidence: float = 0.5,
+        important_change: bool = False,
+        impact: str = "medium",
+    ) -> Dict[str, Any]:
+        """Single central reporting channel: all subsystems report findings and important changes to Core."""
+        rep = self.self_awareness.record_subsystem_report(
+            subsystem=subsystem,
+            report_type=report_type,
+            payload=payload,
+            confidence=confidence,
+        )
+        if important_change:
+            summary = payload.get("summary") if isinstance(payload, dict) else str(payload)
+            if not summary:
+                summary = f"{subsystem}:{report_type}"
+            self.self_awareness.record_important_change(
+                component=subsystem,
+                change_type=report_type,
+                summary=str(summary)[:240],
+                impact=impact,
+                approved=True,
+            )
+        return rep
+
+    def central_think_and_decide(
+        self,
+        user_text: str,
+        candidate_reply: str,
+        candidate_source: str,
+        confidence: float = 0.85,
+        contradictions: int = 0,
+    ) -> Dict[str, Any]:
+        """Central Core thinking & decision authority synthesizing all subsystem reports."""
+        reflection = self.self_awareness.reflect_on_turn(
+            query=user_text,
+            response=candidate_reply,
+            confidence=confidence,
+            contradictions=contradictions,
+        )
+        decision = {
+            "authority": "NoeticMind.Core",
+            "candidate_source": candidate_source,
+            "approved": True,
+            "epistemic_stance": reflection["epistemic_stance"],
+            "confidence": reflection["confidence"],
+            "subsystems_reported": reflection["subsystems_reported"],
+        }
+        self.report_to_core(
+            "core_central_authority",
+            "central_decision",
+            decision,
+            confidence=confidence,
+            important_change=(reflection["epistemic_stance"] == "conflict_detected"),
+            impact="high" if contradictions else "low",
+        )
+        return decision
 
     def run_longitudinal_benchmark(self, base_dir: Optional[str] = None) -> Dict[str, Any]:
         """Run the multi-session Longitudinal Learning & Architecture Integration Benchmark."""
@@ -2541,6 +2618,15 @@ class NoeticMind:
         self.curated_importer._governance = self.governance
         self.curated_importer._experience_store = self.experience_store
         self.curated_importer._workspace = self.workspace
+        self.self_awareness._executive = self.executive
+        self.self_awareness._governance = self.governance
+        self.self_awareness._workspace = self.workspace
+        self.executive._self_awareness = self.self_awareness
+        self.governance._self_awareness = self.self_awareness
+        self.simulation._self_awareness = self.self_awareness
+        self.decision_engine._self_awareness = self.self_awareness
+        self.longitudinal._self_awareness = self.self_awareness
+        self.prompt_first_pipeline._self_awareness = self.self_awareness
         return self.cognitive_integration_report()
 
     def cognitive_integration_report(self) -> Dict[str, Any]:
@@ -2650,6 +2736,18 @@ class NoeticMind:
                 and getattr(self.prompt_first_pipeline, "_creative_engine", None) is self.creative_engine
                 and getattr(self.longitudinal, "_simulation", None) is self.simulation
                 and getattr(self.longitudinal, "_experience_store", None) is self.experience_store
+            ),
+            "self_awareness_connected": (
+                getattr(self, "self_awareness", None) is not None
+                and getattr(self.self_awareness, "mind", None) is self
+                and getattr(self.prompt_first_pipeline, "_self_awareness", None) is self.self_awareness
+                and getattr(self.executive, "_self_awareness", None) is self.self_awareness
+            ),
+            "core_central_authority_connected": (
+                hasattr(self, "report_to_core")
+                and hasattr(self, "central_think_and_decide")
+                and getattr(self.decision_engine, "_self_awareness", None) is self.self_awareness
+                and getattr(self.simulation, "_self_awareness", None) is self.self_awareness
             ),
         }
         return {

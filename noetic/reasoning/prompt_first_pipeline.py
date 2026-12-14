@@ -203,6 +203,8 @@ class PromptFirstPipeline:
             if getattr(mind, "simulation", None) is not None and mind.permissions.allow_hypothesis_generation:
                 try:
                     mind.last_simulation_trace = mind.simulation.simulate_hypothesis(text)
+                    if hasattr(mind, "report_to_core"):
+                        mind.report_to_core("simulation", "hypothesis_simulation", mind.last_simulation_trace, confidence=0.75)
                     stages.append("hypothesis_simulation")
                 except Exception:
                     pass
@@ -212,6 +214,8 @@ class PromptFirstPipeline:
             ):
                 try:
                     mind.last_decision_trace = mind.decision_engine.decide(goal_or_topic=text[:80])
+                    if hasattr(mind, "report_to_core"):
+                        mind.report_to_core("decision_engine", "autonomous_decision", mind.last_decision_trace, confidence=0.80, important_change=True)
                     stages.append("autonomous_decision")
                 except Exception:
                     pass
@@ -437,6 +441,19 @@ class PromptFirstPipeline:
                 ) or eval_res.confidence,
             )
             stages.append("working_context_update")
+        if hasattr(mind, "central_think_and_decide"):
+            mind.central_think_and_decide(
+                user_text=text,
+                candidate_reply=final_out,
+                candidate_source=candidate_source,
+                confidence=(
+                    getattr(unc, "calibrated_confidence", None)
+                    if unc is not None else eval_res.confidence
+                ) or eval_res.confidence,
+                contradictions=len(getattr(eval_res, "contradictions", []) or []),
+            )
+            stages.append("core_central_decision")
+            stages.append("self_awareness_reflection")
         if getattr(mind, "task_context_path", None):
             mind.save_active_context(mind.task_context_path)
 
