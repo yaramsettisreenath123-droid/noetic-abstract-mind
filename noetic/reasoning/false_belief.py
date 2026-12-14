@@ -42,7 +42,7 @@ _DET = r"(?:(?i:the|a|an|his|her|their|my|its)\s+)?"
 _NOUN = (
     r"(?!(?i:the|a|an|his|her|their|my|its|in|into|inside|to|on|at|under|behind|beside|near|from)\b)"
     r"[A-Za-z][A-Za-z0-9_-]*"
-    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so|while|when|before|after)\b)[A-Za-z][A-Za-z0-9_-]*)?"
+    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so|while|when|before|after)\b)[A-Za-z0-9][A-Za-z0-9_-]*)?"
 )
 
 _VERB = (
@@ -505,6 +505,43 @@ def _events(text: str) -> Tuple[
             last_agent = agent
             last_object = obj
 
+        for p_match in _PASSIVE_MOVE_RE.finditer(norm_sent):
+            p_obj = _canonical_entity(_resolve_object(p_match.group("object"), last_object), actual)
+            p_loc = _canonical_entity(_strip_determiner(p_match.group("location")), actual) or p_match.group("location").lower()
+            if not p_obj or not p_loc:
+                continue
+            p_prev = actual.get(p_obj)
+            actual[p_obj] = p_loc
+            moves.append(
+                {
+                    "object": p_obj,
+                    "agent": None,
+                    "from": p_prev,
+                    "to": p_loc,
+                    "prep": (p_match.group("prep") or "in").lower(),
+                    "sentence": index,
+                    "verb": (p_match.group("verb") or "moved").lower(),
+                }
+            )
+            last_object = p_obj
+            tail = norm_sent[p_match.end():]
+            for m_then in re.finditer(rf",\s*then\s+{_PREP}\s+{_DET}(?P<loc>{_NOUN})", tail):
+                t_loc = _canonical_entity(_strip_determiner(m_then.group("loc")), actual) or m_then.group("loc").lower()
+                if t_loc:
+                    t_prev = actual.get(p_obj)
+                    actual[p_obj] = t_loc
+                    moves.append(
+                        {
+                            "object": p_obj,
+                            "agent": None,
+                            "from": t_prev,
+                            "to": t_loc,
+                            "prep": (m_then.group("prep") or "in").lower(),
+                            "sentence": index,
+                            "verb": "moved",
+                        }
+                    )
+
     return actual, beliefs, moves, absences, last_agent, last_object
 
 
@@ -795,7 +832,7 @@ def solve_false_belief(text: str) -> Optional[str]:
     )
     look_pairs: List[Tuple[Optional[str], Optional[str]]] = []
     for match in _LOOK_RE.finditer(clean_look):
-        raw_obj = match.group("object") or match.group("think_obj")
+        raw_obj = match.group("object") or match.group("think_obj") or match.groupdict().get("believe_obj")
         raw_agent = match.group("agent") or match.group("believe_agent")
         look_pairs.append(
             (

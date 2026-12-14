@@ -1167,6 +1167,14 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("analogy", r_an.lower())
         self.assertNotIn("wore out or failed", r_an.lower())
 
+        # Elliptical move ("Crate 1 -> Crate 2, then to Crate 3"), believe_obj, and readable plan steps
+        r_crate = m.converse("A melon starts in Crate 1. It is moved to Crate 2, then to Crate 3. Where is it?")
+        self.assertIn("crate 3", r_crate.lower())
+        r_watch_tell = m.converse("Rina watches Kabir move a scroll to the chest. She tells Deepak. What does Deepak believe about the scroll's location?")
+        self.assertIn("chest", r_watch_tell.lower())
+        r_clean = m.converse("Plan how to organize a community cleanup event.")
+        self.assertNotIn("{'subgoal':", r_clean)
+
 
 if __name__ == "__main__":
     unittest.main()

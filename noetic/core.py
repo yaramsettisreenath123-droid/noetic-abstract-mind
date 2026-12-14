@@ -759,7 +759,7 @@ class NoeticMind:
         # Single-line multi-question / numbered batch (e.g. 2+ questions or 2+ numbered items on one line):
         # split into independent blocks BEFORE single-question matchers (like all_but_match)
         # can hijack the whole prompt.
-        _single_num_items = re.findall(r"(?:^|\s)\d+[.)]\s+", raw)
+        _single_num_items = re.findall(r"(?:^|\s(?<![A-Za-z]\s))\d+[.)]\s+", raw)
         if (
             "\n" not in raw
             and (raw.count("?") >= 2 or len(_single_num_items) >= 2)

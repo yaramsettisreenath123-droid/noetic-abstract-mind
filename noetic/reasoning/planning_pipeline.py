@@ -44,9 +44,13 @@ class MultiStepPlanningPipeline:
                 res = gp.plan_autonomous_horizon(goal, max_steps=max_steps)
                 safety_ok = bool(res.get("value_safety_verified", True))
                 for st in res.get("steps_executed", []) or []:
-                    desc = st.get("description") or st.get("action") or str(st)
-                    if desc:
-                        steps.append(str(desc))
+                    if isinstance(st, dict):
+                        sg = st.get("subgoal") or st.get("description") or st.get("action")
+                        strat = st.get("selected_strategy")
+                        if sg:
+                            steps.append(f"Address **{sg}**" + (f" ({strat})" if strat else ""))
+                    elif st:
+                        steps.append(str(st))
             except Exception:
                 pass
 

@@ -534,7 +534,7 @@ class RelationalLogicEngine:
             self.solved_count += 1
             return {
                 "kind": "categorical_fallacy",
-                "answer": f"**No** — that does not follow. Knowing that all {c_x}s are {c_y}s and some {c_y}s are/have {c_z} does not prove that any {c_x}s are {c_z}.",
+                "answer": f"**No** — cannot conclude. Knowing that all {c_x}s are {c_y}s and some {c_y}s {c_z} does not prove that any {c_x}s {c_z}.",
             }
         m_converse_q = re.search(
             r"\bis\s+(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\?",
