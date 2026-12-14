@@ -680,6 +680,12 @@ class NoeticMind:
             self._submit_core_response(reply, "tool_api_client", 0.85 if res.get("ok") else 0.50)
             return reply
 
+        if re.match(r"^(?:enable|turn\s+on)\s+(?:internet\s+retrieval|web\s+search)[.!]*$", lower):
+            self.permissions.allow_network = True
+            reply = "Enabled **internet retrieval** (web search is now active)."
+            self._submit_core_response(reply, "core_permissions", 0.99)
+            return reply
+
         if re.match(
             r"^(?:give|grant|enable)\s+(?:data\s+)?(?:all\s+)?permissions\s*$",
             lower,
@@ -1661,17 +1667,18 @@ class NoeticMind:
                 return grounded
             if _from_think_or_know:
                 topic_q = raw[14:].strip(" ?!.") if lower.startswith("tell me about ") else raw
-                ret = self.retriever.retrieve(topic_q, limit=4) if hasattr(self, "retriever") else {"combined": []}
+                use_net = bool(getattr(getattr(self, "permissions", None), "allow_network", False))
+                ret = self.retriever.retrieve(topic_q, limit=4, include_internet=use_net) if hasattr(self, "retriever") else {"combined": []}
                 hits = ret.get("combined") or []
                 if hits:
-                    reply = "**What I have stored locally:**\n" + "\n".join(f"- {h['text']}" for h in hits[:4])
+                    reply = "**What I found:**\n" + "\n".join(f"- {h['text']}" for h in hits[:4])
                     self._submit_core_response(reply, "unified_retriever", 0.85)
                     return reply
                 reply = (
                     f"I don't know — I don't have any stored facts about **{topic_q}** "
                     f"in my local memory yet."
                 )
-                self._submit_core_response(reply, "grounded_local_knowledge", 0.35)
+                self._submit_core_response(reply, "grounded_local_knowledge", 0.25)
                 return reply
 
         return None
@@ -3236,6 +3243,13 @@ class NoeticMind:
         self.prompt_first_pipeline._gist_extractor = self.gist_extractor
         self.prompt_first_pipeline._blender = self.blender
         self.prompt_first_pipeline._deep_abstractor = self.deep_abstractor
+        self.fol_engine._mind = self
+        self.fol_engine._workspace = self.workspace
+        self.rule_chainer._mind = self
+        self.rule_chainer._workspace = self.workspace
+        self.relational_logic._fol_engine = self.fol_engine
+        self.relational_logic._rule_chainer = self.rule_chainer
+        self.retriever._internet_retriever = self.internet_retriever
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness

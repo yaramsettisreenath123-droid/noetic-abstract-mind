@@ -459,7 +459,11 @@ class PromptFirstPipeline:
                 getattr(unc, "calibrated_confidence", None)
                 if unc is not None else eval_res.confidence
             ) or eval_res.confidence
-            if getattr(mind, "last_confidence", None) is None:
+            _out_low = (final_out or "").lower()
+            if any(p in _out_low for p in ("i don't know", "don't have any stored facts", "not enough verified")):
+                final_conf = min(float(final_conf), 0.28)
+                mind.last_confidence = round(float(final_conf), 3)
+            elif getattr(mind, "last_confidence", None) is None:
                 mind.last_confidence = round(float(final_conf), 3)
             mind.working_context.finish_turn(
                 final_out,

@@ -367,6 +367,29 @@ def _events(text: str) -> Tuple[
             s_clean_temp = witness_m.group("rest").strip()
             norm_sent = s_clean_temp
 
+        # Handle communication updates: "Leo tells Maya that he moved the coin to the drawer."
+        tell_m = re.match(
+            r"^(?P<speaker>[A-Za-z][A-Za-z0-9_-]{1,25})\s+(?i:tells|told|informs|informed|notifies|notified|reminds|reminded)\s+"
+            r"(?P<listener>[A-Za-z][A-Za-z0-9_-]{1,25})\s+(?:that\s+)?(?P<rest>.+)$",
+            s_clean_temp,
+        )
+        told_listener = None
+        if tell_m:
+            told_listener = _resolve_agent(tell_m.group("listener"), last_agent)
+            speaker_agent = _resolve_agent(tell_m.group("speaker"), last_agent)
+            rest_txt = re.sub(r"^(?:he|she|they)\b", speaker_agent or "someone", tell_m.group("rest").strip(), flags=re.IGNORECASE)
+            s_clean_temp = rest_txt
+            norm_sent = rest_txt
+            if witness_agent is None:
+                witness_agent = told_listener
+            # Also handle static location claims inside "tells X that the coin is in the drawer"
+            if not _MOVE_RE.search(norm_sent):
+                for _im in _INIT_RE.finditer(norm_sent):
+                    _iobj = _canonical_entity(_resolve_object(_im.group("object"), last_object), actual)
+                    _iloc = _canonical_entity(_strip_determiner(_im.group("location")), actual) or _im.group("location").lower()
+                    if told_listener and _iobj and _iloc:
+                        beliefs.setdefault(told_listener, {})[_iobj] = _iloc
+
         for match in _MOVE_RE.finditer(norm_sent):
             agent = _resolve_agent(match.group("agent"), last_agent)
             obj = _canonical_entity(_resolve_object(match.group("object"), last_object), actual)

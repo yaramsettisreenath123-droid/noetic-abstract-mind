@@ -88,17 +88,30 @@ class UnifiedRetriever:
         hits.sort(key=lambda x: -x["score"])
         return hits[:limit]
 
-    def retrieve(self, query: str, limit: int = 6) -> Dict[str, Any]:
+    def search_internet(self, query: str, limit: int = 4) -> List[Dict[str, Any]]:
+        tools = getattr(self.mind, "tools", None)
+        if tools is None:
+            return []
+        res = tools.web_search(query, limit=limit)
+        if not res.get("ok"):
+            return []
+        text = str(res.get("abstract") or res.get("heading") or "").strip()
+        if not text:
+            return []
+        return [{"source": "internet_retrieval", "score": 0.78, "text": text, "query": query}]
+
+    def retrieve(self, query: str, limit: int = 6, include_internet: bool = False) -> Dict[str, Any]:
         self.queries_run += 1
         mem = self.search_memory(query, limit=limit)
         docs = self.search_documents(query, limit=limit)
         graph = self.search_knowledge_graph(query, limit=limit)
-        combined = sorted(mem + docs + graph, key=lambda x: -float(x.get("score", 0.0)))[:limit]
+        internet = self.search_internet(query, limit=limit) if include_internet else []
+        combined = sorted(mem + docs + graph + internet, key=lambda x: -float(x.get("score", 0.0)))[:limit]
         wc = getattr(self.mind, "working_context", None)
         if wc is not None and hasattr(wc, "record_retrieval"):
             for item in combined[:3]:
                 wc.record_retrieval(item["source"], item["text"][:160], float(item.get("score", 0.5)))
-        return {"memory": mem, "documents": docs, "graph": graph, "combined": combined}
+        return {"memory": mem, "documents": docs, "graph": graph, "internet": internet, "combined": combined}
 
     def stats(self) -> Dict[str, Any]:
         return {"queries_run": self.queries_run}

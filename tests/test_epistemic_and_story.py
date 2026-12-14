@@ -1011,6 +1011,45 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("animal", r_jack.lower())
         self.assertIn("sparrow", r_jack.lower())
 
+    def test_false_belief_told_confidence_and_internet_retrieval(self):
+        # 1. False belief: without telling, Maya looks in jar; after telling, Maya looks in drawer
+        m = NoeticMind(test_mode=True)
+        r_uninformed = m.converse(
+            "Maya puts the coin in the jar and leaves. "
+            "Leo moves the coin to the drawer. "
+            "Where will Maya look for the coin?"
+        )
+        self.assertIn("jar", r_uninformed.lower())
+        r_informed = m.converse(
+            "Maya puts the coin in the jar and leaves. "
+            "Leo moves the coin to the drawer. "
+            "Leo tells Maya that he moved the coin to the drawer. "
+            "Where will Maya look for the coin?"
+        )
+        self.assertIn("drawer", r_informed.lower())
+
+        # 2. Confidence scoring: unknown -> low (<= 0.28), grounded clock -> high (>= 0.85)
+        m.converse("do you know unknown_entity_xyz")
+        self.assertLessEqual(m.last_confidence or 0.0, 0.28)
+        m.converse("what is the time?")
+        self.assertGreaterEqual(m.last_confidence or 0.0, 0.85)
+
+        # 3. Logic engines wired to core & relational_logic
+        self.assertIs(m.relational_logic._fol_engine, m.fol_engine)
+        self.assertIs(m.relational_logic._rule_chainer, m.rule_chainer)
+
+        # 4. Internet retrieval (permission-gated + injectable provider)
+        m.converse("enable internet retrieval")
+        self.assertTrue(m.permissions.allow_network)
+        m.tools._web_search_provider = lambda q, limit: {
+            "ok": True,
+            "tool": "web_search",
+            "query": q,
+            "abstract": "MS Dhoni is a former Indian cricket captain.",
+        }
+        r_net = m.converse("do you know ms dhoni")
+        self.assertIn("indian cricket captain", r_net.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
