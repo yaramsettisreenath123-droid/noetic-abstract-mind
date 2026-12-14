@@ -201,7 +201,7 @@ class RelationalLogicEngine:
                     "answer": (
                         f"**1. Initial Ordering ({target_label}):** **{init_ans}** was the {target_label} (`{init_chain}`).\n"
                         f"**2. After New Fact (`{new_a} is {new_rel} than {new_b}`):** There is now a **logical cycle / contradiction** (`{init_chain}` combined with `{new_a} > {new_b}` creates `{new_b} > ... > {new_a} > {new_b}`).\n"
-                        f"**3. What Changed & Conclusion:** Under strict simultaneous truth, **no single {target_label} can be determined** until the conflicting earlier premise is revised — if `{new_a} > {new_b}` overrides `{init_ord[0]} > ... > {new_a}`, then **{new_a}** (or **{init_ord[1] if len(init_ord) > 1 else new_a}** if `{init_ord[1]} > {new_a}` still holds) would be {target_label}."
+                        f"**3. What Changed & Conclusion:** Under strict simultaneous truth, **no single {target_label} can be determined** until the conflicting earlier premise is revised — if `{new_a} > {new_b}` overrides `{init_ord[0] if init_ord else 'earlier'} > ... > {new_a}`, then **{new_a}** (or **{init_ord[1] if len(init_ord) > 1 else new_a}** if `{init_ord[1] if len(init_ord) > 1 else new_a} > {new_a}` still holds) would be {target_label}."
                     ),
                 }
 

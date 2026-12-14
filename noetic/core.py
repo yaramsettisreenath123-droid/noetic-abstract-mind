@@ -1463,7 +1463,11 @@ class NoeticMind:
             self.language.dialogue_state["last_fact_meta"] = meta
             stored = True
 
-        if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE) or re.search(r"\btaller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter\s+than\b", s, flags=re.IGNORECASE):
+        if (
+            re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE)
+            or re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter)\s+than\b", s, flags=re.IGNORECASE)
+            or re.match(r"^[A-Za-z][a-z]+\s+[a-z]+s?\s+(?:is|are)\s+[a-z]+[.!]*$", s)
+        ):
             hist = self.language.dialogue_state.setdefault("premise_history", [])
             if s not in hist:
                 hist.append(s)
@@ -1566,6 +1570,24 @@ class NoeticMind:
                 return fb_ans
             return None
 
+        # Standalone Teach: "..." without Ask:
+        m_teach_only = re.match(r'^\s*teach\s*:\s*"([^"]+)"[.!\s]*$', text, flags=re.IGNORECASE | re.DOTALL)
+        if m_teach_only:
+            blk = m_teach_only.group(1)
+            for s in re.split(r"(?<=[.!?])\s+|\n+", blk.strip()):
+                if s.strip():
+                    self._ingest_structured_fact_sentence(s.strip())
+            return f"Got it — I've noted that: {blk.strip()}"
+
+        # Save any comparative/causal premises even when the turn also includes a question
+        if "?" in text:
+            for s in re.split(r"(?<=[.!?])\s+|\n+", text):
+                if s.strip() and not s.strip().endswith("?"):
+                    if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE) or re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter)\s+than\b", s, flags=re.IGNORECASE):
+                        hist = self.language.dialogue_state.setdefault("premise_history", [])
+                        if s.strip() not in hist:
+                            hist.append(s.strip())
+
         # Plain statement ingestion (single sentence)
         if "?" not in text and self._ingest_structured_fact_sentence(text):
             meta = self.language.dialogue_state.get("last_fact_meta")
@@ -1576,11 +1598,21 @@ class NoeticMind:
         if q_res is not None:
             return q_res
 
+        if text.endswith("?"):
+            direct_rel = self.solve_relational_or_math(text)
+            if direct_rel:
+                return direct_rel
         hist = self.language.dialogue_state.get("premise_history", [])
-        if hist and text.endswith("?"):
-            rel_ans = self.solve_relational_or_math("\n".join(hist[-6:] + [text]))
-            if rel_ans:
-                return rel_ans
+        if hist and text.endswith("?") and (
+            re.search(r"\bthan\b|\b(?:why|tallest|shortest|oldest|youngest|fastest|slowest|least|most)\b|\bif\b.*\bdid\s+not\b", text.lower())
+        ):
+            _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might"}
+            _t_words = {w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _h_stop}
+            _h_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(hist[-6:]).lower()) if w not in _h_stop}
+            if _t_words & _h_words:
+                rel_ans = self.solve_relational_or_math("\n".join(hist[-6:] + [text]))
+                if rel_ans:
+                    return rel_ans
         return None
 
     def _find_matching_world_claim(self, query: str) -> Optional[Dict[str, Any]]:
@@ -1605,6 +1637,13 @@ class NoeticMind:
         if len(query_terms) < 2:
             return None
 
+        m_qsubj = re.match(
+            r"^(?:does|do|did|is|are|was|were|has|have|can|where\s+(?:does|did|is|are)|what\s+(?:is|are|color|colour)\s+)"
+            r"(?:a|an|the|my)?\s*([a-z][a-z0-9_-]{2,25})(?:'s)?\b",
+            query.strip().lower(),
+        )
+        req_subj = m_qsubj.group(1) if m_qsubj and m_qsubj.group(1) not in stop_words else None
+
         best: Optional[Dict[str, Any]] = None
         best_score = 0.0
         for belief in self.world_state.beliefs.values():
@@ -1613,6 +1652,8 @@ class NoeticMind:
                 term for term in re.findall(r"[a-z0-9]+", claim.lower())
                 if len(term) > 2 and term not in stop_words
             }
+            if req_subj and req_subj not in claim_terms:
+                continue
             overlap = query_terms & claim_terms
             score = len(overlap) / len(query_terms)
             if len(overlap) >= 2 and score >= 0.6 and score > best_score:
