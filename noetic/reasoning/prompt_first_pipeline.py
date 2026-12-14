@@ -360,6 +360,10 @@ class PromptFirstPipeline:
                 "tool_api_client",
                 "decision_layer_clarify",
                 "style_adaptation",
+                "ownership_transfer",
+                "nested_theory_of_mind",
+                "false_belief_story",
+                "multi_step_planning",
             }
             and not is_response_relevant(text, final_out)
         ):

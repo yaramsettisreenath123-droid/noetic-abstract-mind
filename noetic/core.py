@@ -195,6 +195,8 @@ class NoeticMind:
         from .retriever import UnifiedRetriever
         from .learning import LearningSystem
         from .decision_layer import DecisionLayer
+        from .reasoning.story_pipeline import StoryUnderstandingPipeline
+        from .reasoning.planning_pipeline import MultiStepPlanningPipeline
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -219,6 +221,8 @@ class NoeticMind:
         self.retriever = UnifiedRetriever(self)
         self.learning_system = LearningSystem(self)
         self.decision_layer = DecisionLayer(self)
+        self.story_pipeline = StoryUnderstandingPipeline(self)
+        self.planning_pipeline = MultiStepPlanningPipeline(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -938,30 +942,31 @@ class NoeticMind:
                 self._submit_core_response(reply, "user_fact_recall", 0.99)
                 return reply
 
-        # Agent-belief tracking: "Sarah put a book in a drawer. Rachel moved
-        # it into a box. Where will Sarah look, and where is it actually?"
-        # answers both halves from the events in the prompt.  This parses the
-        # story rather than matching a fixed question, and returns None when
-        # the prompt carries no trackable event, so every handler below keeps
-        # its turn.
-        belief_reply = solve_false_belief(raw)
-        if belief_reply:
-            # Save story sentences for multi-turn follow-up questions
+        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
+        if plan_reply:
+            self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
+            return plan_reply
+
+        # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
+        story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
+        if story_res:
+            belief_reply, story_src, story_conf = story_res
             story_only = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]
             if story_only:
                 self._last_story_context = "\n".join(story_only)
-            self._submit_core_response(belief_reply, "agent_belief_tracking", 0.97)
+            self._submit_core_response(belief_reply, story_src, story_conf)
             return belief_reply
         last_ctx = getattr(self, "_last_story_context", "")
         if last_ctx and not any(s.strip() and not s.strip().endswith("?") for s in re.split(r"(?<=[.!?])\s+|\n+", raw)):
-            _ctx_stop = {"what", "who", "where", "when", "why", "how", "which", "is", "are", "was", "were", "the", "a", "an", "my", "in", "on", "at", "actually", "really", "now", "does", "did", "will", "would", "story", "evidence", "believe", "think", "look"}
+            _ctx_stop = {"what", "who", "where", "when", "why", "how", "which", "is", "are", "was", "were", "the", "a", "an", "my", "in", "on", "at", "actually", "really", "now", "does", "did", "will", "would", "story", "evidence", "believe", "think", "look", "has", "had", "originally"}
             _q_words = {w for w in re.findall(r"[a-z0-9]{3,}", lower) if w not in _ctx_stop}
             _ctx_words = {w for w in re.findall(r"[a-z0-9]{3,}", last_ctx.lower()) if w not in _ctx_stop}
             _is_pron_followup = bool(re.search(r"\b(?:it|they|he|she|there)\b", lower)) and not _q_words
             if _is_pron_followup or (_q_words & _ctx_words):
-                combined_reply = solve_false_belief(f"{last_ctx}\n{raw}")
-                if combined_reply:
-                    self._submit_core_response(combined_reply, "agent_belief_tracking", 0.97)
+                combined_res = self.story_pipeline.run(f"{last_ctx}\n{raw}") if hasattr(self, "story_pipeline") else None
+                if combined_res:
+                    combined_reply, story_src, story_conf = combined_res
+                    self._submit_core_response(combined_reply, story_src, story_conf)
                     return combined_reply
         elif last_ctx and not raw.strip().endswith("?") and any(k in lower for k in ("actually", "earlier", "but now", "put", "moved")):
             self._last_story_context = f"{last_ctx}\n{raw}"
@@ -3295,6 +3300,13 @@ class NoeticMind:
         self.relational_logic._fol_engine = self.fol_engine
         self.relational_logic._rule_chainer = self.rule_chainer
         self.retriever._internet_retriever = self.internet_retriever
+        self.story_pipeline._mind = self
+        self.story_pipeline._workspace = self.workspace
+        self.planning_pipeline._mind = self
+        self.planning_pipeline._goal_planner = self.goal_planner
+        self.planning_pipeline._workspace = self.workspace
+        self.prompt_first_pipeline._story_pipeline = self.story_pipeline
+        self.prompt_first_pipeline._planning_pipeline = self.planning_pipeline
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -4370,7 +4382,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

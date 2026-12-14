@@ -1083,6 +1083,52 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("6", r_batch)
         self.assertIn("ishaan", r_batch.lower())
 
+    def test_ownership_longer_story_nested_tom_and_multistep_plan(self):
+        m = NoeticMind(test_mode=True)
+        wiring = m.system_wiring_status()
+        self.assertTrue(wiring.get("story_pipeline"))
+        self.assertTrue(wiring.get("planning_pipeline"))
+
+        # 1. Ownership transfer chain
+        r_own = m.converse(
+            "Dinesh gave Kavita a brass compass. "
+            "Kavita handed the brass compass to Farhan. "
+            "Who has the brass compass now?"
+        )
+        self.assertIn("farhan", r_own.lower())
+        r_orig_own = m.converse("Who originally had the brass compass?")
+        self.assertIn("dinesh", r_orig_own.lower())
+
+        # 2. Longer multi-person, multi-object story with communication
+        long_story = (
+            "Nikhil puts the silver flute in the cedar trunk. "
+            "Maya places the velvet cape in the wardrobe. "
+            "Nikhil leaves the room. "
+            "Aarav moves the silver flute from the cedar trunk to the glass case. "
+            "Later, Maya moves the velvet cape to the attic. "
+            "Aarav tells Nikhil that he moved the silver flute to the glass case. "
+            "Where will Nikhil look for the silver flute?"
+        )
+        r_long = m.converse(long_story)
+        self.assertIn("glass case", r_long.lower())
+        r_cape = m.converse("Where is the velvet cape actually?")
+        self.assertIn("attic", r_cape.lower())
+
+        # 3. Second-order / nested Theory of Mind
+        r_nested = m.converse(
+            "Rohan puts the jade ring in the tin box and leaves. "
+            "Priya watches Meera move the jade ring to the oak drawer. "
+            "Where does Priya think Rohan will look for the jade ring?"
+        )
+        self.assertIn("priya", r_nested.lower())
+        self.assertIn("tin box", r_nested.lower())
+
+        # 4. Multi-step planning pipeline
+        r_plan = m.converse("Create a step-by-step plan to organize a community robotics workshop.")
+        self.assertIn("1.", r_plan)
+        self.assertIn("2.", r_plan)
+        self.assertIn("safety", r_plan.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
