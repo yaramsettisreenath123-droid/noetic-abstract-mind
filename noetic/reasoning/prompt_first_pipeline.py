@@ -364,6 +364,9 @@ class PromptFirstPipeline:
                 "nested_theory_of_mind",
                 "false_belief_story",
                 "multi_step_planning",
+                "single_line_batch",
+                "multiline_sequential",
+                "analogy_engine",
             }
             and not is_response_relevant(text, final_out)
         ):

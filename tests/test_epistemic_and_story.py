@@ -1129,6 +1129,44 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("2.", r_plan)
         self.assertIn("safety", r_plan.lower())
 
+    def test_general_mechanisms_batch_ownership_tom_syllogisms_analogy(self):
+        m = NoeticMind(test_mode=True)
+
+        # Single-line numbered planning batch (no '?')
+        r_plans = m.converse(
+            "1. Create a step-by-step plan to build a solar charger. "
+            "2. Plan how to host a neighborhood book swap."
+        )
+        self.assertIn("solar charger", r_plans.lower())
+        self.assertIn("neighborhood book swap", r_plans.lower())
+
+        # False belief with "starts in", "while ... sleeps", "hears from"
+        r_s = m.converse("A locket starts in Tray X. Meera moves it to Tray Y while Rohan sleeps. Where does Rohan believe the locket is?")
+        self.assertIn("tray x", r_s.lower())
+
+        r_h = m.converse("Sonal hears from Deepak that the badge is now in the locker. Where does Sonal think it is?")
+        self.assertIn("locker", r_h.lower())
+
+        # Ownership transfer with "currently possesses" and "originally ... now"
+        r_cur = m.converse("Asha lends a tablet to Kabir. Kabir hands it to Mira. Who currently possesses the tablet?")
+        self.assertIn("mira", r_cur.lower())
+        r_on = m.converse("Tarun owned a violin. He gave it to Kabir, who later gave it to Sana. Who owned it originally, and who owns it now?")
+        self.assertIn("tarun", r_on.lower())
+        self.assertIn("sana", r_on.lower())
+
+        # Syllogism fallacies, converse, and "what follows?"
+        r_fal = m.converse("All lilies are blooms. Some blooms wilt early. Does that prove some lilies wilt early?")
+        self.assertTrue(r_fal.lower().startswith("**no**"), r_fal)
+        r_conv = m.converse("Every hexagon is a polygon. Is every polygon a hexagon?")
+        self.assertTrue(r_conv.lower().startswith("**no**"), r_conv)
+        r_fol = m.converse("All painters are creators. Zubin is a painter. What follows?")
+        self.assertIn("creator", r_fol.lower())
+
+        # Analogy "Why is X similar to Y?" must not trigger physical cause explanation
+        r_an = m.converse("Why is a thermostat similar to a governor?")
+        self.assertIn("analogy", r_an.lower())
+        self.assertNotIn("wore out or failed", r_an.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -519,6 +519,74 @@ class RelationalLogicEngine:
                     ),
                 }
 
+        # 2b-0. Existential/Fallacy & Converse checks ("All X are Y. Some Y are Z. Can we conclude some X are Z?" / "Every X is a Y. Is every Y an X?")
+        m_some_fallacy = re.search(
+            r"\b(?:all|every)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:are|is)\s+([A-Za-z][A-Za-z0-9_-]{1,30})[.;,\s]+"
+            r"some\s+\2\s+([A-Za-z][A-Za-z0-9 _-]{1,35}?)[.;,\s]+"
+            r"(?:can\s+we\s+conclude|does\s+that\s+prove)\s+some\s+\1\s+\3\?",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_some_fallacy:
+            c_x = self._singularize(m_some_fallacy.group(1)).lower()
+            c_y = self._singularize(m_some_fallacy.group(2)).lower()
+            c_z = m_some_fallacy.group(3).strip().lower()
+            self.solved_count += 1
+            return {
+                "kind": "categorical_fallacy",
+                "answer": f"**No** — that does not follow. Knowing that all {c_x}s are {c_y}s and some {c_y}s are/have {c_z} does not prove that any {c_x}s are {c_z}.",
+            }
+        m_converse_q = re.search(
+            r"\bis\s+(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\?",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_converse_q and isa_map:
+            q_sub = self._singularize(m_converse_q.group(1)).lower()
+            q_sup = self._singularize(m_converse_q.group(2)).lower()
+            if isa_map.get(q_sup) == q_sub and isa_map.get(q_sub) != q_sup:
+                self.solved_count += 1
+                return {
+                    "kind": "converse_fallacy",
+                    "answer": f"**No** — every {q_sup} is {_article(q_sub)} {q_sub}, but that does not mean every {q_sub} is {_article(q_sup)} {q_sup}.",
+                }
+        m_what_follows = re.search(
+            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+))\?",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_what_follows and (isa_map or instance_map or prop_map):
+            if m_what_follows.group(1) and m_what_follows.group(2):
+                a_s = self._singularize(m_what_follows.group(1)).lower()
+                c_s = self._singularize(m_what_follows.group(2)).lower()
+                cur = a_s
+                seen_c = set()
+                while cur in isa_map and cur not in seen_c:
+                    seen_c.add(cur)
+                    cur = isa_map[cur]
+                    if cur == c_s:
+                        self.solved_count += 1
+                        return {
+                            "kind": "transitive_isa",
+                            "answer": f"**All {a_s.upper() if len(a_s)==1 else a_s} are {c_s.upper() if len(c_s)==1 else c_s}** — by transitivity.",
+                        }
+            elif instance_map:
+                inst, cat = next(iter(instance_map.items()))
+                if cat in isa_map:
+                    sup = isa_map[cat]
+                    self.solved_count += 1
+                    return {
+                        "kind": "universal_instantiation",
+                        "answer": f"**{inst.title()} is {_article(sup)} {sup}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} is {_article(sup)} {sup}).",
+                    }
+                if cat in prop_map:
+                    pr = prop_map[cat]
+                    self.solved_count += 1
+                    return {
+                        "kind": "universal_instantiation",
+                        "answer": f"**{inst.title()} {pr}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} {pr}).",
+                    }
+
         # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?" or "Tiko is a Zorp... What is Tiko?")
         q_what = re.search(
             r"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\?",
@@ -550,9 +618,9 @@ class RelationalLogicEngine:
                         f"  {len(step_lines) + 1}. By **{fi}**, {chain[0]} is therefore a **{chain[i + 1]}**."
                     )
                 lead = (
-                    f"**{chain[0]} is a {chain[-1]}** (and also a {', '.join(chain[1:-1])})."
+                    f"**{chain[0]} is {_article(chain[-1])} {chain[-1]}** (and also {_article(chain[1])} {', '.join(chain[1:-1])})."
                     if is_instance and len(chain) > 2
-                    else f"**A {chain[0]} is a {chain[-1]}** — by transitivity."
+                    else f"**{_article(chain[0]).title()} {chain[0]} is {_article(chain[-1])} {chain[-1]}** — by transitivity."
                 )
                 if any(k in low for k in ("step by step", "explain your reasoning", "what facts")):
                     ans = (

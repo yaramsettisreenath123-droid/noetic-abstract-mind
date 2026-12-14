@@ -29,7 +29,9 @@ class OwnershipTransferReasoner:
     _GIVE_PREP = re.compile(
         rf"\b(?P<giver>{_AGENT_PAT}|[Hh]e|[Ss]he|[Tt]hey)\s+"
         r"(?P<verb>gave|gives|handed|hands|lent|lends|passed|passes|sold|sells|gifted|gifts|transferred|transfers|sent|sends)\s+"
-        rf"(?:{_DET_PAT}\s+)?(?P<obj>{_OBJ_PAT})\s+to\s+(?P<recip>{_AGENT_PAT}|[Hh]im|[Hh]er|[Tt]hem)(?=\s*[.,;!?\n]|$)",
+        rf"(?:{_DET_PAT}\s+)?(?P<obj>{_OBJ_PAT})\s+to\s+(?P<recip>{_AGENT_PAT}|[Hh]im|[Hh]er|[Tt]hem)"
+        r"(?:,\s*who\s+(?:later\s+)?(?P<rel_verb>gave|gives|handed|hands|lent|lends|passed|passes|sold|sells)\s+"
+        rf"(?:{_DET_PAT}\s+|it\s+)?to\s+(?P<rel_recip>{_AGENT_PAT}))?(?=\s*[.,;!?\n]|$)",
     )
     _POSSESS = re.compile(
         rf"\b(?P<holder>{_AGENT_PAT})\s+(?:has|had|owns|owned|holds|held|keeps|kept)\s+"
@@ -53,10 +55,22 @@ class OwnershipTransferReasoner:
                 return last_agent
             return t
 
+        initial_owner: Dict[str, str] = {}
+
         for s in sents:
             if s.endswith("?"):
                 continue
-            matched = False
+            # Handle possessive intro first so "Arun owned a guitar. He gave it to Dev..." binds He -> Arun
+            mp = self._POSSESS.search(s)
+            if mp:
+                holder = mp.group("holder").strip()
+                obj_p = _clean_obj(mp.group("obj"))
+                if obj_p:
+                    holders[obj_p] = holder
+                    initial_owner.setdefault(obj_p, holder)
+                    history.setdefault(obj_p, [])
+                    last_agent = holder
+                    last_obj = obj_p
             for pat in (self._GIVE_PREP, self._GIVE_DITRANS):
                 m = pat.search(s)
                 if m:
@@ -66,24 +80,18 @@ class OwnershipTransferReasoner:
                     if obj in {"it", "them", "that", "one"} and last_obj:
                         obj = last_obj
                     if obj:
-                        if obj not in history:
-                            history[obj] = []
+                        history.setdefault(obj, [])
+                        initial_owner.setdefault(obj, giver)
                         holders[obj] = recip
                         history[obj].append((giver, recip, m.group("verb").lower()))
                         last_agent = recip
                         last_obj = obj
-                        matched = True
+                        if pat is self._GIVE_PREP and m.groupdict().get("rel_recip"):
+                            r2 = m.group("rel_recip").strip()
+                            holders[obj] = r2
+                            history[obj].append((recip, r2, (m.group("rel_verb") or "gave").lower()))
+                            last_agent = r2
                         break
-            if not matched:
-                mp = self._POSSESS.search(s)
-                if mp:
-                    holder = mp.group("holder").strip()
-                    obj = _clean_obj(mp.group("obj"))
-                    if obj:
-                        holders[obj] = holder
-                        history.setdefault(obj, [])
-                        last_agent = holder
-                        last_obj = obj
 
         if not history:
             return None
@@ -107,15 +115,23 @@ class OwnershipTransferReasoner:
         chain = history.get(obj, [])
         cur = holders.get(obj)
 
-        if re.search(r"\bwho\s+(?:has|owns|holds|possesses)\b", q):
+        orig = initial_owner.get(obj) or (chain[0][0] if chain else cur)
+        asks_orig = bool(re.search(r"\b(?:originally|initially|first)\b", q))
+        asks_now = bool(re.search(r"\bwho\s+(?:currently\s+|now\s+|presently\s+)?(?:has|owns|holds|possesses)\b", q) or re.search(r"\bowns\s+it\s+now\b", q))
+
+        if asks_orig and asks_now and orig and cur:
+            seq = [chain[0][0]] + [step[1] for step in chain] if chain else [cur]
+            return f"**{orig}** owned the {obj} originally, and **{cur}** owns it now (transfer chain: {' → '.join(seq)})."
+
+        if asks_now:
             if chain:
                 seq = [chain[0][0]] + [step[1] for step in chain]
                 return f"**{cur}** has the {obj} now (transfer chain: {' → '.join(seq)})."
             if cur:
                 return f"**{cur}** has the {obj}."
 
-        if re.search(r"\bwho\s+(?:originally|initially|first)\s+had\b", q) and chain:
-            return f"**{chain[0][0]}** originally had the {obj} (before transferring it to {chain[0][1]})."
+        if asks_orig and orig:
+            return f"**{orig}** originally had the {obj}."
 
         m_before = re.search(r"\bwho\s+had\s+(?:the\s+)?[a-z0-9 _-]+\s+before\s+([A-Z][a-z]+)\b", q_sents[-1])
         if m_before and chain:

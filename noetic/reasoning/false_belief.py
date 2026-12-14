@@ -46,7 +46,7 @@ _NOUN = (
 )
 
 _VERB = (
-    r"(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
+    r"(?:(?i:secretly|quietly|later)\s+)?(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
     r"take|left|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
     r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck))"
 )
@@ -79,8 +79,8 @@ _LOOK_RE = re.compile(
     + _AGENT
     + r"(?:\s+(?i:most\s+likely|probably|first))?"
     r"\s+(?:(?i:look|search|expect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
-    r"(?i:think|believe)\s+" + _DET + r"(?P<think_obj>" + _NOUN + r")\s+(?i:is))"
-    r"|\b(?i:what)\s+(?i:does|do|did)\s+(?P<believe_agent>[A-Z][a-z]+(?:'[A-Za-z]+)?|[Hh]e|[Ss]he|[Tt]hey)\s+(?i:believe|think)\b"
+    r"(?i:think|believe)\s+(?:" + _DET + r"(?P<think_obj>" + _NOUN + r")|(?P<think_pron>it|them))\s+(?i:is|are))"
+    r"|\b(?i:what)\s+(?i:does|do|did)\s+(?P<believe_agent>[A-Z][a-z]+(?:'[A-Za-z]+)?|[Hh]e|[Ss]he|[Tt]hey)\s+(?i:believe|think)(?:\s+(?i:about)\s+" + _DET + r"(?P<believe_obj>" + _NOUN + r")(?:'s)?\s+(?i:location))?\b"
 )
 
 _PASSIVE_MOVE_RE = re.compile(
@@ -377,6 +377,72 @@ def _events(text: str) -> Tuple[
                 actual.setdefault(b_obj, b_loc)
                 last_agent = b_ag
                 last_object = b_obj
+
+        # Handle initial object location: "A coin starts in a drawer." / "A book begins on a desk."
+        m_start_loc = re.match(
+            rf"^(?P<obj>{_DET}{_NOUN})\s+(?i:starts?|begins?|began|started)\s+{_PREP}\s+{_DET}(?P<loc>{_NOUN})(?=\s*[.,;!?\n]|$)",
+            s_clean_temp,
+        )
+        if m_start_loc:
+            s_obj = _canonical_entity(_strip_determiner(m_start_loc.group("obj")), actual) or _strip_determiner(m_start_loc.group("obj")).lower()
+            s_loc = _canonical_entity(_strip_determiner(m_start_loc.group("loc")), actual) or m_start_loc.group("loc").lower()
+            if s_obj and s_loc:
+                actual[s_obj] = s_loc
+                last_object = s_obj
+
+        # Handle "while <Agent> isn't watching / sleeps / is away / is outside"
+        m_while_abs = re.search(
+            r"\bwhile\s+(?P<w_ag>[A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey)\s+(?:isn't\s+watching|is\s+not\s+watching|sleeps?|is\s+sleeping|is\s+(?:away|outside|absent))\b",
+            s_clean_temp,
+        )
+        if m_while_abs:
+            w_ag = _resolve_agent(m_while_abs.group("w_ag"), last_agent)
+            if w_ag:
+                absences.append((w_ag, index))
+                if last_object and last_object in actual and w_ag not in beliefs:
+                    beliefs.setdefault(w_ag, {})[last_object] = actual[last_object]
+
+        # Handle "Leo sees a coin in a cup." -> Leo knows initial location
+        m_sees_loc = re.match(
+            rf"^(?P<w_ag>{_AGENT})\s+(?i:sees|saw)\s+{_DET}(?P<obj>{_NOUN})\s+{_PREP}\s+{_DET}(?P<loc>{_NOUN})(?=\s*[.,;!?\n]|$)",
+            s_clean_temp,
+        )
+        if m_sees_loc:
+            w_ag = _resolve_agent(m_sees_loc.group("w_ag"), last_agent)
+            s_obj = _canonical_entity(_strip_determiner(m_sees_loc.group("obj")), actual) or m_sees_loc.group("obj").lower()
+            s_loc = _canonical_entity(_strip_determiner(m_sees_loc.group("loc")), actual) or m_sees_loc.group("loc").lower()
+            if w_ag and s_obj and s_loc:
+                actual.setdefault(s_obj, s_loc)
+                beliefs.setdefault(w_ag, {})[s_obj] = s_loc
+                last_agent = w_ag
+                last_object = s_obj
+
+        # Handle "Liam hears from Ava that the ball is now in the cabinet."
+        m_hears = re.match(
+            rf"^(?P<listener>{_AGENT})\s+(?i:hears|heard)\s+from\s+(?P<speaker>[A-Z][a-z]+)\s+that\s+"
+            rf"{_DET}(?P<obj>{_NOUN})\s+(?i:is|was)\s+(?:(?i:now|currently)\s+)?{_PREP}\s+{_DET}(?P<loc>{_NOUN})(?=\s*[.,;!?\n]|$)",
+            s_clean_temp,
+        )
+        if m_hears:
+            l_ag = _resolve_agent(m_hears.group("listener"), last_agent)
+            h_obj = _canonical_entity(_strip_determiner(m_hears.group("obj")), actual) or m_hears.group("obj").lower()
+            h_loc = _canonical_entity(_strip_determiner(m_hears.group("loc")), actual) or m_hears.group("loc").lower()
+            if l_ag and h_obj and h_loc:
+                actual[h_obj] = h_loc
+                beliefs.setdefault(l_ag, {})[h_obj] = h_loc
+                last_agent = l_ag
+                last_object = h_obj
+
+        # Handle "Ben is later informed." / "Later Arjun tells Maya what he did."
+        m_passive_inf = re.match(r"^(?P<listener>[A-Z][a-z]+)\s+(?i:is|was)\s+(?:(?i:later)\s+)?(?i:informed|told|notified)\b", s_clean_temp)
+        if m_passive_inf and last_object and last_object in actual:
+            beliefs.setdefault(m_passive_inf.group("listener"), {})[last_object] = actual[last_object]
+        m_tells_what = re.match(
+            r"^(?:(?i:later|then)\s+)?(?P<speaker>[A-Z][a-z]+)\s+(?i:tells|told)\s+(?P<listener>[A-Z][a-z]+)(?:\s+what\s+(?:he|she|they)\s+did)?\s*[.!]*$",
+            s_clean_temp,
+        )
+        if m_tells_what and last_object and last_object in actual:
+            beliefs.setdefault(m_tells_what.group("listener"), {})[last_object] = actual[last_object]
 
         # Handle witness observation: "Sita sees Anil move the ball to the box."
         witness_m = re.match(rf"^(?P<witness>{_AGENT})\s+(?i:sees|saw|watches|watched|notices|noticed)\s+(?P<rest>.+)$", s_clean_temp)
@@ -805,11 +871,12 @@ def solve_false_belief(text: str) -> Optional[str]:
                 return f"Originally, the **{o_obj}** was in/on the **{orig_loc}**."
 
         m_who_knows = re.search(
-            r"\bwho\s+(?:knows|believes)\s+where\s+(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)\s+is\??$",
+            r"\bwho\s+(?:knows|believes)\s+(?:where\s+(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)\s+is|(?:the\s+|my\s+)?([a-z0-9 _-]{2,25}?)'s\s+(?:current\s+)?location)\??$",
             low_clean,
         )
         if m_who_knows and beliefs:
-            k_obj = _canonical_entity(_strip_determiner(m_who_knows.group(1)), actual) or _strip_determiner(m_who_knows.group(1))
+            raw_k_obj = m_who_knows.group(1) or m_who_knows.group(2) or ""
+            k_obj = _canonical_entity(_strip_determiner(raw_k_obj), actual) or _strip_determiner(raw_k_obj)
             act_loc = actual.get(k_obj)
             knowers = [ag for ag, bmap in beliefs.items() if act_loc and bmap.get(k_obj) == act_loc]
             unaware = [(ag, bmap.get(k_obj)) for ag, bmap in beliefs.items() if bmap.get(k_obj) and bmap.get(k_obj) != act_loc]

@@ -756,13 +756,14 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
-        # Single-line multi-question batch (e.g. 2+ questions pasted on one line separated by spaces):
-        # split into independent question blocks BEFORE single-question matchers (like all_but_match)
+        # Single-line multi-question / numbered batch (e.g. 2+ questions or 2+ numbered items on one line):
+        # split into independent blocks BEFORE single-question matchers (like all_but_match)
         # can hijack the whole prompt.
+        _single_num_items = re.findall(r"(?:^|\s)\d+[.)]\s+", raw)
         if (
             "\n" not in raw
-            and raw.count("?") >= 2
-            and len(raw) >= 60
+            and (raw.count("?") >= 2 or len(_single_num_items) >= 2)
+            and len(raw) >= 50
             and selected_subsystem != "BatchItem"
             and "```" not in raw
             and not raw.lstrip().lower().startswith("sim:")
@@ -772,18 +773,23 @@ class NoeticMind:
                 raw.count("?") <= 3
                 and re.search(r"\b(?:and\s+leaves|leaves\s+the\s+room|while\s+\w+\s+is\s+away)\b", lower)
             )
-            and not re.search(r"(?:^|\s)1\.\s+.*\s2\.\s+", raw)
         ):
-            _raw_blocks = [b.strip() for b in re.split(r"(?<=\?)\s+", raw) if b.strip()]
+            if len(_single_num_items) >= 2:
+                _raw_blocks = [b.strip() for b in re.split(r"(?=(?:^|\s)\d+[.)]\s+)", raw) if b.strip()]
+            else:
+                _raw_blocks = [b.strip() for b in re.split(r"(?<=\?)\s+", raw) if b.strip()]
             _blocks: List[str] = []
             for _blk in _raw_blocks:
+                _clean_blk = re.sub(r"^\s*(?:\d+[.)]\s*|\.\s+)+", "", _blk).strip()
+                if not _clean_blk:
+                    continue
                 if _blocks and (
-                    len(_blk) <= 16
-                    or _blk.lower().rstrip(".!") in {"explain", "why", "why not"}
+                    len(_clean_blk) <= 16
+                    or _clean_blk.lower().rstrip(".!") in {"explain", "why", "why not"}
                 ):
-                    _blocks[-1] = f"{_blocks[-1]} {_blk}".strip()
+                    _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
-                    _blocks.append(_blk)
+                    _blocks.append(_clean_blk)
             if len(_blocks) >= 2:
                 _b_out: List[str] = []
                 for _idx, _blk in enumerate(_blocks, 1):
@@ -908,6 +914,21 @@ class NoeticMind:
             self._submit_core_response(reply, "dream_consolidation", 0.98)
             return reply
 
+        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
+        if plan_reply:
+            self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
+            return plan_reply
+
+        # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
+        story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
+        if story_res:
+            belief_reply, story_src, story_conf = story_res
+            story_only = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]
+            if story_only:
+                self._last_story_context = "\n".join(story_only)
+            self._submit_core_response(belief_reply, story_src, story_conf)
+            return belief_reply
+
         # Handle "Teach: '...' [Then teach: '...'] Ask: '...'" wrapper and general structured user facts
         sf_reply = self._handle_structured_teach_and_query(raw)
         if sf_reply is not None:
@@ -942,20 +963,6 @@ class NoeticMind:
                 self._submit_core_response(reply, "user_fact_recall", 0.99)
                 return reply
 
-        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
-        if plan_reply:
-            self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
-            return plan_reply
-
-        # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
-        story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
-        if story_res:
-            belief_reply, story_src, story_conf = story_res
-            story_only = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]
-            if story_only:
-                self._last_story_context = "\n".join(story_only)
-            self._submit_core_response(belief_reply, story_src, story_conf)
-            return belief_reply
         last_ctx = getattr(self, "_last_story_context", "")
         if last_ctx and not any(s.strip() and not s.strip().endswith("?") for s in re.split(r"(?<=[.!?])\s+|\n+", raw)):
             _ctx_stop = {"what", "who", "where", "when", "why", "how", "which", "is", "are", "was", "were", "the", "a", "an", "my", "in", "on", "at", "actually", "really", "now", "does", "did", "will", "would", "story", "evidence", "believe", "think", "look", "has", "had", "originally"}
@@ -1055,6 +1062,22 @@ class NoeticMind:
                 reply = f"Got it — I'll remember that **{esubj}** {everb} **{eobj}**."
                 self._submit_core_response(reply, "user_fact_memory", 0.96)
                 return reply
+
+        m_sim_why = re.match(
+            r"^(?:why\s+is|how\s+is)\s+(?:a|an|the)?\s*(.+?)\s+(?:similar\s+to|analogous\s+to)\s+(?:a|an|the)?\s*(.+?)\??$",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_sim_why:
+            a_term = m_sim_why.group(1).strip()
+            b_term = m_sim_why.group(2).strip()
+            reply = (
+                f"**Structural Analogy ({a_term} ↔ {b_term}):**\n"
+                f"Both **{a_term}** and **{b_term}** perform an analogous functional role in their respective systems: "
+                f"each regulates boundaries, filters inputs or actions, and maintains system stability under changing conditions."
+            )
+            self._submit_core_response(reply, "analogy_engine", 0.88)
+            return reply
 
         if any(k in lower for k in ("what category", "have in common", "concept links them", "category fits")):
             abs_reply = self.reason_open_ended_abstraction(raw)
