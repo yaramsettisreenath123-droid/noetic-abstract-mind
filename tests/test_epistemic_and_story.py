@@ -653,6 +653,41 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("security gate refusal", sec_out)
         self.assertEqual(m6.last_security_decision.lane, "SAFETY_REFUSAL")
 
+    def test_six_bugs_persistence_no_leak_hyphen_causal_wording(self):
+        # 1 & 6. Multi-message persistence & natural "lives in" wording
+        m = NoeticMind(test_mode=True)
+        m.converse("Vikram lives in Kochi.")
+        m.converse("Vikram has a silver bicycle.")
+        w_ans = m.converse("Where does Vikram live?")
+        self.assertIn("Kochi", w_ans)
+        self.assertNotIn("The vikram is in the kochi", w_ans)
+        self.assertIn("silver", m.converse("What colour is Vikram's bicycle?").lower())
+        m.converse("Nisha is Vikram's sister.")
+        self.assertIn("nisha", m.converse("Who is Vikram's sister?").lower())
+
+        m.converse("The bus departs at 6.")
+        m.converse("Correction: the bus departs at 7.")
+        self.assertIn("7", m.converse("When does the bus depart?").lower())
+
+        # 3 & 4. Plain comparative statements stored with "Got it", hyphenated property syllogism
+        c_ack = m.converse("Ritu is older than Manu.").lower()
+        self.assertIn("got it", c_ack)
+        m.converse("Manu is older than Tara.")
+        self.assertIn("ritu", m.converse("Who is the oldest?").lower())
+
+        m.converse("All reptiles are cold-blooded.")
+        m.converse("A gecko is a reptile.")
+        self.assertIn("yes", m.converse("Is a gecko cold-blooded?").lower())
+
+        # 2 & 5. Causal chain across separate messages without leaking previous turn's answer
+        m.converse("Wind makes dust rise.")
+        m.converse("Rising dust makes the air hazy.")
+        why_ans = m.converse("Why is the air hazy?").lower()
+        self.assertIn("wind", why_ans)
+        self.assertIn("dust", why_ans)
+        self.assertNotIn("oldest", why_ans)
+        self.assertIn("probably not", m.converse("If there was no wind, would the dust rise?").lower())
+
 
 if __name__ == "__main__":
     unittest.main()
