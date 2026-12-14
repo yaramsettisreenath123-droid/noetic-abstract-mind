@@ -805,8 +805,53 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
 
         # 6. Working Memory UI CSS stacks items one per line (flex-direction: column)
         import os
-        ui_html = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "noetic", "ui", "index.html"), encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "noetic", "ui", "index.html"), encoding="utf-8") as f:
+            ui_html = f.read()
         self.assertIn("flex-direction: column", ui_html)
+
+    def test_name_trace_typo_python_and_opinion(self):
+        from noetic.language.word_meaning import normalize_messy_text
+
+        # 1. Name parser stops before trailing question phrases & repairs dirty stored name
+        m1 = NoeticMind(test_mode=True)
+        r_name = m1.converse("i am sreenath what is my name?")
+        self.assertEqual(m1.language.dialogue_state.get("user_name"), "Sreenath")
+        self.assertIn("Sreenath", r_name)
+        m1.language.dialogue_state["user_name"] = "Sreenath What Is My Name"
+        r_q = m1.converse("what is my name?")
+        self.assertIn("Sreenath", r_q)
+        self.assertNotIn("What Is My Name", r_q)
+        self.assertEqual(m1.language.dialogue_state.get("user_name"), "Sreenath")
+
+        # 2. Trace and confidence reset each turn (no stale WEATHER_FORECAST or 21%)
+        m2 = NoeticMind.create_preloaded(name="TraceTest")
+        m2.converse("weather in Bengaluru?")
+        m2.last_confidence = 0.21
+        m2.last_reasoning_trace = ["WEATHER_FORECAST: stale"]
+        r_time = m2.converse("what is tehe time")
+        self.assertIn("currently", r_time.lower())
+        self.assertEqual(m2.last_reasoning_trace, [])
+        self.assertNotAlmostEqual(m2.last_confidence or 0.0, 0.21, places=2)
+
+        # 3. Edit-distance typo tolerance before intent detection
+        self.assertEqual(normalize_messy_text("what is tehe time"), "what is the time")
+        self.assertEqual(normalize_messy_text("what think about python lauange"), "what think about python language")
+        self.assertEqual(normalize_messy_text("craete a code for calculater"), "create a code for calculator")
+
+        # 4. "what think about python language" answers from Python/programming knowledge
+        r_py = m2.converse("what think about python lauange")
+        self.assertNotIn("don't know", r_py.lower())
+        self.assertIn("programming language", r_py.lower())
+
+        # 5. Opinion questions: "I don't know" when no facts; subjective + facts when facts exist
+        m5 = NoeticMind(test_mode=True)
+        r_op_empty = m5.converse("is Virat Kohli the greatest batsman?")
+        self.assertIn("don't know", r_op_empty.lower())
+        m5.converse("Remember that Virat Kohli is an Indian cricketer.")
+        r_op_facts = m5.converse("is Virat Kohli the greatest batsman?")
+        self.assertIn("subjective", r_op_facts.lower())
+        self.assertIn("indian cricketer", r_op_facts.lower())
+        self.assertIn("can't pick a winner", r_op_facts.lower())
 
 
 if __name__ == "__main__":

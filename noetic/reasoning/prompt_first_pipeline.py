@@ -75,16 +75,28 @@ class PromptFirstPipeline:
         t0 = time.perf_counter()
         mind = self.mind
         text = user_text or ""
+        if (
+            text
+            and not text.lstrip().lower().startswith("sim:")
+            and "```" not in text
+            and "http://" not in text
+            and "https://" not in text
+            and ":\\" not in text
+        ):
+            from ..language.word_meaning import normalize_messy_text
+            text = normalize_messy_text(text)
         low = text.lower()
         stages: List[str] = []
         if hasattr(mind, "beliefs"):
             mind.beliefs.begin_turn()
         if hasattr(mind, "working_context"):
             mind.working_context.begin_turn(text)
-        # Retrieval trace is per-turn state; clear it so a previous turn's
-        # answer source can never be mistaken for this turn's.
+        # Retrieval trace, reasoning trace, and confidence are per-turn state;
+        # clear them so a previous turn's values never leak into this turn.
         if getattr(mind, "language", None) is not None:
             mind.language.last_retrieval_trace = None
+        mind.last_reasoning_trace = []
+        mind.last_confidence = None
 
         # Stage 1: Security Gate & Influence Verification
         mind.reset_participation_audit()
@@ -225,12 +237,12 @@ class PromptFirstPipeline:
             mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
         mind.cognitive_critic.observe_user_input(text)
         candidate = mind.dispatch_user_turn(
-            user_text,
+            text,
             selected_subsystem=selected_sub,
             lane=sec.lane,
         )
         if candidate is None:
-            candidate = mind.language.converse(user_text)
+            candidate = mind.language.converse(text)
         if hasattr(mind, "working_context"):
             proposed = mind.working_context.response_candidate
             if proposed is None or proposed.text != candidate:
@@ -338,7 +350,11 @@ class PromptFirstPipeline:
             and not is_grounded_followup
             and not is_dedicated_reasoning
             and not is_reasoned_answer
-            and getattr(mind, "_last_core_source", "") != "structured_user_facts"
+            and getattr(mind, "_last_core_source", "") not in {
+                "structured_user_facts",
+                "system_clock",
+                "subjective_opinion_handler",
+            }
             and not is_response_relevant(text, final_out)
         ):
             final_out = (
@@ -433,13 +449,16 @@ class PromptFirstPipeline:
                             "semantic_lattice", str(candidate[0]), float(candidate[1])
                         )
             mind.working_context.sync_beliefs(mind.beliefs.snapshot(limit=8))
+            final_conf = (
+                getattr(unc, "calibrated_confidence", None)
+                if unc is not None else eval_res.confidence
+            ) or eval_res.confidence
+            if getattr(mind, "last_confidence", None) is None:
+                mind.last_confidence = round(float(final_conf), 3)
             mind.working_context.finish_turn(
                 final_out,
                 critic_verdict=eval_res.verdict,
-                confidence=(
-                    getattr(unc, "calibrated_confidence", None)
-                    if unc is not None else eval_res.confidence
-                ) or eval_res.confidence,
+                confidence=final_conf,
             )
             stages.append("working_context_update")
         if hasattr(mind, "central_think_and_decide"):

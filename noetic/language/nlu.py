@@ -258,8 +258,8 @@ class NaturalLanguageCortex:
         clean = str(text or "").strip()
         return bool(
             re.match(
-                r"^(?:i\s+(?:am|'m|im)\s+|my\s+name\s+is\s+|call\s+me\s+)"
-                r"[a-z][a-z\s'-]{1,40}[.!]*$",
+                r"^(?:i\s+(?:am|'m|im)\s+|my\s+name\s+is\s+|call\s+me\s+|name's\s+)"
+                r"[a-z][a-z\s',-]{1,60}[.!?]*$",
                 clean,
                 re.IGNORECASE,
             )
@@ -471,7 +471,7 @@ class NaturalLanguageCortex:
         # turning them into a concept-explanation answer.
         identity = re.match(
             r"^(?:i\s+am|i'm|im|my\s+name\s+is|call\s+me|name's)\s+"
-            r"([a-z][a-z\s'-]{1,40}?)\s*[.!]*$",
+            r"([a-z][a-z\s',-]{1,60}?)\s*[.!?]*$",
             lower,
         )
         if identity and not re.search(
@@ -479,7 +479,7 @@ class NaturalLanguageCortex:
             identity.group(1),
         ):
             raw_name = re.split(
-                r"\b(?:what|who|where|when|why|how|and|but)\b|\?",
+                r"[,;]|\b(?:what|who|where|when|why|how|tell|can|do|is|are|and|but)\b|\?",
                 identity.group(1),
                 maxsplit=1,
                 flags=re.IGNORECASE,
@@ -540,6 +540,19 @@ class NaturalLanguageCortex:
         if name_query:
             state = getattr(self, "dialogue_state", {}) or {}
             name = state.get("user_name")
+            if isinstance(name, str) and name.strip():
+                cleaned_name = re.split(
+                    r"[,;]|\b(?:what|who|where|when|why|how|tell|can|do|is|are|and|but)\b|\?",
+                    name,
+                    maxsplit=1,
+                    flags=re.IGNORECASE,
+                )[0].strip(" .!?,;:").title()
+                if cleaned_name and cleaned_name != name:
+                    state["user_name"] = cleaned_name
+                    name = cleaned_name
+                    workspace = getattr(self.mind, "working_context", None)
+                    if workspace is not None:
+                        workspace.dialogue_state = state
             if name:
                 return self._record_turn(text, f"Your name is **{name}**.")
             return self._record_turn(

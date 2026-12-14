@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, Optional, Set, Tuple
+from typing import Dict, Iterable, Optional, Set, Tuple
 
 # Bidirectional state/adjective opposites (including phrasal states).
 _RAW_OPPOSITE_PAIRS: Tuple[Tuple[str, str], ...] = (
@@ -249,36 +249,47 @@ _SHORT_FORM_MAP: Dict[str, str] = {
     "whats": "what's",
     "whos": "who's",
     "wheres": "where's",
-    "craete": "create",
-    "crete": "create",
-    "calculater": "calculator",
-    "calclator": "calculator",
 }
 
 _TYPO_VOCAB: Tuple[str, ...] = (
-    "where", "which", "beneath", "underneath", "inside", "behind", "beside",
+    "the", "what", "where", "when", "who", "which", "why", "how",
+    "time", "weather", "forecast", "language", "python", "programming",
+    "calculator", "create", "write", "generate", "make", "build", "code",
+    "program", "automatic", "chess", "think", "about", "explain", "name",
+    "tell", "greatest", "best", "worst", "batsman", "cricket",
+    "beneath", "underneath", "inside", "behind", "beside",
     "above", "below", "between", "against", "around", "across", "toward",
-    "towards", "within", "suppose", "because", "actually",
+    "towards", "within", "suppose", "because", "actually", "tomorrow",
+    "today", "yesterday",
 )
 
 
-def _edit_dist_1(a: str, b: str) -> bool:
-    if abs(len(a) - len(b)) > 1:
-        return False
-    if len(a) == len(b):
-        diffs = [i for i, (c1, c2) in enumerate(zip(a, b)) if c1 != c2]
-        if len(diffs) == 1:
-            return True
-        if len(diffs) == 2 and diffs[1] == diffs[0] + 1:
-            i, j = diffs
-            return a[i] == b[j] and a[j] == b[i]
-        return False
-    if len(a) < len(b):
-        a, b = b, a
-    for i in range(len(a)):
-        if a[:i] + a[i + 1 :] == b:
-            return True
-    return False
+def _damerau_levenshtein(a: str, b: str, max_dist: int = 2) -> int:
+    la, lb = len(a), len(b)
+    if abs(la - lb) > max_dist:
+        return max_dist + 1
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        row_min = max_dist + 1
+        for j in range(1, lb + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            val = min(
+                d[i - 1][j] + 1,
+                d[i][j - 1] + 1,
+                d[i - 1][j - 1] + cost,
+            )
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                val = min(val, d[i - 2][j - 2] + 1)
+            d[i][j] = val
+            if val < row_min:
+                row_min = val
+        if row_min > max_dist and i < la:
+            pass
+    return d[la][lb]
 
 
 _COMMON_SAFE_WORDS: Set[str] = {
@@ -287,13 +298,58 @@ _COMMON_SAFE_WORDS: Set[str] = {
     "should", "think", "thing", "place", "house", "world", "check", "found",
     "moved", "table", "chair", "shelf", "stand", "floor", "never", "still",
     "first", "third", "bench", "couch", "trunk", "chest", "pouch", "watch",
+    "them", "then", "they", "than", "that", "this", "here", "were", "with",
+    "from", "have", "will", "your", "does", "done", "live", "life", "like",
+    "love", "work", "word", "take", "give", "know", "show", "find", "look",
+    "read", "book", "list", "test", "chat", "user", "help", "good", "fine",
+    "true", "some", "more", "most", "many", "much", "very", "only", "also",
+    "just", "even", "into", "onto", "near", "next", "last", "each", "both",
+    "such", "same", "else", "well", "high", "long", "deep", "wide", "tall",
+    "fast", "slow", "cold", "warm", "dark", "full", "open", "shut", "turn",
+    "says", "said", "told", "left", "puts", "seen", "tree", "free", "play",
+    "game", "city", "area", "team", "year", "part", "real", "case", "week",
+    "fact", "plan", "step", "idea", "mind", "goal", "rule", "line", "mean",
+    "need", "want", "feel", "seem", "keep", "hold", "come", "came", "goes",
+    "went", "used", "uses", "made", "for", "and", "are", "but", "not", "you",
+    "all", "can", "had", "her", "was", "one", "our", "out", "day", "get",
+    "has", "him", "his", "how", "man", "new", "now", "old", "see", "two",
+    "way", "who", "boy", "did", "its", "let", "put", "say", "she", "too",
+    "use", "may", "ask", "big", "end", "far", "off", "own", "run", "set",
+    "try", "yes", "yet", "any", "eat", "sit", "top", "box", "car", "key",
+    "red", "blue", "bag", "dog", "cat", "hat", "pen", "cup", "map", "bus",
+    "van", "jar", "toy", "fox", "owl", "rat", "cow", "hen", "bee", "ant",
 }
 
 
-def normalize_messy_text(text: str) -> str:
-    """Normalize short forms, missing apostrophes, and 1-char typos in structural words."""
+_KNOWN_WORD_CACHE: Dict[str, bool] = {}
+
+
+def _is_known_english_word(word: str) -> bool:
+    if word in _COMMON_SAFE_WORDS:
+        return True
+    cached = _KNOWN_WORD_CACHE.get(word)
+    if cached is not None:
+        return cached
+    known = False
+    try:
+        from nltk.corpus import wordnet as wn
+        known = bool(wn.synsets(word))
+    except Exception:
+        known = False
+    _KNOWN_WORD_CACHE[word] = known
+    return known
+
+
+def normalize_messy_text(text: str, extra_vocab: Optional[Iterable[str]] = None) -> str:
+    """Normalize short forms, missing apostrophes, and edit-distance typos in query/structural words."""
     if not text:
         return text
+    base_vocab: Set[str] = set(_TYPO_VOCAB)
+    vocab: Set[str] = set(_TYPO_VOCAB)
+    if extra_vocab:
+        for item in extra_vocab:
+            for w in re.findall(r"[a-z]{4,16}", str(item or "").lower()):
+                vocab.add(w)
 
     def _fix_tok(m: re.Match) -> str:
         tok = m.group(0)
@@ -301,10 +357,38 @@ def normalize_messy_text(text: str) -> str:
         if low in _SHORT_FORM_MAP:
             rep = _SHORT_FORM_MAP[low]
             return rep.title() if tok[0].isupper() else rep
-        if len(low) >= 5 and low not in _TYPO_VOCAB and low not in _COMMON_SAFE_WORDS and low.isalpha():
-            matches = [v for v in _TYPO_VOCAB if _edit_dist_1(low, v)]
-            if len(matches) == 1:
-                rep = matches[0]
+        if len(low) < 3 or low in vocab or _is_known_english_word(low) or not low.isalpha():
+            return tok
+        # Preserve mid-sentence capitalized proper nouns (e.g. names/places).
+        if tok[0].isupper() and not tok.isupper() and m.start() > 0:
+            return tok
+        search_vocab = vocab if tok.islower() else base_vocab
+        max_dist = 2 if len(low) >= 7 else 1
+        scored = []
+        for v in search_vocab:
+            if len(low) <= 4 and (abs(len(low) - len(v)) > 1 or v[0] != low[0]):
+                continue
+            cand_max = max_dist
+            if (
+                len(low) >= 7
+                and v[0] == low[0]
+                and v[-1] == low[-1]
+                and abs(len(low) - len(v)) <= 1
+                and len(set(low) & set(v)) >= len(set(v)) - 1
+            ):
+                cand_max = 3
+            elif max_dist == 2 and abs(len(low) - len(v)) <= 2 and v[0] != low[0]:
+                # Only allow dist=2 when the first character matches.
+                cand_max = 1
+            dist = _damerau_levenshtein(low, v, cand_max)
+            if dist <= cand_max:
+                scored.append((dist, v))
+        if scored:
+            scored.sort(key=lambda x: x[0])
+            best_dist = scored[0][0]
+            best_matches = [v for d, v in scored if d == best_dist]
+            if len(best_matches) == 1:
+                rep = best_matches[0]
                 return rep.title() if tok[0].isupper() else rep
         return tok
 

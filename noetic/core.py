@@ -1404,6 +1404,98 @@ class NoeticMind:
             self._submit_core_response(reply, "profile_location", 0.99)
             return reply
 
+        think_about_match = re.match(
+            r"^(?:what\s+(?:do\s+you\s+)?think\s+about|what(?:'s|\s+is)\s+your\s+(?:opinion|view|take)\s+(?:on|about))\s+(.+?)\s*[?!.]*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if think_about_match:
+            target = think_about_match.group(1).strip()
+            if target.lower() not in {"me", "yourself", "you", "us"}:
+                raw = f"tell me about {target}"
+                lower = raw.lower()
+
+        opinion_match = re.match(
+            r"^(?:is|are|was|were|who\s+is|what\s+is|which\s+is)\b.*\b"
+            r"(?:greatest|best|worst|finest|superior|better\s+than|most\s+popular|"
+            r"most\s+famous|most\s+important|favorite|favourite)\b",
+            lower,
+        )
+        if opinion_match and not self.language.is_meta_introspection(raw):
+            stop = {
+                "is", "are", "was", "were", "the", "a", "an", "who", "what",
+                "which", "in", "on", "of", "for", "to", "than", "ever", "all",
+                "time", "greatest", "best", "worst", "finest", "superior",
+                "better", "most", "popular", "famous", "important", "favorite",
+                "favourite", "all-time",
+            }
+            terms = [t for t in re.findall(r"[a-z0-9]+", lower) if t not in stop and len(t) >= 2]
+            found_facts: List[str] = []
+            seen_f: set = set()
+            if terms:
+                # 1. Active structured beliefs
+                if hasattr(self, "beliefs"):
+                    for b in self.beliefs.snapshot(limit=100):
+                        if isinstance(b, dict):
+                            if b.get("status", "active") != "active":
+                                continue
+                            b_text = f"{b.get('subject', '')} {b.get('predicate', '')} {b.get('object', '')} {b.get('note', '')}".lower()
+                            stmt = str(b.get("note", "") or f"{b.get('subject', '')} {str(b.get('predicate', '')).replace('_', ' ')} {b.get('object', '')}").strip()
+                        else:
+                            if getattr(b, "status", "active") != "active":
+                                continue
+                            b_text = f"{b.subject} {b.predicate} {b.object} {getattr(b, 'note', '')}".lower()
+                            stmt = getattr(b, "note", "") or f"{b.subject} {b.predicate.replace('_', ' ')} {b.object}"
+                        if stmt and any(re.search(rf"\b{re.escape(t)}\b", b_text) for t in terms):
+                            if stmt.lower() not in seen_f:
+                                seen_f.add(stmt.lower())
+                                found_facts.append(stmt)
+                # 1b. World state epistemic claims
+                if hasattr(self, "world_state") and isinstance(getattr(self.world_state, "beliefs", None), dict):
+                    for wb in self.world_state.beliefs.values():
+                        if isinstance(wb, dict):
+                            claim_txt = str(wb.get("claim", "")).strip()
+                            if claim_txt and any(re.search(rf"\b{re.escape(t)}\b", claim_txt.lower()) for t in terms):
+                                if claim_txt.lower() not in seen_f:
+                                    seen_f.add(claim_txt.lower())
+                                    found_facts.append(claim_txt)
+                # 2. Structured user facts in dialogue_state
+                sfacts = (self.language.dialogue_state.get("structured_facts") or {}) if hasattr(self, "language") else {}
+                for meta in sfacts.values():
+                    if isinstance(meta, dict):
+                        disp = str(meta.get("disp", "")).strip()
+                        if disp and any(re.search(rf"\b{re.escape(t)}\b", disp.lower()) for t in terms):
+                            if disp.lower() not in seen_f:
+                                seen_f.add(disp.lower())
+                                found_facts.append(disp)
+                # 3. Semantic lattice concepts (non-provenance/evidence)
+                if hasattr(self, "memory") and hasattr(self.memory, "lattice"):
+                    for node in self.memory.lattice.all_nodes():
+                        dom = (getattr(node, "domain", "") or "").lower()
+                        if dom in {"provenance", "epistemic_evidence"}:
+                            continue
+                        lbl = str(getattr(node, "label", "") or "")
+                        if any(re.search(rf"\b{re.escape(t)}\b", lbl.lower()) for t in terms):
+                            defn = str(getattr(node, "definition", "") or "").strip()
+                            entry = f"{lbl}: {defn}" if defn else lbl
+                            if entry.lower() not in seen_f:
+                                seen_f.add(entry.lower())
+                                found_facts.append(entry)
+            if found_facts:
+                reply = (
+                    "That's a **subjective** question, so I can't pick a winner or declare one the best.\n\n"
+                    "**Stored facts I have:**\n"
+                    + "\n".join(f"- {f}" for f in found_facts[:5])
+                )
+                self._submit_core_response(reply, "subjective_opinion_handler", 0.78)
+                return reply
+            reply = (
+                "I don't know — that's a subjective question, and I don't have any "
+                "stored facts about it in my local memory."
+            )
+            self._submit_core_response(reply, "subjective_opinion_handler", 0.35)
+            return reply
+
         # Ordinary factual questions must be answerable from the knowledge that
         # is already loaded locally.  Without this path the dispatcher returned
         # None, the thought pipeline produced a general conceptual overview, and
@@ -1424,6 +1516,17 @@ class NoeticMind:
             and not self.language.is_meta_introspection(raw)
             and not self.language.is_ambiguous_term(raw)
         ):
+            if lower.startswith("tell me about "):
+                topic = raw[14:].strip(" ?!.")
+                topic_low = topic.lower()
+                from .language import disambiguation as _disamb
+                for term, senses in _disamb.SENSES.items():
+                    if re.search(rf"\b{re.escape(term)}\b", topic_low):
+                        for sense in senses:
+                            if any(re.search(rf"\b{re.escape(kw)}\b", topic_low) for kw in sense.get("keywords", ())):
+                                reply = f"**{term.title()} ({sense['label']}):** {sense['detail']}."
+                                self._submit_core_response(reply, "grounded_local_knowledge", 0.92)
+                                return reply
             grounded = self.language._grounded_qa_reply(raw)
             if grounded is None:
                 grounded = self.language._memory_reply(raw, lower)
@@ -1754,6 +1857,7 @@ class NoeticMind:
         # correct core answer merely because it shares few surface words with
         # the question (e.g. a calculator result or a retrieved fact).
         self._last_core_source = source
+        self.last_confidence = float(confidence)
         if hasattr(self, "working_context"):
             self.working_context.propose_response(
                 reply,
