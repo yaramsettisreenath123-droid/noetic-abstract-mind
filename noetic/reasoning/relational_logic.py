@@ -946,6 +946,39 @@ class RelationalLogicEngine:
                     "answer": f"**No** — the {subj_c} is {actual_state} (not {cond_state}), so the condition was not met.",
                 }
 
+        # 15b. 2-Hop Causal Chain & Causal Counterfactual ("Rain makes the road wet. Wet roads are slippery.")
+        m_c2 = re.search(
+            r"\b([a-z][a-z0-9 _-]{2,25}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})[.!]*\s+"
+            r"(?:[a-z]+\s+)*?\3\s+\2s?\s+(?:is|are)\s+([a-z][a-z0-9_-]{2,20})\b",
+            low,
+            flags=re.DOTALL,
+        )
+        if m_c2:
+            c_cause, c_target, c_s1, c_s2 = (
+                m_c2.group(1).strip(),
+                m_c2.group(2).strip(),
+                m_c2.group(3).strip(),
+                m_c2.group(4).strip(),
+            )
+            if re.search(rf"\bwhy\b.*\b{re.escape(c_target)}\b.*\b{re.escape(c_s2)}\b", low, flags=re.DOTALL):
+                self.solved_count += 1
+                return {
+                    "kind": "causal_chain_2hop",
+                    "answer": f"**{c_cause.title()}** makes the {c_target} **{c_s1}**, and **{c_s1}** {c_target}s are **{c_s2}**.",
+                }
+        m_c_neg = re.search(
+            r"\b([a-z][a-z0-9_-]{2,25})\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b"
+            r"[\s\S]*?\bif\s+(?:it\s+)?did\s+not\s+\1\b[\s\S]*?\bwould\s+(?:the\s+)?\2\s+be\s+\3\?",
+            low,
+        )
+        if m_c_neg:
+            c_cause, c_target, c_s1 = m_c_neg.group(1).strip(), m_c_neg.group(2).strip(), m_c_neg.group(3).strip()
+            self.solved_count += 1
+            return {
+                "kind": "causal_counterfactual",
+                "answer": f"**Not from {c_cause}** — {c_cause} is the stated cause of the {c_target} being {c_s1} (though another cause could still make it {c_s1}).",
+            }
+
         # 16. Animacy-guided pronoun disambiguation ("The man gave the dog a bone. It was happy. Who was happy?")
         m_anim = re.search(
             r"\bthe\s+([a-z]+)\s+(?:gave|handed|fed|showed)\s+the\s+([a-z]+)\s+[^.]+\.\s+it\s+was\s+([a-z]+)\.\s+who\s+was\s+\3\?",

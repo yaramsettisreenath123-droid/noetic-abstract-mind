@@ -338,6 +338,7 @@ class PromptFirstPipeline:
             and not is_grounded_followup
             and not is_dedicated_reasoning
             and not is_reasoned_answer
+            and getattr(mind, "_last_core_source", "") != "structured_user_facts"
             and not is_response_relevant(text, final_out)
         ):
             final_out = (

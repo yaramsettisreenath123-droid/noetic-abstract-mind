@@ -201,6 +201,17 @@ def arbitrate_candidate(
     cand_terms = {_fact_term(w) for w in cand_words}
     if not _key_terms_covered(subj_terms, cand_terms):
         return False
+    # If the question explicitly names a subject entity (e.g. "Does a sparrow...", "Where does Priya..."),
+    # that subject must appear in the candidate so generic word overlap cannot leak unrelated facts.
+    m_qsubj = re.match(
+        r"^(?:does|do|did|is|are|was|were|has|have|can|where\s+(?:does|did|is|are)|what\s+(?:is|are|color|colour)\s+)"
+        r"(?:a|an|the|my)?\s*([a-z][a-z0-9_-]{2,25})(?:'s)?\b",
+        user_text.strip().lower(),
+    )
+    if m_qsubj:
+        q_ent = _fact_term(m_qsubj.group(1))
+        if q_ent not in stopwords and q_ent not in cand_terms:
+            return False
     if "coding" in subj_terms and "encoding" in cand_words and "coding" not in cand_words:
         return False
     if not _matches_answer_type(user_text.lower(), candidate):

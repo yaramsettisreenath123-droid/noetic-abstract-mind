@@ -576,6 +576,36 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(arch_map["integration"]["all_peer_linked"])
         self.assertTrue(any(c.component == "governance" for c in m.self_awareness.important_changes))
 
+    def test_structured_teach_ask_corrections_and_2hop_causal(self):
+        # 1. Teach/Ask wrapper, city paraphrases, color/relation, negative unknown
+        m = NoeticMind(test_mode=True)
+        r1 = m.converse('Teach: "Karan lives in Jaipur. Karan has a blue scooter." Ask: "Where does Karan live?"').lower()
+        self.assertIn("jaipur", r1)
+        self.assertIn("blue", m.converse("What colour is Karan's scooter?").lower())
+        self.assertIn("jaipur", m.converse("Tell me Karan's city.").lower())
+        self.assertIn("jaipur", m.converse("Which place is Karan staying in?").lower())
+        self.assertIn("jaipur", m.converse("karan location??").lower())
+        self.assertIn("anita", m.converse('Teach: "Anita is Karan\'s cousin." Ask: "Who is Karan\'s cousin?"').lower())
+        self.assertIn("i don't know", m.converse("Where does Anita live?").lower())
+        self.assertNotIn("jaipur", m.converse("Where does Anita live?").lower())
+        self.assertIn("no", m.converse("Does Karan have a boat?").lower())
+
+        # 2. Schedule correction + "How sure are you?"
+        m2 = NoeticMind(test_mode=True)
+        ans_corr = m2.converse('Teach: "The clinic opens at 8." Then teach: "Correction: the clinic opens at 9." Ask: "When does the clinic open?"').lower()
+        self.assertIn("9", ans_corr)
+        sure = m2.converse("How sure are you?").lower()
+        self.assertIn("95%", sure)
+        self.assertIn("correction", sure)
+
+        # 3. 2-hop causal chain & causal counterfactual
+        m3 = NoeticMind(test_mode=True)
+        c_why = m3.converse('Teach: "Frost makes the pavement icy. Icy pavements are hazardous." Ask: "Why might the pavement be hazardous?"').lower()
+        self.assertIn("frost", c_why)
+        self.assertIn("icy", c_why)
+        c_cf = m3.converse("If it did not frost, would the pavement be icy?").lower()
+        self.assertIn("not from frost", c_cf)
+
 
 if __name__ == "__main__":
     unittest.main()

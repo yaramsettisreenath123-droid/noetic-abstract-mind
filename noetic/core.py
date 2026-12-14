@@ -726,6 +726,12 @@ class NoeticMind:
             self._submit_core_response(reply, "dream_consolidation", 0.98)
             return reply
 
+        # Handle "Teach: '...' [Then teach: '...'] Ask: '...'" wrapper and general structured user facts
+        sf_reply = self._handle_structured_teach_and_query(raw)
+        if sf_reply is not None:
+            self._submit_core_response(sf_reply, "structured_user_facts", 0.96)
+            return sf_reply
+
         # Teach/recall "My <entity> is named/called <Name>" or "My <entity>'s name is <Name>" without hypotheticals overwriting it
         m_named = re.match(r"^\s*my\s+([a-z0-9 _-]{2,20}?)(?:\s+is\s+(?:named|called)|'s\s+name\s+is)\s+([A-Za-z][A-Za-z0-9_-]{1,25})[.!]*$", raw, flags=re.IGNORECASE)
         if m_named:
@@ -1394,6 +1400,187 @@ class NoeticMind:
                 )
                 return grounded
 
+        return None
+
+    def _ingest_structured_fact_sentence(self, sent: str) -> bool:
+        """Store general user-taught facts (location, possession/attribute, relation, schedule/correction)."""
+        s = re.sub(r'^["\'\s]+|["\'\s]+$', "", (sent or "").strip())
+        if not s or s.endswith("?"):
+            return False
+        is_corr = bool(re.match(r"^(?:correction|actually|update)\s*:\s*", s, flags=re.IGNORECASE))
+        s = re.sub(r"^(?:correction|actually|update)\s*:\s*", "", s, flags=re.IGNORECASE).strip()
+        facts = self.language.dialogue_state.setdefault("structured_facts", {})
+        stored = False
+
+        m_live = re.match(r"^(?:the\s+)?([A-Z][a-zA-Z0-9_-]{1,25})\s+lives\s+in\s+([A-Za-z][A-Za-z0-9 _-]{1,30}?)[.!]*$", s)
+        if m_live:
+            who, place = m_live.group(1).strip(), m_live.group(2).strip()
+            meta = {"val": place, "conf": 0.92, "disp": f"{who} lives in {place}"}
+            facts[(who.lower(), "location")] = meta
+            self.language.dialogue_state["last_fact_meta"] = meta
+            stored = True
+
+        m_has_adj = re.match(r"^(?:the\s+)?([A-Z][a-zA-Z0-9_-]{1,25})\s+has\s+(?:a|an)\s+([a-z]{2,20})\s+([a-z]{2,25})[.!]*$", s)
+        if m_has_adj:
+            who, adj, noun = m_has_adj.group(1).strip(), m_has_adj.group(2).lower(), m_has_adj.group(3).lower()
+            has_set = facts.setdefault((who.lower(), "has"), {"items": [], "who": who})
+            if noun not in has_set["items"]:
+                has_set["items"].append(noun)
+            meta = {"val": adj, "conf": 0.92, "disp": f"{who}'s {noun} is {adj}"}
+            facts[(f"{who.lower()}'s {noun}", "attr")] = meta
+            self.language.dialogue_state["last_fact_meta"] = meta
+            stored = True
+        else:
+            m_has = re.match(r"^(?:the\s+)?([A-Z][a-zA-Z0-9_-]{1,25})\s+has\s+(?:a|an)\s+([a-z]{2,25})[.!]*$", s)
+            if m_has:
+                who, noun = m_has.group(1).strip(), m_has.group(2).lower()
+                has_set = facts.setdefault((who.lower(), "has"), {"items": [], "who": who})
+                if noun not in has_set["items"]:
+                    has_set["items"].append(noun)
+                self.language.dialogue_state["last_fact_meta"] = {"val": noun, "conf": 0.92, "disp": f"{who} has a {noun}"}
+                stored = True
+
+        m_rel = re.match(r"^([A-Z][a-zA-Z0-9_-]{1,25})\s+is\s+([A-Z][a-zA-Z0-9_-]{1,25})'s\s+([a-z]{2,25})[.!]*$", s)
+        if m_rel:
+            a, b, rel = m_rel.group(1).strip(), m_rel.group(2).strip(), m_rel.group(3).lower()
+            meta = {"val": a, "conf": 0.92, "disp": f"{a} is {b}'s {rel}"}
+            facts[(b.lower(), f"rel:{rel}")] = meta
+            self.language.dialogue_state["last_fact_meta"] = meta
+            stored = True
+
+        m_sched = re.match(r"^(?:the\s+)?([a-z][a-z0-9 _-]{1,25}?)\s+([a-z]{2,20})\s+at\s+([0-9:]{1,8}(?:\s*(?:am|pm))?)[.!]*$", s, flags=re.IGNORECASE)
+        if m_sched:
+            ent, verb, tm = m_sched.group(1).strip().lower(), m_sched.group(2).lower(), m_sched.group(3).strip()
+            key = (ent, f"at:{verb}")
+            old = facts.get(key)
+            if old and is_corr:
+                meta = {"val": tm, "conf": 0.95, "corrected_from": old["val"], "disp": f"the {ent} {verb} at {tm} (corrected from {old['val']})"}
+            elif old and old["val"] != tm:
+                meta = {"val": tm, "conf": 0.60, "corrected_from": old["val"], "disp": f"the {ent} {verb} at {tm}"}
+            else:
+                meta = {"val": tm, "conf": 0.92, "disp": f"the {ent} {verb} at {tm}"}
+            facts[key] = meta
+            self.language.dialogue_state["last_fact_meta"] = meta
+            stored = True
+
+        if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE) or re.search(r"\btaller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter\s+than\b", s, flags=re.IGNORECASE):
+            hist = self.language.dialogue_state.setdefault("premise_history", [])
+            if s not in hist:
+                hist.append(s)
+
+        return stored
+
+    def _query_structured_fact(self, q_raw: str) -> Optional[str]:
+        """Answer general queries from user-taught structured facts."""
+        q = re.sub(r'^["\'\s]+|["\'\s]+$', "", (q_raw or "").strip())
+        q_low = q.lower()
+        facts = self.language.dialogue_state.get("structured_facts", {})
+
+        if re.match(r"^how\s+sure\s+are\s+you\??$", q_low):
+            meta = self.language.dialogue_state.get("last_fact_meta")
+            if meta:
+                pct = int(round(meta["conf"] * 100))
+                note = f" (updated by explicit correction from **{meta['corrected_from']}**)" if meta.get("corrected_from") else ""
+                return f"I am **{pct}% confident** in **{meta['disp']}**{note}."
+            return None
+
+        m_loc = (
+            re.match(r"^where\s+does\s+([a-z][a-z0-9_-]{1,25})\s+live\??$", q_low)
+            or re.match(r"^(?:tell\s+me\s+)?([a-z][a-z0-9_-]{1,25})'s\s+(?:city|location|town|home)[.?!]*$", q_low)
+            or re.match(r"^which\s+(?:place|city|town)\s+is\s+([a-z][a-z0-9_-]{1,25})\s+(?:staying|living)\s+in\??$", q_low)
+            or re.match(r"^([a-z][a-z0-9_-]{1,25})\s+(?:location|city)[.?!]*$", q_low)
+        )
+        if m_loc:
+            who = m_loc.group(1).strip().lower()
+            meta = facts.get((who, "location"))
+            if meta:
+                self.language.dialogue_state["last_fact_meta"] = meta
+                return f"**{meta['val']}** ({meta['disp']})."
+            return None
+
+        m_attr = re.match(r"^what\s+(?:color|colour)\s+is\s+([a-z][a-z0-9_-]{1,25})'s\s+([a-z]{2,25})\??$", q_low)
+        if m_attr:
+            who, noun = m_attr.group(1).lower(), m_attr.group(2).lower()
+            meta = facts.get((f"{who}'s {noun}", "attr"))
+            if meta:
+                self.language.dialogue_state["last_fact_meta"] = meta
+                return f"**{meta['val']}** ({meta['disp']})."
+            return None
+
+        m_who_rel = re.match(r"^who\s+is\s+([a-z][a-z0-9_-]{1,25})'s\s+([a-z]{2,25})\??$", q_low)
+        if m_who_rel:
+            who, rel = m_who_rel.group(1).lower(), m_who_rel.group(2).lower()
+            meta = facts.get((who, f"rel:{rel}"))
+            if meta:
+                self.language.dialogue_state["last_fact_meta"] = meta
+                return f"**{meta['val']}** ({meta['disp']})."
+            return None
+
+        m_when = re.match(r"^when\s+does\s+(?:the\s+)?([a-z][a-z0-9 _-]{1,25}?)\s+([a-z]{2,20})\??$", q_low)
+        if m_when:
+            ent, verb = m_when.group(1).strip().lower(), m_when.group(2).lower()
+            for v_cand in (verb, f"{verb}s"):
+                meta = facts.get((ent, f"at:{v_cand}"))
+                if meta:
+                    self.language.dialogue_state["last_fact_meta"] = meta
+                    return f"**{meta['val']}** ({meta['disp']})."
+            return None
+
+        m_has_q = re.match(r"^does\s+([a-z][a-z0-9_-]{1,25})\s+have\s+(?:a|an)\s+([a-z]{2,25})\??$", q_low)
+        if m_has_q:
+            who, item = m_has_q.group(1).lower(), m_has_q.group(2).lower()
+            has_rec = facts.get((who, "has"))
+            if has_rec:
+                if item in has_rec["items"]:
+                    return f"**Yes** — {has_rec['who']} has a {item}."
+                return f"**No** — I only have a record that {has_rec['who']} has a {', '.join(has_rec['items'])} (not a {item})."
+            return None
+
+        return None
+
+    def _handle_structured_teach_and_query(self, raw: str) -> Optional[str]:
+        """Handle 'Teach: "..." Ask: "..."' wrappers and direct structured user facts."""
+        text = (raw or "").strip()
+        if not text:
+            return None
+        # Strip optional expected-answer annotation "→ ..." only if user pasted a test-sheet line
+        m_ta = re.search(r'\bteach\s*:\s*"([^"]+)"(.*?)\bask\s*:\s*"?([^"\n→]+?)"?(?:\s*→.*)?$', text, flags=re.IGNORECASE | re.DOTALL)
+        if m_ta:
+            taught_blocks = [m_ta.group(1)] + re.findall(r'\bteach\s*:\s*"([^"]+)"', m_ta.group(2), flags=re.IGNORECASE)
+            ask_part = m_ta.group(3).strip()
+            all_taught_sents: List[str] = []
+            for blk in taught_blocks:
+                for s in re.split(r"(?<=[.!?])\s+|\n+", blk.strip()):
+                    if s.strip():
+                        all_taught_sents.append(s.strip())
+                        self._ingest_structured_fact_sentence(s.strip())
+            q_res = self._query_structured_fact(ask_part)
+            if q_res is not None:
+                return q_res
+            combined = "\n".join(all_taught_sents + [ask_part])
+            rel_ans = self.solve_relational_or_math(combined)
+            if rel_ans:
+                return rel_ans
+            fb_ans = solve_false_belief(combined)
+            if fb_ans:
+                return fb_ans
+            return None
+
+        # Plain statement ingestion (single sentence)
+        if "?" not in text and self._ingest_structured_fact_sentence(text):
+            meta = self.language.dialogue_state.get("last_fact_meta")
+            return f"Got it — I'll remember that **{meta['disp']}**." if meta else "Got it — stored."
+
+        # Plain query lookup against structured facts or premise history
+        q_res = self._query_structured_fact(text)
+        if q_res is not None:
+            return q_res
+
+        hist = self.language.dialogue_state.get("premise_history", [])
+        if hist and text.endswith("?"):
+            rel_ans = self.solve_relational_or_math("\n".join(hist[-6:] + [text]))
+            if rel_ans:
+                return rel_ans
         return None
 
     def _find_matching_world_claim(self, query: str) -> Optional[Dict[str, Any]]:
@@ -3094,7 +3281,7 @@ class NoeticMind:
                             or is_meta_story_q
                         )
                         if not is_followup:
-                            # Unrelated standalone question: isolate it in fresh state and break rolling story
+                            # Unrelated standalone question: isolate spatial/event state, keep structured_facts/premise_history for cross-line queries
                             rolling_story_sents = []
                             self._last_story_context = ""
                             for k in ("spatial", "spatial_conflicts", "spatial_changes", "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities"):
