@@ -601,7 +601,9 @@ class RelationalLogicEngine:
             cls_p = self._singularize(m_prop_all.group(1)).lower()
             inst_sub = self._singularize(m_inst.group(1)).lower()
             inst_cls = self._singularize(m_inst.group(2)).lower()
-            if inst_cls == cls_p and self._singularize(q_does.group(1)).lower() == inst_sub:
+            asked_prop = q_does.group(3).strip().lower()
+            stated_prop = m_prop_all.group(3).strip().lower()
+            if inst_cls == cls_p and self._singularize(q_does.group(1)).lower() == inst_sub and (asked_prop == stated_prop or asked_prop in stated_prop):
                 self.solved_count += 1
                 return {
                     "kind": "instance_syllogism",
@@ -946,7 +948,7 @@ class RelationalLogicEngine:
                     "answer": f"**No** — the {subj_c} is {actual_state} (not {cond_state}), so the condition was not met.",
                 }
 
-        # 15b. 2-Hop Causal Chain & Causal Counterfactual ("Rain makes the road wet. Wet roads are slippery.")
+        # 15b. 2-Hop Causal Chain & Causal Counterfactual ("Rain makes the road wet. Wet roads are slippery." or "Heat makes ice melt. Melted ice makes the floor wet.")
         m_c2 = re.search(
             r"\b([a-z][a-z0-9 _-]{2,25}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})[.!]*\s+"
             r"(?:[a-z]+\s+)*?\3\s+\2s?\s+(?:is|are)\s+([a-z][a-z0-9_-]{2,20})\b",
@@ -966,9 +968,23 @@ class RelationalLogicEngine:
                     "kind": "causal_chain_2hop",
                     "answer": f"**{c_cause.title()}** makes the {c_target} **{c_s1}**, and **{c_s1}** {c_target}s are **{c_s2}**.",
                 }
+        m_c2_chain = re.search(
+            r"\b([a-z][a-z0-9 _-]{2,25}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})[.!]*\s+"
+            r"([a-z][a-z0-9 _-]{2,30}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b",
+            low,
+            flags=re.DOTALL,
+        )
+        if m_c2_chain:
+            c1, t1, s1, c2_subj, t2, s2 = [m_c2_chain.group(i).strip() for i in range(1, 7)]
+            if t1 in c2_subj and re.search(rf"\bwhy\b.*\b{re.escape(t2)}\b.*\b{re.escape(s2)}\b", low, flags=re.DOTALL):
+                self.solved_count += 1
+                return {
+                    "kind": "causal_chain_2hop",
+                    "answer": f"**{c1.title()}** makes {t1} **{s1}**, and **{c2_subj}** makes the {t2} **{s2}**.",
+                }
         m_c_neg = re.search(
             r"\b([a-z][a-z0-9_-]{2,25})\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b"
-            r"[\s\S]*?\bif\s+(?:it\s+)?did\s+not\s+\1\b[\s\S]*?\bwould\s+(?:the\s+)?\2\s+be\s+\3\?",
+            r"[\s\S]*?\bif\s+(?:(?:it|that)\s+did\s+not|there\s+(?:was|were)\s+no)\s+\1\b[\s\S]*?\bwould\s+(?:the\s+)?\2\s+(?:be\s+)?\3\?",
             low,
         )
         if m_c_neg:
@@ -976,7 +992,7 @@ class RelationalLogicEngine:
             self.solved_count += 1
             return {
                 "kind": "causal_counterfactual",
-                "answer": f"**Not from {c_cause}** — {c_cause} is the stated cause of the {c_target} being {c_s1} (though another cause could still make it {c_s1}).",
+                "answer": f"**Probably not** (not from {c_cause}) — {c_cause} is the stated cause of {c_target} {c_s1} (though another cause could still do so).",
             }
 
         # 16. Animacy-guided pronoun disambiguation ("The man gave the dog a bone. It was happy. Who was happy?")

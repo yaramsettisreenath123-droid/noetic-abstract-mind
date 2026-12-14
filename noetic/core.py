@@ -1463,14 +1463,24 @@ class NoeticMind:
             self.language.dialogue_state["last_fact_meta"] = meta
             stored = True
 
+        if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE) or re.match(r"^[A-Za-z][a-z]+\s+[a-z]+s?\s+(?:is|are)\s+[a-z]+[.!]*$", s):
+            chist = self.language.dialogue_state.setdefault("causal_history", [])
+            if s not in chist:
+                chist.append(s)
+            if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE):
+                self.language.dialogue_state["last_fact_meta"] = {"val": s, "conf": 0.92, "disp": s}
+                stored = True
+
         if (
-            re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE)
-            or re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter)\s+than\b", s, flags=re.IGNORECASE)
-            or re.match(r"^[A-Za-z][a-z]+\s+[a-z]+s?\s+(?:is|are)\s+[a-z]+[.!]*$", s)
+            re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter|more\s+[a-z]+|less\s+[a-z]+)\s+than\b", s, flags=re.IGNORECASE)
+            or re.match(r"^(?:all|every)\s+[a-z][a-z0-9 _-]{1,30}\s+(?:are|is|have|has|can)\s+", s, flags=re.IGNORECASE)
+            or re.match(r"^(?:a|an)\s+[a-z][a-z0-9_-]{1,25}\s+is\s+(?:a|an)\s+[a-z][a-z0-9_-]{1,25}[.!]*$", s, flags=re.IGNORECASE)
         ):
             hist = self.language.dialogue_state.setdefault("premise_history", [])
             if s not in hist:
                 hist.append(s)
+            self.language.dialogue_state["last_fact_meta"] = {"val": s, "conf": 0.92, "disp": s}
+            stored = True
 
         return stored
 
@@ -1579,14 +1589,23 @@ class NoeticMind:
                     self._ingest_structured_fact_sentence(s.strip())
             return f"Got it — I've noted that: {blk.strip()}"
 
-        # Save any comparative/causal premises even when the turn also includes a question
+        # Save any comparative/causal/syllogistic premises even when the turn also includes a question
         if "?" in text:
             for s in re.split(r"(?<=[.!?])\s+|\n+", text):
-                if s.strip() and not s.strip().endswith("?"):
-                    if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE) or re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter)\s+than\b", s, flags=re.IGNORECASE):
+                st = s.strip()
+                if st and not st.endswith("?"):
+                    if re.search(r"\b(?:makes?|causes?)\b", st, flags=re.IGNORECASE):
+                        chist = self.language.dialogue_state.setdefault("causal_history", [])
+                        if st not in chist:
+                            chist.append(st)
+                    elif (
+                        re.search(r"\b(?:taller|shorter|older|younger|faster|slower|heavier|lighter|braver|calmer|quieter|more\s+[a-z]+|less\s+[a-z]+)\s+than\b", st, flags=re.IGNORECASE)
+                        or re.match(r"^(?:all|every)\s+[a-z][a-z0-9 _-]{1,30}\s+(?:are|is|have|has|can)\s+", st, flags=re.IGNORECASE)
+                        or re.match(r"^(?:a|an)\s+[a-z][a-z0-9_-]{1,25}\s+is\s+(?:a|an)\s+[a-z][a-z0-9_-]{1,25}[.!]*$", st, flags=re.IGNORECASE)
+                    ):
                         hist = self.language.dialogue_state.setdefault("premise_history", [])
-                        if s.strip() not in hist:
-                            hist.append(s.strip())
+                        if st not in hist:
+                            hist.append(st)
 
         # Plain statement ingestion (single sentence)
         if "?" not in text and self._ingest_structured_fact_sentence(text):
@@ -1602,17 +1621,35 @@ class NoeticMind:
             direct_rel = self.solve_relational_or_math(text)
             if direct_rel:
                 return direct_rel
-        hist = self.language.dialogue_state.get("premise_history", [])
-        if hist and text.endswith("?") and (
-            re.search(r"\bthan\b|\b(?:why|tallest|shortest|oldest|youngest|fastest|slowest|least|most)\b|\bif\b.*\bdid\s+not\b", text.lower())
+        chist = self.language.dialogue_state.get("causal_history", [])
+        if chist and text.endswith("?") and (
+            text.lower().startswith("why ") or re.search(r"\bif\b.*(?:\bdid\s+not|\bwas\s+no|\bwere\s+no)\b", text.lower())
         ):
-            _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might"}
+            _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might", "there", "no"}
             _t_words = {w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _h_stop}
-            _h_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(hist[-6:]).lower()) if w not in _h_stop}
-            if _t_words & _h_words:
-                rel_ans = self.solve_relational_or_math("\n".join(hist[-6:] + [text]))
-                if rel_ans:
-                    return rel_ans
+            _c_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(chist[-6:]).lower()) if w not in _h_stop}
+            if _t_words & _c_words:
+                c_ans = self.solve_relational_or_math("\n".join(chist[-6:] + [text]))
+                if c_ans:
+                    return c_ans
+        hist = self.language.dialogue_state.get("premise_history", [])
+        if hist and text.endswith("?"):
+            q_low = text.lower()
+            if re.search(r"\bthan\b|\b(?:tallest|shortest|oldest|youngest|fastest|slowest|least|most)\b", q_low):
+                comp_hist = [p for p in hist if " than " in p.lower()]
+                if comp_hist:
+                    rel_ans = self.solve_relational_or_math("\n".join(comp_hist[-6:] + [text]))
+                    if rel_ans:
+                        return rel_ans
+            elif re.match(r"^(?:is|are|does|do)\s+(?:a|an|every)\s+", q_low):
+                syll_hist = [p for p in hist if " than " not in p.lower()]
+                _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might", "does"}
+                _t_words = {w for w in re.findall(r"[a-z]{3,}", q_low) if w not in _h_stop}
+                _h_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(syll_hist[-6:]).lower()) if w not in _h_stop}
+                if syll_hist and (_t_words & _h_words):
+                    rel_ans = self.solve_relational_or_math("\n".join(syll_hist[-6:] + [text]))
+                    if rel_ans:
+                        return rel_ans
         return None
 
     def _find_matching_world_claim(self, query: str) -> Optional[Dict[str, Any]]:
