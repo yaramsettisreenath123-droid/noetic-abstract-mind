@@ -853,6 +853,103 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("indian cricketer", r_op_facts.lower())
         self.assertIn("can't pick a winner", r_op_facts.lower())
 
+    def test_post_api_chat_six_requirements(self):
+        import json
+        import threading
+        import urllib.request
+        from noetic.ui.server import start_dashboard_server
+        from noetic.language.word_meaning import normalize_messy_text
+
+        mind = NoeticMind.create_preloaded(name="WebAPITest")
+        # Reset isolated session state on preloaded mind
+        mind.language.dialogue_state.clear()
+        server = start_dashboard_server(mind=mind, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def post_chat(msg: str) -> dict:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/chat",
+                data=json.dumps({"message": msg}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        try:
+            # 1. Ordering relations scoped by relation + connected names
+            post_chat("Asha is older than Bala.")
+            post_chat("Bala is older than Chitra.")
+            post_chat("Zoya is faster than Yash.")
+            post_chat("Yash is faster than Wasim.")
+            r_slow = post_chat("Who is the slowest?")["reply"]
+            self.assertIn("wasim", r_slow.lower())
+            self.assertNotIn("asha", r_slow.lower())
+            self.assertNotIn("older", r_slow.lower())
+            r_zw = post_chat("Is Zoya faster than Wasim?")["reply"]
+            self.assertTrue(r_zw.lower().startswith("**yes**"), r_zw)
+            r_wz = post_chat("Is Wasim faster than Zoya?")["reply"]
+            self.assertTrue(r_wz.lower().startswith("**no**"), r_wz)
+
+            # 2. Never return a previous answer for a new question
+            r_java = post_chat("What do you think about Java?")["reply"]
+            self.assertNotIn("wasim", r_java.lower())
+            self.assertNotIn("zoya", r_java.lower())
+            self.assertNotIn("asha", r_java.lower())
+
+            # 3. Multi-line paste: strip numbering (13., 13), . ) and answer first line too
+            r_ml = post_chat(
+                "13. Who is the slowest?\n"
+                "14) Is Zoya faster than Wasim?\n"
+                ". What is the time?"
+            )["reply"]
+            self.assertIn("wasim", r_ml.lower())
+            self.assertIn("yes", r_ml.lower())
+            self.assertIn("currently", r_ml.lower())
+
+            # 4. Fact updates ("now") & numbered corrections
+            post_chat("Omar lives in Surat.")
+            post_chat("Omar lives in Jaipur now.")
+            r_omar = post_chat("Where does Omar live?")["reply"]
+            self.assertIn("jaipur", r_omar.lower())
+            loc_meta = mind.language.dialogue_state["structured_facts"][("omar", "location")]
+            self.assertEqual(loc_meta.get("history"), ["Surat"])
+
+            r_corr = post_chat(
+                "15. The bus leaves at 5.\n"
+                "16) Correction: the bus leaves at 8.\n"
+                "17. When does the bus leave?"
+            )["reply"]
+            self.assertIn("8", r_corr)
+
+            # 5. Causal statements stored individually
+            post_chat("Pressure makes the pipe burst.")
+            post_chat("A burst pipe makes the street flooded.")
+            r_why = post_chat("Why is the street flooded?")["reply"]
+            self.assertIn("pressure", r_why.lower())
+            self.assertIn("burst pipe", r_why.lower())
+
+            # 6. Earlier fixes via POST /api/chat: name, trace/conf reset, goal, typos
+            r_name = post_chat("i am sreenath what is my name?")["reply"]
+            self.assertIn("Sreenath", r_name)
+            self.assertEqual(mind.language.dialogue_state.get("user_name"), "Sreenath")
+
+            post_chat("weather in Bengaluru?")
+            r_tiem = post_chat("what is tiem?")
+            self.assertIn("currently", r_tiem["reply"].lower())
+            self.assertEqual(r_tiem["state"]["reasoning_trace"], [])
+            self.assertNotAlmostEqual(mind.last_confidence or 0.0, 0.21, places=2)
+
+            self.assertIsNone(
+                mind.executive.track_goal("Line 1.\nLine 2.\nThat analysis is reviewing the pre-fix run.")
+            )
+            self.assertEqual(normalize_messy_text("tiem pyton craete calculater"), "time python create calculator")
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

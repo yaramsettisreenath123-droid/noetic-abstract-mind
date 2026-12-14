@@ -112,12 +112,96 @@ class RelationalLogicEngine:
                 comp_edges.append((a, rel_raw, b))
 
         if len(comp_edges) >= 2:
-            rel = comp_edges[0][1]
-            top_word, bot_word = superlative_labels(rel)
+            # Group edges by canonical relation family so unrelated relations
+            # ("older" vs "faster") and disconnected chains ("Asha..Chitra" vs
+            # "Zoya..Wasim") are never merged into one graph.
+            def _rel_family(r_str: str) -> Tuple[str, str, bool]:
+                top_w, bot_w = superlative_labels(r_str)
+                pair_key = tuple(sorted((top_w, bot_w)))
+                # Canonical key is (high_label, low_label); is_inverted=True when r_str is the "less/bottom" side.
+                inv_words = {
+                    "younger", "shorter", "smaller", "slower", "lighter",
+                    "poorer", "farther", "weaker", "darker", "colder",
+                }
+                is_inv = r_str in inv_words or r_str.startswith("less ")
+                if is_inv:
+                    return (bot_w, top_w, True)
+                return (top_w, bot_w, False)
+
+            families: Dict[Tuple[str, str], List[Tuple[str, str, str]]] = {}
+            for a, r_raw, b in comp_edges:
+                top_w, bot_w, is_inv = _rel_family(r_raw)
+                fam_key = (top_w, bot_w)
+                edge = (b, r_raw, a) if is_inv else (a, r_raw, b)
+                families.setdefault(fam_key, []).append(edge)
+
+            def _split_components(edges: List[Tuple[str, str, str]]) -> List[List[Tuple[str, str, str]]]:
+                adj: Dict[str, set] = {}
+                for a, _r, b in edges:
+                    al, bl = a.lower(), b.lower()
+                    adj.setdefault(al, set()).add(bl)
+                    adj.setdefault(bl, set()).add(al)
+                visited: set = set()
+                comps: List[List[Tuple[str, str, str]]] = []
+                for a, _r, b in edges:
+                    al = a.lower()
+                    if al in visited:
+                        continue
+                    comp_nodes: set = set()
+                    stack = [al]
+                    while stack:
+                        cur = stack.pop()
+                        if cur in visited:
+                            continue
+                        visited.add(cur)
+                        comp_nodes.add(cur)
+                        stack.extend(adj.get(cur, ()))
+                    comps.append([e for e in edges if e[0].lower() in comp_nodes])
+                return comps
+
+            q_pair = re.search(
+                rf"\bis\s+(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{{1,25}})\s+"
+                rf"({gen_comp})\s+than\s+"
+                r"(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\?",
+                raw,
+                flags=re.IGNORECASE,
+            )
+
+            selected_fam: Optional[Tuple[str, str]] = None
+            selected_edges: Optional[List[Tuple[str, str, str]]] = None
+            if q_pair:
+                x1_q = self._clean_ent(q_pair.group(1)).lower()
+                qrel_q = q_pair.group(2).lower().strip()
+                x2_q = self._clean_ent(q_pair.group(3)).lower()
+                qt, qb, _ = _rel_family(qrel_q)
+                fam_cand = (qt, qb)
+                if fam_cand in families:
+                    for comp in reversed(_split_components(families[fam_cand])):
+                        c_names = {e[0].lower() for e in comp} | {e[2].lower() for e in comp}
+                        if x1_q in c_names and x2_q in c_names:
+                            selected_fam = fam_cand
+                            selected_edges = comp
+                            break
+            if selected_edges is None:
+                # Match superlative family from the question if present.
+                for fam_key, fam_edges in families.items():
+                    t_lbl, b_lbl = fam_key
+                    if re.search(rf"\b(?:{re.escape(t_lbl)}|{re.escape(b_lbl)})\b", low):
+                        selected_fam = fam_key
+                        selected_edges = _split_components(fam_edges)[-1]
+                        break
+            if selected_edges is None:
+                # Fallback to the most recent edge's family and its last connected component.
+                last_t, last_b, _ = _rel_family(comp_edges[-1][1])
+                selected_fam = (last_t, last_b)
+                selected_edges = _split_components(families[selected_fam])[-1]
+
+            top_word, bot_word = selected_fam
+            rel = selected_edges[0][1]
             nodes: List[str] = []
             greater_than: Dict[str, List[str]] = {}
             in_deg: Dict[str, int] = {}
-            for a, _r, b in comp_edges:
+            for a, _r, b in selected_edges:
                 for x in (a, b):
                     if x not in nodes:
                         nodes.append(x)
@@ -137,21 +221,15 @@ class RelationalLogicEngine:
                         queue.append(nxt)
             if len(ordered) == len(nodes) and ordered:
                 chain_str = " > ".join(ordered)
-                q_pair = re.search(
-                    rf"\bis\s+(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{{1,25}})\s+"
-                    rf"({comp_adjs})\s+than\s+"
-                    r"(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\?",
-                    raw,
-                    flags=re.IGNORECASE,
-                )
                 if q_pair:
                     x1 = self._clean_ent(q_pair.group(1))
-                    qrel = q_pair.group(2).lower()
+                    qrel = q_pair.group(2).lower().strip()
                     x2 = self._clean_ent(q_pair.group(3))
                     idx_map = {n.lower(): i for i, n in enumerate(ordered)}
                     if x1.lower() in idx_map and x2.lower() in idx_map:
                         is_before = idx_map[x1.lower()] < idx_map[x2.lower()]
-                        holds = is_before if qrel == rel else (not is_before)
+                        _qt, _qb, q_inv = _rel_family(qrel)
+                        holds = (not is_before) if q_inv else is_before
                         self.solved_count += 1
                         verdict = "Yes" if holds else "No"
                         return {
@@ -169,7 +247,7 @@ class RelationalLogicEngine:
             else:
                 # Cycle / contradiction (e.g., initial chain A > B > C followed by update C > A)
                 # Compute initial ordering without the last conflicting edge
-                init_edges = comp_edges[:-1]
+                init_edges = selected_edges[:-1]
                 init_nodes: List[str] = []
                 init_gt: Dict[str, List[str]] = {}
                 init_in: Dict[str, int] = {}
@@ -190,7 +268,7 @@ class RelationalLogicEngine:
                         init_in[nxt] -= 1
                         if init_in[nxt] == 0:
                             iq.append(nxt)
-                new_a, new_rel, new_b = comp_edges[-1]
+                new_a, new_rel, new_b = selected_edges[-1]
                 asks_bot = is_least_or_bottom_query(low, bot_word)
                 target_label = bot_word if asks_bot else top_word
                 init_ans = (init_ord[-1] if asks_bot else init_ord[0]) if init_ord else "unknown"
@@ -968,19 +1046,28 @@ class RelationalLogicEngine:
                     "kind": "causal_chain_2hop",
                     "answer": f"**{c_cause.title()}** makes the {c_target} **{c_s1}**, and **{c_s1}** {c_target}s are **{c_s2}**.",
                 }
-        m_c2_chain = re.search(
+        for m_c2_chain in re.finditer(
             r"\b([a-z][a-z0-9 _-]{2,25}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})[.!]*\s+"
             r"([a-z][a-z0-9 _-]{2,30}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b",
             low,
-            flags=re.DOTALL,
-        )
-        if m_c2_chain:
+        ):
             c1, t1, s1, c2_subj, t2, s2 = [m_c2_chain.group(i).strip() for i in range(1, 7)]
             if t1 in c2_subj and re.search(rf"\bwhy\b.*\b{re.escape(t2)}\b.*\b{re.escape(s2)}\b", low, flags=re.DOTALL):
                 self.solved_count += 1
                 return {
                     "kind": "causal_chain_2hop",
                     "answer": f"**{c1.title()}** makes {t1} **{s1}**, and **{c2_subj}** makes the {t2} **{s2}**.",
+                }
+        for m_c1 in re.finditer(
+            r"\b([a-z][a-z0-9 _-]{2,30}?)\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b",
+            low,
+        ):
+            c1, t1, s1 = m_c1.group(1).strip(), m_c1.group(2).strip(), m_c1.group(3).strip()
+            if re.search(rf"\bwhy\b.*\b{re.escape(t1)}\b.*\b{re.escape(s1)}\b", low, flags=re.DOTALL):
+                self.solved_count += 1
+                return {
+                    "kind": "causal_chain_1hop",
+                    "answer": f"**{c1.title()}** makes the {t1} **{s1}**.",
                 }
         m_c_neg = re.search(
             r"\b([a-z][a-z0-9_-]{2,25})\s+(?:makes?|causes?)\s+(?:the\s+)?([a-z][a-z0-9_-]{2,25})\s+([a-z][a-z0-9_-]{2,20})\b"

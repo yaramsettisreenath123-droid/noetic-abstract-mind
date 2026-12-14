@@ -582,7 +582,10 @@ class NoeticMind:
         if not raw:
             return None
         if len(re.findall(r"(?m)^\s*\d+[.)]\s+", raw)) >= 2 and len(re.findall(r"\?", raw)) >= 2:
-            return None
+            # Let multiline_sequential handle numbered multi-question pastes directly,
+            # unless it's a story with a false-belief/Questions: header.
+            if re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw) or re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower):
+                return None
 
         if hasattr(self, "working_context"):
             self.working_context.record_decision(
@@ -687,17 +690,32 @@ class NoeticMind:
             self._submit_core_response(reply, "status_update_acknowledgment", 0.99)
             return reply
 
-        # Unnumbered multi-line chat paste (e.g. browser paste of statements + multiple questions):
-        # process each line in order on the shared session state so no earlier lines are dropped.
+        # Multi-line chat paste (numbered lines or 2+ questions, not a single cohesive story):
+        # split into lines, strip leading numbering ("13.", "13)", ". ") from every line,
+        # and handle each line independently without prepending earlier lines to later ones.
+        _num_lines_count = len(re.findall(r"(?m)^\s*(?:\d+[.)]|\.)\s+", raw))
+        _q_count = len(re.findall(r"\?", raw))
+        _is_story_block = bool(
+            re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw)
+            or re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower)
+        )
         if (
             "\n" in raw
-            and len(re.findall(r"\?", raw)) >= 2
-            and not re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw)
-            and not re.search(r"(?m)^\s*\d+[.)]\s+", raw)
+            and (_num_lines_count >= 2 or _q_count >= 2)
+            and not _is_story_block
+            and "```" not in raw
+            and not raw.lstrip().lower().startswith("sim:")
+            and not re.search(r'\bteach\s*:\s*"', raw, re.IGNORECASE)
         ):
-            _ml_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-            if len(_ml_lines) >= 3:
+            _raw_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+            _ml_lines = [
+                re.sub(r"^\s*(?:\d+[.)]\s*|\.\s+)", "", ln).strip()
+                for ln in _raw_lines
+            ]
+            _ml_lines = [ln for ln in _ml_lines if ln]
+            if len(_ml_lines) >= 2:
                 _ml_out: List[str] = []
+                _ml_ack: List[str] = []
                 _q_idx = 0
                 for _ln in _ml_lines:
                     _ans = self.dispatch_user_turn(_ln, selected_subsystem="MultiLineLine")
@@ -706,10 +724,16 @@ class NoeticMind:
                     if _ln.endswith("?"):
                         _q_idx += 1
                         _ml_out.append(f"**{_q_idx}. {_ln}**\n{_ans}")
+                    else:
+                        _ml_ack.append(_ans)
                 if _ml_out:
                     _joined = "\n\n".join(_ml_out)
                     self._submit_core_response(_joined, "multiline_sequential", 0.96)
                     return _joined
+                if _ml_ack:
+                    _joined_ack = "\n".join(_ml_ack[-3:])
+                    self._submit_core_response(_joined_ack, "multiline_sequential", 0.92)
+                    return _joined_ack
 
         if (
             selected_subsystem == "PromptDecomposer"
@@ -1557,8 +1581,17 @@ class NoeticMind:
         m_live = re.match(r"^(?:the\s+)?([A-Z][a-zA-Z0-9_-]{1,25})\s+lives\s+in\s+([A-Za-z][A-Za-z0-9 _-]{1,30}?)[.!]*$", s)
         if m_live:
             who, place = m_live.group(1).strip(), m_live.group(2).strip()
-            meta = {"val": place, "conf": 0.92, "disp": f"{who} lives in {place}"}
-            facts[(who.lower(), "location")] = meta
+            place = re.sub(r"\s+(?:now|currently|today|these\s+days)\s*$", "", place, flags=re.IGNORECASE).strip()
+            key = (who.lower(), "location")
+            old = facts.get(key)
+            history = list(old.get("history", [])) if isinstance(old, dict) else []
+            if isinstance(old, dict) and old.get("val") and old["val"].lower() != place.lower():
+                history.append(old["val"])
+                disp = f"{who} lives in {place} (updated from {old['val']})"
+            else:
+                disp = f"{who} lives in {place}"
+            meta = {"val": place, "conf": 0.94, "disp": disp, "history": history}
+            facts[key] = meta
             self.language.dialogue_state["last_fact_meta"] = meta
             stored = True
 
@@ -1609,6 +1642,11 @@ class NoeticMind:
             chist = self.language.dialogue_state.setdefault("causal_history", [])
             if s not in chist:
                 chist.append(s)
+            if hasattr(self, "world_state") and re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE):
+                try:
+                    self.world_state.record_claim(s, epistemic_type="FACT", source="user_statement", confidence=0.92)
+                except Exception:
+                    pass
             if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE):
                 self.language.dialogue_state["last_fact_meta"] = {"val": s, "conf": 0.92, "disp": s}
                 stored = True
@@ -1780,9 +1818,9 @@ class NoeticMind:
         ):
             _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might", "there", "no"}
             _t_words = {w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _h_stop}
-            _c_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(chist[-6:]).lower()) if w not in _h_stop}
+            _c_words = {w for w in re.findall(r"[a-z]{3,}", " ".join(chist[-20:]).lower()) if w not in _h_stop}
             if _t_words & _c_words:
-                c_ans = self.solve_relational_or_math("\n".join(chist[-6:] + [text]))
+                c_ans = self.solve_relational_or_math("\n".join(chist[-20:] + [text]))
                 if c_ans:
                     return c_ans
         hist = self.language.dialogue_state.get("premise_history", [])
@@ -1791,7 +1829,7 @@ class NoeticMind:
             if re.search(r"\bthan\b|\b(?:tallest|shortest|oldest|youngest|fastest|slowest|least|most)\b", q_low):
                 comp_hist = [p for p in hist if " than " in p.lower()]
                 if comp_hist:
-                    rel_ans = self.solve_relational_or_math("\n".join(comp_hist[-6:] + [text]))
+                    rel_ans = self.solve_relational_or_math("\n".join(comp_hist[-20:] + [text]))
                     if rel_ans:
                         return rel_ans
             elif re.match(r"^(?:is|are|does|do)\s+(?:a|an|every)\s+", q_low):
