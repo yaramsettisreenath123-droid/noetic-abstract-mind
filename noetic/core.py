@@ -687,6 +687,18 @@ class NoeticMind:
             self._submit_core_response(reply, "memory_reset", 0.99)
             return reply
 
+        if re.match(r"^\s*(?:run\s+dream\s+cycle|dream\s+and\s+consolidate|consolidate\s+and\s+dream)[.!]*$", lower.strip()):
+            rep = self.dream_and_consolidate(lightweight=False)
+            reply = (
+                f"**Dream & Consolidation Cycle Complete:**\n"
+                f"  • **Patterns Consolidated:** {rep['patterns_consolidated']}\n"
+                f"  • **Hypotheses Tested:** {rep['hypotheses_tested']}\n"
+                f"  • **Dream Insights:** {len(rep['dream_insights'])}\n"
+                f"  • **Knowledge Consolidated:** {rep['knowledge_consolidated']}"
+            )
+            self._submit_core_response(reply, "dream_consolidation", 0.98)
+            return reply
+
         # Teach/recall "My <entity> is named/called <Name>" or "My <entity>'s name is <Name>" without hypotheticals overwriting it
         m_named = re.match(r"^\s*my\s+([a-z0-9 _-]{2,20}?)(?:\s+is\s+(?:named|called)|'s\s+name\s+is)\s+([A-Za-z][A-Za-z0-9_-]{1,25})[.!]*$", raw, flags=re.IGNORECASE)
         if m_named:
@@ -2231,6 +2243,42 @@ class NoeticMind:
             self.save_active_context(self.task_context_path)
         return res
 
+    def dream_and_consolidate(self, lightweight: bool = False) -> Dict[str, Any]:
+        """Unified dreaming & consolidation cycle connecting experience replay, hypothesis simulation, creative synthesis, and memory consolidation."""
+        patterns = self.experience_store.consolidate_patterns(min_support=2) if hasattr(self, "experience_store") else []
+        hypotheses_tested: List[Dict[str, Any]] = []
+        dream_insights: List[str] = []
+        if not lightweight and self.permissions.allow_hypothesis_generation:
+            topics = [getattr(t, "label", str(t)) for t in (getattr(self.language, "active_topics", []) or [])[:2]]
+            for topic in topics:
+                if topic:
+                    try:
+                        hyp_res = self.simulation.test_competing_hypotheses(f"What might happen with {topic}?")
+                        if isinstance(hyp_res, dict):
+                            hypotheses_tested.append(hyp_res)
+                    except Exception:
+                        pass
+            if topics and hasattr(self, "creative_engine"):
+                try:
+                    synth = self.creative_engine.synthesize(f"Imagine novel connections for {topics[0]}")
+                    if synth:
+                        dream_insights.append(synth[:200])
+                except Exception:
+                    pass
+        knowledge_consolidated = self.longitudinal.consolidate_knowledge()
+        rest_report = self.rest_and_consolidate()
+        report = {
+            "lightweight": lightweight,
+            "patterns_consolidated": len(patterns),
+            "hypotheses_tested": len(hypotheses_tested),
+            "dream_insights": dream_insights,
+            "knowledge_consolidated": knowledge_consolidated,
+            "rest_report": rest_report,
+            "simulation_accuracy": self.simulation.simulation_accuracy_summary(),
+        }
+        self.last_dream_report = report
+        return report
+
     def run_longitudinal_benchmark(self, base_dir: Optional[str] = None) -> Dict[str, Any]:
         """Run the multi-session Longitudinal Learning & Architecture Integration Benchmark."""
         return self.longitudinal.run_longitudinal_benchmark(base_dir=base_dir)
@@ -2463,6 +2511,23 @@ class NoeticMind:
         self.creative_engine._utility_model = self.utility_model
         self.creative_engine._verbalizer = self.verbalizer
         self.creative_engine._workspace = self.workspace
+        self.prompt_first_pipeline._simulation = self.simulation
+        self.prompt_first_pipeline._decision_engine = self.decision_engine
+        self.prompt_first_pipeline._creative_engine = self.creative_engine
+        self.prompt_first_pipeline._longitudinal = self.longitudinal
+        self.decision_engine._simulation = self.simulation
+        self.decision_engine._executive = self.executive
+        self.decision_engine._workspace = self.workspace
+        self.decision_engine._prompt_first_pipeline = self.prompt_first_pipeline
+        self.simulation._decision_engine = self.decision_engine
+        self.simulation._creative_engine = self.creative_engine
+        self.simulation._experience_store = self.experience_store
+        self.longitudinal._simulation = self.simulation
+        self.longitudinal._experience_store = self.experience_store
+        self.longitudinal._creative_engine = self.creative_engine
+        self.last_simulation_trace: Optional[Dict[str, Any]] = None
+        self.last_decision_trace: Optional[Any] = None
+        self.last_dream_report: Optional[Dict[str, Any]] = None
         self.prompt_first_pipeline._creative_engine = self.creative_engine
         self.experience_store._workspace = self.workspace
         self.experience_store._world_state = self.world_state
@@ -2567,6 +2632,24 @@ class NoeticMind:
                 getattr(self.constraint_designer, "_executive", None) is self.executive
                 and getattr(self.constraint_designer, "_utility_model", None) is self.utility_model
                 and getattr(self.prompt_first_pipeline, "_constraint_designer", None) is self.constraint_designer
+            ),
+            "simulation_pipeline_connected": (
+                getattr(self.prompt_first_pipeline, "_simulation", None) is self.simulation
+                and getattr(self.prompt_first_pipeline, "_decision_engine", None) is self.decision_engine
+                and getattr(self.simulation, "_decision_engine", None) is self.decision_engine
+                and getattr(self.simulation, "_experience_store", None) is self.experience_store
+            ),
+            "decision_engine_connected": (
+                getattr(self.decision_engine, "_simulation", None) is self.simulation
+                and getattr(self.decision_engine, "_executive", None) is self.executive
+                and getattr(self.decision_engine, "_workspace", None) is self.workspace
+                and getattr(self.decision_engine, "_prompt_first_pipeline", None) is self.prompt_first_pipeline
+            ),
+            "dream_consolidation_connected": (
+                getattr(self.prompt_first_pipeline, "_longitudinal", None) is self.longitudinal
+                and getattr(self.prompt_first_pipeline, "_creative_engine", None) is self.creative_engine
+                and getattr(self.longitudinal, "_simulation", None) is self.simulation
+                and getattr(self.longitudinal, "_experience_store", None) is self.experience_store
             ),
         }
         return {

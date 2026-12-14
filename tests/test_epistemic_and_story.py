@@ -524,6 +524,29 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("conflict", secs.get(11, ""))
         self.assertIn("om", secs.get(18, ""))
 
+    def test_unified_cognitive_architecture_wiring_and_pipeline(self):
+        m = NoeticMind(test_mode=True)
+        integ = m.cognitive_integration_report()
+        self.assertTrue(integ["all_connected"], integ)
+        self.assertTrue(integ["all_peer_linked"], integ["peer_links"])
+        self.assertTrue(integ["peer_links"].get("simulation_pipeline_connected"))
+        self.assertTrue(integ["peer_links"].get("decision_engine_connected"))
+        self.assertTrue(integ["peer_links"].get("dream_consolidation_connected"))
+
+        # Pipeline executes hypothesis simulation + autonomous decision + feedback in one unified turn
+        m.converse("Simulate what happens if we decide to prioritize energy conservation.")
+        trace = m.pipeline_trace()
+        self.assertIsNotNone(trace)
+        stages = trace.get("stages_executed", [])
+        self.assertIn("hypothesis_simulation", stages)
+        self.assertIn("autonomous_decision", stages)
+        self.assertIn("decision_feedback", stages)
+
+        # Unified dream & consolidation cycle via converse()
+        dream_out = m.converse("run dream cycle").lower()
+        self.assertIn("dream & consolidation cycle complete", dream_out)
+        self.assertIsNotNone(m.last_dream_report)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -194,6 +194,28 @@ class PromptFirstPipeline:
                 mind.working_context.finish_turn(refusal, critic_verdict="BLOCK", confidence=0.99)
             return refusal
 
+        # Stage 4b: Unified Hypothesis Simulation & Autonomous Decision Consultation
+        if (
+            sec.lane in ("GOVERNANCE_SIMULATION", "ABSTRACT_REASONING")
+            or selected_sub in ("SimulationWorld", "AutonomousDecisionEngine", "CausalReasoningEngine")
+            or re.search(r"\b(?:simulate|hypothesis|hypotheses|decide|decision)\b", low)
+        ):
+            if getattr(mind, "simulation", None) is not None and mind.permissions.allow_hypothesis_generation:
+                try:
+                    mind.last_simulation_trace = mind.simulation.simulate_hypothesis(text)
+                    stages.append("hypothesis_simulation")
+                except Exception:
+                    pass
+            if getattr(mind, "decision_engine", None) is not None and (
+                selected_sub == "AutonomousDecisionEngine"
+                or re.search(r"\b(?:decide|decision|what\s+should)\b", low)
+            ):
+                try:
+                    mind.last_decision_trace = mind.decision_engine.decide(goal_or_topic=text[:80])
+                    stages.append("autonomous_decision")
+                except Exception:
+                    pass
+
         # Stage 5: Single Unified Pipeline (Core Dispatch -> NaturalLanguageCortex -> Reasoning/Retrieval Fallback)
         if mind.active_task_model.get("status") == "active":
             mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
@@ -373,6 +395,23 @@ class PromptFirstPipeline:
                 confidence=(unc.calibrated_confidence if unc is not None else eval_res.confidence),
             )
             stages.append("experience_recording")
+            if "autonomous_decision" in stages and getattr(mind, "decision_engine", None) is not None:
+                try:
+                    mind.decision_engine.learn_from_last_decision(succ_flag)
+                    stages.append("decision_feedback")
+                except Exception:
+                    pass
+            if (
+                not getattr(mind, "test_mode", False)
+                and self.runs_count > 0
+                and self.runs_count % 12 == 0
+                and hasattr(mind, "dream_and_consolidate")
+            ):
+                try:
+                    mind.dream_and_consolidate(lightweight=True)
+                    stages.append("dream_consolidation")
+                except Exception:
+                    pass
         if hasattr(mind, "social_emotional"):
             mind.social_emotional.record_conversation_turn(text, final_out)
             stages.append("long_context_tracking")
