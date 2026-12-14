@@ -246,6 +246,10 @@ class HumanLanguageVerbalizer:
 
         return None
 
+    def adapt_to_user_style(self, reply: str, style: str = "balanced") -> str:
+        """Adapt response length/tone to the user's preferred style."""
+        return NaturalVerbalizer.adapt_to_user_style(reply, style=style)
+
 
 class NaturalVerbalizer:
     """Voice/UI layer helper: detects user tone, verbalizes structured specs, composes creative replies, and splits metadata."""
@@ -325,3 +329,17 @@ class NaturalVerbalizer:
             text = text[: m_exp.start()]
 
         return text.strip(), conf_badge, trace_lines
+
+    @staticmethod
+    def adapt_to_user_style(reply: str, style: str = "balanced") -> str:
+        """Adapt response length/tone to the user's preferred style."""
+        text = (reply or "").strip()
+        st = (style or "balanced").strip().lower()
+        if not text or st in {"balanced", "default", "normal"}:
+            return text
+        if st == "concise":
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            return lines[0] if lines else text
+        if st == "casual":
+            return re.sub(r"\bI do not\b", "I don't", text)
+        return text

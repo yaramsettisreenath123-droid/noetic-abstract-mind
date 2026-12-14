@@ -950,6 +950,52 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_essential_nine_components_wired_to_core(self):
+        import os
+        import tempfile
+
+        m = NoeticMind(test_mode=True)
+        wiring = m.system_wiring_status()
+        self.assertTrue(all(wiring.values()), f"Disconnected subsystems: {[k for k, v in wiring.items() if not v]}")
+
+        ess = m.essential_components_status()
+        self.assertEqual(len(ess), 9)
+        for comp_name, info in ess.items():
+            self.assertTrue(info["connected"], f"{comp_name} not connected: {info}")
+
+        # Tools: calculator, file reader, web search (offline-safe), database access, APIs
+        self.assertIn("96", str(m.tools.calculate("12 * 8")["result"]))
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt", encoding="utf-8") as tf:
+            tf.write("noetic_tool_probe=ok")
+            tmp_path = tf.name
+        try:
+            r_file = m.converse(f"read file {tmp_path}")
+            self.assertIn("noetic_tool_probe=ok", r_file)
+        finally:
+            os.remove(tmp_path)
+
+        r_web_off = m.converse("search web for quantum computing")
+        self.assertIn("offline mode", r_web_off.lower())
+        r_api_off = m.converse("call api https://example.com/status")
+        self.assertIn("offline mode", r_api_off.lower())
+
+        # Learning system + Retriever + Decision Layer + Response Generator
+        m.learning_system.update_knowledge("neptune", "is_a", "ice giant", confidence=0.95)
+        ret = m.retriever.retrieve("neptune ice giant")
+        self.assertTrue(len(ret["memory"]) >= 1)
+        self.assertIn("ice giant", ret["memory"][0]["text"].lower())
+
+        r_db = m.converse("query database for neptune")
+        self.assertIn("ice giant", r_db.lower())
+
+        self.assertEqual(m.decision_layer.decide_next_action("read file")["route"], "tools")
+        r_clarify = m.converse("read file")
+        self.assertIn("which file path", r_clarify.lower())
+
+        r_style = m.converse("be concise")
+        self.assertIn("concise", r_style.lower())
+        self.assertEqual(m.response_generator.adapt_to_user_style("Line one.\nLine two.", style="concise"), "Line one.")
+
 
 if __name__ == "__main__":
     unittest.main()

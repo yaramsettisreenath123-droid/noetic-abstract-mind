@@ -354,6 +354,12 @@ class PromptFirstPipeline:
                 "structured_user_facts",
                 "system_clock",
                 "subjective_opinion_handler",
+                "tool_file_reader",
+                "tool_web_search",
+                "tool_database_access",
+                "tool_api_client",
+                "decision_layer_clarify",
+                "style_adaptation",
             }
             and not is_response_relevant(text, final_out)
         ):
@@ -484,6 +490,17 @@ class PromptFirstPipeline:
                     pass
             stages.append("core_central_decision")
             stages.append("self_awareness_reflection")
+        if hasattr(mind, "learning_system") and mind.learning_system is not None:
+            mind.learning_system.learn_from_interaction(
+                text,
+                final_out,
+                source=candidate_source,
+                confidence=float(getattr(mind, "last_confidence", None) or 0.75),
+            )
+            stages.append("learning_system_update")
+        if hasattr(mind, "response_generator") and hasattr(mind.response_generator, "adapt_to_user_style"):
+            u_style = (getattr(getattr(mind, "language", None), "dialogue_state", {}) or {}).get("user_style", "balanced")
+            final_out = mind.response_generator.adapt_to_user_style(final_out, style=u_style)
         if getattr(mind, "task_context_path", None):
             mind.save_active_context(mind.task_context_path)
 

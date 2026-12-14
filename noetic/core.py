@@ -191,6 +191,10 @@ class NoeticMind:
         from .reasoning.uncertainty_model import TrueUncertaintyModel
         from .curated_importer import CuratedKnowledgeImporter
         from .self_awareness import SelfAwarenessEngine
+        from .tools import ToolRegistry
+        from .retriever import UnifiedRetriever
+        from .learning import LearningSystem
+        from .decision_layer import DecisionLayer
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -211,6 +215,14 @@ class NoeticMind:
         self.uncertainty_model = TrueUncertaintyModel(self)
         self.curated_importer = CuratedKnowledgeImporter(self)
         self.self_awareness = SelfAwarenessEngine(self)
+        self.tools = ToolRegistry(self)
+        self.retriever = UnifiedRetriever(self)
+        self.learning_system = LearningSystem(self)
+        self.decision_layer = DecisionLayer(self)
+        self.input_understanding = self.nlu
+        self.knowledge_store = self.memory.lattice
+        self.reasoning_engine = self.abstract_reasoner
+        self.response_generator = self.verbalizer
         self.last_turn_mode: str = "REASONING"
         self.last_decomposed_prompt: Any = None
         self.last_task_interpretation: Any = None
@@ -599,6 +611,66 @@ class NoeticMind:
         if sim_match:
             reply = self.simulation.object_world.step(sim_match.group(1))
             self._submit_core_response(reply, "object_world_simulation", 0.99)
+            return reply
+
+        if re.match(r"^(?:be\s+concise|keep\s+answers?\s+short|concise\s+style)[.!]*$", lower):
+            self.learning_system.improve_responses("concise")
+            reply = "Got it — I'll keep my answers concise."
+            self._submit_core_response(reply, "style_adaptation", 0.99)
+            return reply
+        if re.match(r"^(?:be\s+detailed|balanced\s+style|normal\s+style)[.!]*$", lower):
+            self.learning_system.improve_responses("balanced")
+            reply = "Got it — I'll use a balanced, detailed style."
+            self._submit_core_response(reply, "style_adaptation", 0.99)
+            return reply
+
+        if hasattr(self, "decision_layer") and self.decision_layer.is_missing_information(raw):
+            reply = self.decision_layer.ask_clarifying_question(raw)
+            self._submit_core_response(reply, "decision_layer_clarify", 0.85)
+            return reply
+
+        m_read_file = re.match(r"^(?:read|open)\s+file\s+(.+?)\s*$", raw, re.IGNORECASE)
+        if m_read_file:
+            res = self.tools.read_file(m_read_file.group(1))
+            reply = (
+                f"**File `{res['path']}`:**\n```\n{res['content']}\n```"
+                if res.get("ok")
+                else f"I couldn't read that file: {res.get('error', 'unknown error')}."
+            )
+            self._submit_core_response(reply, "tool_file_reader", 0.95 if res.get("ok") else 0.40)
+            return reply
+
+        m_web = re.match(r"^(?:search\s+web(?:\s+for)?|web\s+search(?:\s+for)?)\s+(.+?)\s*[?!.]*$", raw, re.IGNORECASE)
+        if m_web:
+            res = self.tools.web_search(m_web.group(1))
+            if res.get("ok"):
+                reply = f"**Web Search (`{m_web.group(1)}`):** {res.get('abstract') or res.get('heading') or 'Results retrieved.'}"
+            else:
+                reply = res.get("error", "Web search is unavailable in offline mode.")
+            self._submit_core_response(reply, "tool_web_search", 0.85 if res.get("ok") else 0.50)
+            return reply
+
+        m_db = re.match(r"^query\s+database(?:\s+for)?\s+(.+?)\s*[?!.]*$", raw, re.IGNORECASE)
+        if m_db:
+            res = self.tools.query_database(m_db.group(1))
+            hits = res.get("results") or []
+            reply = (
+                "**Database Results:**\n" + "\n".join(f"- [{h['source']}] {h['summary']}" for h in hits)
+                if hits
+                else "No matching records found in the local database."
+            )
+            self._submit_core_response(reply, "tool_database_access", 0.90)
+            return reply
+
+        m_api = re.match(r"^call\s+api\s+(\S+)(?:\s|$)", raw, re.IGNORECASE)
+        if m_api:
+            res = self.tools.call_api(m_api.group(1))
+            reply = (
+                f"**API Response (`{m_api.group(1)}`):**\n`{res.get('body', '')[:600]}`"
+                if res.get("ok")
+                else res.get("error", "API call is disabled in offline mode.")
+            )
+            self._submit_core_response(reply, "tool_api_client", 0.85 if res.get("ok") else 0.50)
             return reply
 
         if re.match(
@@ -3102,6 +3174,14 @@ class NoeticMind:
         self.curated_importer._experience_store = self.experience_store
         self.curated_importer._workspace = self.workspace
         self.self_awareness._executive = self.executive
+        self.tools._mind = self
+        self.retriever._mind = self
+        self.learning_system._mind = self
+        self.decision_layer._mind = self
+        self.prompt_first_pipeline._tools = self.tools
+        self.prompt_first_pipeline._retriever = self.retriever
+        self.prompt_first_pipeline._learning_system = self.learning_system
+        self.prompt_first_pipeline._decision_layer = self.decision_layer
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -4167,8 +4247,50 @@ class NoeticMind:
             "math_sim", "discovery", "decision_engine", "self_healer", "tribrid",
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
+            "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
         )
         return {name: getattr(self, name, None) is not None for name in required}
+
+    def essential_components_status(self) -> Dict[str, Any]:
+        """Verify all 9 Essential Components of an AI System are present and wired to core."""
+        return {
+            "1_input_understanding": {
+                "connected": self.input_understanding is self.nlu and self.intent_registry is not None and self.prompt_decomposer is not None,
+                "capabilities": ["understand_text", "detect_intent", "extract_facts", "conversation_context"],
+            },
+            "2_memory": {
+                "connected": self.working_context is not None and self.memory is not None and self.beliefs is not None,
+                "capabilities": ["short_term_memory", "long_term_memory", "user_profile_memory", "belief_updates"],
+            },
+            "3_knowledge_store": {
+                "connected": self.knowledge_store is self.memory.lattice and self.world_state is not None,
+                "capabilities": ["facts", "concepts", "relationships", "knowledge_graph_and_db"],
+            },
+            "4_reasoning_engine": {
+                "connected": self.relational_logic is not None and self.causal_engine is not None and self.goal_planner is not None and self.decision_engine is not None and self.reasoning_engine is self.abstract_reasoner,
+                "capabilities": ["logic_reasoning", "cause_and_effect", "planning", "decision_making", "multi_step_thinking"],
+            },
+            "5_learning_system": {
+                "connected": self.learning_system is not None and self.experience_store is not None and self.longitudinal is not None,
+                "capabilities": ["learn_from_interactions", "correct_mistakes", "update_knowledge", "improve_responses"],
+            },
+            "6_retriever": {
+                "connected": self.retriever is not None,
+                "capabilities": ["search_memory", "search_documents", "search_knowledge_graph", "context_injection"],
+            },
+            "7_decision_layer": {
+                "connected": self.decision_layer is not None and self.executive is not None,
+                "capabilities": ["decide_next_action", "ask_clarifying_questions", "choose_reasoning_retrieval_memory_or_tools"],
+            },
+            "8_tools": {
+                "connected": self.tools is not None,
+                "capabilities": self.tools.available_tools(),
+            },
+            "9_response_generator": {
+                "connected": self.response_generator is self.verbalizer,
+                "capabilities": ["natural_language", "clear_explanations", "style_adaptation"],
+            },
+        }
 
     def rest_and_consolidate(self, decay_factor: float = 1.0) -> Dict[str, Any]:
         """Simulates sleep/rest: synaptic decay and metacognitive logging."""
