@@ -334,6 +334,15 @@ class RelationalLogicEngine:
             if m.group(1):
                 continue
             instance_map[self._singularize(m.group(2)).lower()] = self._singularize(m.group(3)).lower()
+        for m in re.finditer(
+            r"\b(?:a|an|the)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:named|called)\s+([A-Za-z][A-Za-z0-9_-]{1,30})(?:\s+exists)?\b",
+            raw,
+            flags=re.IGNORECASE,
+        ):
+            cat = self._singularize(m.group(1)).lower()
+            name = self._singularize(m.group(2)).lower()
+            if cat not in _DETERMINER_SUBJECTS and name not in _DETERMINER_SUBJECTS:
+                instance_map[name] = cat
         neg_prop_map: Dict[str, str] = {}
         for m in re.finditer(
             r"\b(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?)\s+[a-z][a-z0-9 _-]{1,30})",

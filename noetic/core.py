@@ -947,6 +947,7 @@ class NoeticMind:
         _ev_skip_starts = (
             "i", "you", "we", "they", "he", "she", "it", "there", "here", "this", "that",
             "if", "when", "while", "what", "who", "where", "why", "how",
+            "do", "does", "did", "is", "are", "was", "were", "can", "could", "would", "should", "will", "have", "has", "had",
             "show", "list", "tell", "explain", "describe", "summarize", "check", "verify",
             "run", "test", "inspect", "display", "print", "give", "find", "search",
             "help", "remember", "reset", "clear", "open", "close", "start", "stop",
@@ -1507,6 +1508,19 @@ class NoeticMind:
             self._submit_core_response(reply, "profile_location", 0.99)
             return reply
 
+        m_do_know = re.match(
+            r"^\s*do\s+you\s+know\s+(?:(?:who|what|where|when)\s+)?(.+?)(?:\s+(?:is|are))?\s*[?!.]*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_do_know:
+            target = m_do_know.group(1).strip()
+            raw = f"tell me about {target}"
+            lower = raw.lower()
+            _from_think_or_know = True
+        else:
+            _from_think_or_know = False
+
         think_about_match = re.match(
             r"^(?:what\s+(?:do\s+you\s+)?think\s+about|what(?:'s|\s+is)\s+your\s+(?:opinion|view|take)\s+(?:on|about))\s+(.+?)\s*[?!.]*$",
             raw,
@@ -1517,6 +1531,7 @@ class NoeticMind:
             if target.lower() not in {"me", "yourself", "you", "us"}:
                 raw = f"tell me about {target}"
                 lower = raw.lower()
+                _from_think_or_know = True
 
         opinion_match = re.match(
             r"^(?:is|are|was|were|who\s+is|what\s+is|which\s+is)\b.*\b"
@@ -1644,6 +1659,20 @@ class NoeticMind:
                     0.90,
                 )
                 return grounded
+            if _from_think_or_know:
+                topic_q = raw[14:].strip(" ?!.") if lower.startswith("tell me about ") else raw
+                ret = self.retriever.retrieve(topic_q, limit=4) if hasattr(self, "retriever") else {"combined": []}
+                hits = ret.get("combined") or []
+                if hits:
+                    reply = "**What I have stored locally:**\n" + "\n".join(f"- {h['text']}" for h in hits[:4])
+                    self._submit_core_response(reply, "unified_retriever", 0.85)
+                    return reply
+                reply = (
+                    f"I don't know — I don't have any stored facts about **{topic_q}** "
+                    f"in my local memory yet."
+                )
+                self._submit_core_response(reply, "grounded_local_knowledge", 0.35)
+                return reply
 
         return None
 

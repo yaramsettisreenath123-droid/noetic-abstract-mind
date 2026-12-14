@@ -998,6 +998,19 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("concise", r_style.lower())
         self.assertEqual(m.response_generator.adapt_to_user_style("Line one.\nLine two.", style="concise"), "Line one.")
 
+        # "do you know X" without '?' must not be stored as a fact; "what do you think about X" avoids generic template
+        r_know = m.converse("do you know virat kholi")
+        self.assertNotIn("i'll remember that", r_know.lower())
+        self.assertIn("don't know", r_know.lower())
+        r_think = m.converse("what do you think about ms dhoni")
+        self.assertNotIn("context and incentives shape it", r_think.lower())
+        self.assertIn("don't know", r_think.lower())
+
+        # Named-instance inheritance ("All birds are animals. All sparrows are birds. A sparrow named Jack exists. What is Jack?")
+        r_jack = m.converse("All birds are animals.\nAll sparrows are birds.\nA sparrow named Jack exists.\n\nWhat is Jack?")
+        self.assertIn("animal", r_jack.lower())
+        self.assertIn("sparrow", r_jack.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

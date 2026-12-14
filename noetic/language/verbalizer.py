@@ -212,14 +212,7 @@ class HumanLanguageVerbalizer:
         # 3. Conversational opinions, advice, and "why do people / how do I / what do you think"
         m_think = re.search(r"(?:what\s+do\s+you\s+think\s+(?:about|of)|your\s+thoughts\s+on|let'?s\s+talk\s+about)\s+(.+?)[?!.]*$", low)
         if m_think:
-            topic = m_think.group(1).strip()
-            if topic in ("humans", "humanity", "people", "me", "myself", "yourself", "noetic", "this project") or topic.startswith(("my ", "your ", "our ")):
-                return None
-            return (
-                f"When I think about {topic}, what stands out most is how much context and incentives shape it. "
-                f"It usually works best when you look at the real cause-and-effect behind it rather than just surface appearances. "
-                f"What angle on {topic} are you thinking about?"
-            )
+            return None
 
         if re.match(r"^(?:how\s+(?:do|can)\s+i\s+(?:stay|focus|deal|handle|cope|manage|improve|stop|overcome|learn|get\s+better)|any\s+advice\s+on|why\s+do\s+people)\b", low):
             clean_q = raw.rstrip("?!. ")
