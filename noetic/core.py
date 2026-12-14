@@ -219,6 +219,13 @@ class NoeticMind:
         self.retriever = UnifiedRetriever(self)
         self.learning_system = LearningSystem(self)
         self.decision_layer = DecisionLayer(self)
+        self.abstract_thinking = {
+            "analogy": self.analogy,
+            "gist_extractor": self.gist_extractor,
+            "blender": self.blender,
+            "deep_abstractor": self.deep_abstractor,
+            "abstract_reasoner": self.abstract_reasoner,
+        }
         self.input_understanding = self.nlu
         self.knowledge_store = self.memory.lattice
         self.reasoning_engine = self.abstract_reasoner
@@ -3182,6 +3189,24 @@ class NoeticMind:
         self.prompt_first_pipeline._retriever = self.retriever
         self.prompt_first_pipeline._learning_system = self.learning_system
         self.prompt_first_pipeline._decision_layer = self.decision_layer
+        # Connect all abstract_thinking modules bidirectionally to core and pipeline
+        for _at_mod in (self.analogy, self.gist_extractor, self.blender, self.deep_abstractor):
+            _at_mod._mind = self
+            _at_mod._workspace = self.workspace
+            _at_mod._self_awareness = self.self_awareness
+            _at_mod._retriever = self.retriever
+            _at_mod._learning_system = self.learning_system
+            _at_mod._decision_layer = self.decision_layer
+        self.abstract_reasoner._analogy = self.analogy
+        self.abstract_reasoner._gist_extractor = self.gist_extractor
+        self.abstract_reasoner._blender = self.blender
+        self.abstract_reasoner._deep_abstractor = self.deep_abstractor
+        self.creative_engine._analogy = self.analogy
+        self.creative_engine._blender = self.blender
+        self.prompt_first_pipeline._analogy = self.analogy
+        self.prompt_first_pipeline._gist_extractor = self.gist_extractor
+        self.prompt_first_pipeline._blender = self.blender
+        self.prompt_first_pipeline._deep_abstractor = self.deep_abstractor
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -3259,6 +3284,15 @@ class NoeticMind:
                 and getattr(self.frame_extractor, "_prompt_decomposer", None) is self.prompt_decomposer
                 and getattr(self.causal_engine, "_prompt_decomposer", None) is self.prompt_decomposer
                 and getattr(self.goal_planner, "_prompt_decomposer", None) is self.prompt_decomposer
+            ),
+            "abstract_thinking_to_core_and_pipeline": (
+                getattr(self.analogy, "_mind", None) is self
+                and getattr(self.gist_extractor, "_mind", None) is self
+                and getattr(self.blender, "_mind", None) is self
+                and getattr(self.deep_abstractor, "_mind", None) is self
+                and getattr(self.prompt_first_pipeline, "_analogy", None) is self.analogy
+                and getattr(self.prompt_first_pipeline, "_deep_abstractor", None) is self.deep_abstractor
+                and getattr(self.abstract_reasoner, "_blender", None) is self.blender
             ),
             "task_interpreter_to_all": (
                 getattr(self.language, "_task_interpreter", None) is self.task_interpreter
@@ -4248,6 +4282,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
+            "deep_abstractor", "abstract_thinking",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

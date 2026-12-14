@@ -957,6 +957,8 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         m = NoeticMind(test_mode=True)
         wiring = m.system_wiring_status()
         self.assertTrue(all(wiring.values()), f"Disconnected subsystems: {[k for k, v in wiring.items() if not v]}")
+        rep = m.cognitive_integration_report()
+        self.assertTrue(rep["peer_links"].get("abstract_thinking_to_core_and_pipeline"))
 
         ess = m.essential_components_status()
         self.assertEqual(len(ess), 9)
