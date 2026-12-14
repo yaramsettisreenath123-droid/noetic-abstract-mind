@@ -568,6 +568,14 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("central authority", sa_rep)
         self.assertIn("important core changes logged", sa_rep)
 
+        # Unified architecture map & governance change reporting to Core
+        m.simulate_and_propose_change("test_item", "Copper conducts heat.", source="user_text", claim_type="fact")
+        arch_map = m.cognitive_architecture_map()
+        self.assertEqual(arch_map["central_authority"], "NoeticMind.Core")
+        self.assertTrue(arch_map["integration"]["all_connected"])
+        self.assertTrue(arch_map["integration"]["all_peer_linked"])
+        self.assertTrue(any(c.component == "governance" for c in m.self_awareness.important_changes))
+
 
 if __name__ == "__main__":
     unittest.main()

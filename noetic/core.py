@@ -257,7 +257,10 @@ class NoeticMind:
 
     def evolve_core(self) -> CoreEvolutionReport:
         """Adapt core graph structure and cognitive parameters from learned experience."""
-        return self.decision_engine.evolve_core_from_learning()
+        rep = self.decision_engine.evolve_core_from_learning()
+        if hasattr(self, "report_to_core"):
+            self.report_to_core("decision_engine", "core_evolution", str(rep)[:200], confidence=0.90, important_change=True, impact="high")
+        return rep
 
     def make_decision(
         self,
@@ -276,6 +279,14 @@ class NoeticMind:
                     "goal": goal_or_topic or "",
                     "rationale": getattr(decision, "rationale", ""),
                 },
+            )
+        if hasattr(self, "report_to_core"):
+            self.report_to_core(
+                "decision_engine",
+                "autonomous_decision",
+                {"chosen": getattr(decision, "chosen_id", "") or getattr(decision, "action", ""), "goal": goal_or_topic or ""},
+                confidence=0.85,
+                important_change=True,
             )
         return decision
 
@@ -487,6 +498,15 @@ class NoeticMind:
         )
         if res.get("promoted") and self.governance_path:
             self.governance.save_json(self.governance_path)
+        if hasattr(self, "report_to_core"):
+            self.report_to_core(
+                "governance",
+                "core_change_proposal",
+                {"item_id": item_id, "promoted": res.get("promoted"), "reason": res.get("reason", reason)},
+                confidence=confidence,
+                important_change=True,
+                impact="high" if res.get("promoted") else "medium",
+            )
         return res
 
     def core_change_log(self, limit: int = 20) -> List[Dict[str, Any]]:
@@ -2197,6 +2217,8 @@ class NoeticMind:
             self.longitudinal.save_json(self.longitudinal_path)
         if getattr(self, "task_context_path", None):
             self.save_active_context(self.task_context_path)
+        if hasattr(self, "report_to_core"):
+            self.report_to_core("longitudinal", "knowledge_consolidation", res, confidence=0.90, important_change=True)
         return res
 
     def meta_reason_candidates(
@@ -2231,6 +2253,8 @@ class NoeticMind:
             self.longitudinal.save_json(self.longitudinal_path)
         if getattr(self, "task_context_path", None):
             self.save_active_context(self.task_context_path)
+        if hasattr(self, "report_to_core"):
+            self.report_to_core("longitudinal", "knowledge_consolidation", res, confidence=0.90, important_change=True)
         return res
 
     def consume_resource(self, kind: str, amount: int = 1) -> bool:
@@ -2248,6 +2272,8 @@ class NoeticMind:
             self.longitudinal.save_json(self.longitudinal_path)
         if getattr(self, "task_context_path", None):
             self.save_active_context(self.task_context_path)
+        if hasattr(self, "report_to_core"):
+            self.report_to_core("longitudinal", "knowledge_consolidation", res, confidence=0.90, important_change=True)
         return res
 
     def dream_and_consolidate(self, lightweight: bool = False) -> Dict[str, Any]:
@@ -2628,6 +2654,19 @@ class NoeticMind:
         self.longitudinal._self_awareness = self.self_awareness
         self.prompt_first_pipeline._self_awareness = self.self_awareness
         return self.cognitive_integration_report()
+
+    def cognitive_architecture_map(self) -> Dict[str, Any]:
+        """Return a unified snapshot of the entire connected cognitive architecture."""
+        return {
+            "central_authority": "NoeticMind.Core",
+            "integration": self.cognitive_integration_report(),
+            "pipeline": self.prompt_first_pipeline.stats(),
+            "self_awareness": self.self_awareness.inspect_self(),
+            "simulation": self.simulation.simulation_accuracy_summary(),
+            "experience_store": self.experience_store.stats(),
+            "uncertainty_model": self.uncertainty_model.stats(),
+            "last_dream_report": self.last_dream_report,
+        }
 
     def cognitive_integration_report(self) -> Dict[str, Any]:
         """Verify end-to-end Cognitive Integration across all core and peer-linked subsystems."""

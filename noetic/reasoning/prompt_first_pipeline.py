@@ -442,7 +442,7 @@ class PromptFirstPipeline:
             )
             stages.append("working_context_update")
         if hasattr(mind, "central_think_and_decide"):
-            mind.central_think_and_decide(
+            core_dec = mind.central_think_and_decide(
                 user_text=text,
                 candidate_reply=final_out,
                 candidate_source=candidate_source,
@@ -452,6 +452,16 @@ class PromptFirstPipeline:
                 ) or eval_res.confidence,
                 contradictions=len(getattr(eval_res, "contradictions", []) or []),
             )
+            if hasattr(mind, "workspace") and hasattr(mind.workspace, "bus"):
+                try:
+                    from ..workspace import CognitiveEventType
+                    mind.workspace.bus.emit(
+                        CognitiveEventType.DECISION_MADE,
+                        source="core_central_authority",
+                        payload=core_dec,
+                    )
+                except Exception:
+                    pass
             stages.append("core_central_decision")
             stages.append("self_awareness_reflection")
         if getattr(mind, "task_context_path", None):
