@@ -80,8 +80,9 @@ class MetacognitiveMonitor:
         else:
             normalized_entropy = 0.1
 
-        # 3. Dissonance Level: opposing relations or unresolved hypothesis tension
-        dissonance = 0.0
+        # 3. Dissonance Level: opposing relations or unresolved hypothesis tension in active focus
+        wm_set = set(self.memory.working_memory)
+        raw_diss = 0.0
         inhibit_edges = [
             e for e in self.memory.lattice.all_edges()
             if e.relation in ("inhibits", "contradicts", "conflicts_with")
@@ -89,10 +90,12 @@ class MetacognitiveMonitor:
         for e in inhibit_edges:
             src = self.memory.lattice.get_node(e.source)
             tgt = self.memory.lattice.get_node(e.target)
-            if src and tgt and src.activation > 0.3 and tgt.activation > 0.3:
-                # Both conflicting nodes are actively firing simultaneously!
-                dissonance += (src.activation * tgt.activation * e.weight)
-        dissonance = min(1.0, dissonance)
+            if not (src and tgt):
+                continue
+            in_focus = (src.id in wm_set or tgt.id in wm_set)
+            if (in_focus and src.activation > 0.35 and tgt.activation > 0.35) or (src.activation > 0.60 and tgt.activation > 0.60):
+                raw_diss += (src.activation * tgt.activation * e.weight)
+        dissonance = 1.0 - math.exp(-raw_diss * 0.65) if raw_diss > 0.0 else 0.0
 
         return {
             "load": round(cognitive_load, 3),

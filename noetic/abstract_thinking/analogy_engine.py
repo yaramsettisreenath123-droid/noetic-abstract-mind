@@ -115,6 +115,18 @@ class StructureMappingEngine:
             if not rel_inter and not role_inter and not common_ancestors:
                 structural_score = 0.0
 
+            # Avoid already-wired or trivial code-module analogies without real overlap
+            already_linked = any(
+                e.target == cand_id and e.relation == "analogous_to"
+                for e in lattice.out_edges.get(source_id, [])
+            )
+            if already_linked:
+                continue
+            if (src_node.label.startswith("Module:") or cand_node.label.startswith("Module:")) and len(role_inter) < 2 and not common_ancestors:
+                continue
+            if (len(rel_inter) + len(role_inter)) < 2 and not common_ancestors:
+                continue
+
             if structural_score >= min_structural_score:
                 role_alignments = {}
                 for r in role_inter:
@@ -149,13 +161,16 @@ class StructureMappingEngine:
                 self.memory.connect(source_id, cand_id, "analogous_to", weight=min(0.95, structural_score))
 
                 if self.metacognition:
-                    self.metacognition.record_event(
-                        event_type=CognitiveEventType.ANALOGY_DISCOVERED,
-                        description=f"Cross-domain analogy bridged: {src_node.label} <==> {cand_node.label}",
-                        details=mapping.to_dict(),
-                        entropy_impact=-0.15,
-                        salience=0.85,
-                    )
+                    desc = f"Cross-domain analogy bridged: {src_node.label} <==> {cand_node.label}"
+                    recent_descs = {ev.description for ev in self.metacognition.events[-20:]}
+                    if desc not in recent_descs:
+                        self.metacognition.record_event(
+                            event_type=CognitiveEventType.ANALOGY_DISCOVERED,
+                            description=desc,
+                            details=mapping.to_dict(),
+                            entropy_impact=-0.15,
+                            salience=0.85,
+                        )
 
         mappings.sort(key=lambda m: m.structural_score, reverse=True)
         return mappings[:top_k]

@@ -249,6 +249,10 @@ _SHORT_FORM_MAP: Dict[str, str] = {
     "whats": "what's",
     "whos": "who's",
     "wheres": "where's",
+    "craete": "create",
+    "crete": "create",
+    "calculater": "calculator",
+    "calclator": "calculator",
 }
 
 _TYPO_VOCAB: Tuple[str, ...] = (

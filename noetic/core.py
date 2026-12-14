@@ -816,6 +816,20 @@ class NoeticMind:
                 self._submit_core_response(combined_reply, "agent_belief_tracking", 0.97)
                 return combined_reply
 
+        # Code-generation requests (including messy typos like "craete a code for calculater")
+        from .language.word_meaning import normalize_messy_text as _norm_messy
+        _norm_req = _norm_messy(raw)
+        if re.match(
+            r"^\s*(?:please\s+)?(?:create|write|make|build|generate)\s+(?:a\s+|an\s+|me\s+(?:a\s+)?)?(?:python\s+)?(?:code|program|script|app)\b",
+            _norm_req,
+            flags=re.IGNORECASE,
+        ) and hasattr(self, "code_engine"):
+            code_res = self.code_engine.generate_code(_norm_req)
+            if code_res:
+                code_reply = code_res if isinstance(code_res, str) else str(getattr(code_res, "code", code_res))
+                self._submit_core_response(code_reply, "code_generator", 0.94)
+                return code_reply
+
         # General declarative event-fact teach/recall ("The dog broke the vase." -> "Who broke the vase?" / "What did the dog break?")
         _ev_teach_re = re.compile(
             r"^\s*((?:the\s+|a\s+|an\s+|my\s+)?[A-Za-z][A-Za-z0-9_-]{1,25}(?:\s+[A-Za-z0-9_-]{1,20})?)\s+?"

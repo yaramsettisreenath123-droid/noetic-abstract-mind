@@ -492,6 +492,11 @@ class NaturalLanguageCortex:
                 workspace = getattr(self.mind, "working_context", None)
                 if workspace is not None:
                     workspace.dialogue_state = self.dialogue_state
+                if re.search(r"\bwhat\s+(?:is|'s)\s+my\s+name\b", lower):
+                    return self._record_turn(
+                        text,
+                        f"Nice to meet you, **{name}** — your name is **{name}**.",
+                    )
                 return self._record_turn(
                     text,
                     f"Nice to meet you, **{name}**. I'll keep that with your local profile.",

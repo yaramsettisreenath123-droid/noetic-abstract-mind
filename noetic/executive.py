@@ -240,6 +240,8 @@ class ExecutiveController:
         follow-up instructions such as "add categories" extend the active one.
         """
         raw_lines = [(line or "").strip() for line in (text or "").splitlines() if (line or "").strip()]
+        if len(raw_lines) >= 3 or len(text or "") > 180:
+            return None
         first_line = raw_lines[0] if raw_lines else ""
         first_line = re.sub(r"^\s*(?:task|brief)\s*:\s*", "", first_line, flags=re.IGNORECASE)
         clean = " ".join(first_line.split())[:180]
@@ -250,7 +252,10 @@ class ExecutiveController:
 
         explicit = _EXPLICIT_GOAL_RE.search(clean)
         if explicit:
-            return self.set_goal(explicit.group(1), source="user")
+            g_title = explicit.group(1).strip(" .!?")
+            if len(g_title) <= 80 and "**" not in g_title and "pre-fix" not in g_title.lower():
+                return self.set_goal(g_title, source="user")
+            return None
 
         sub_match = _SUBGOAL_RE.match(clean)
         if sub_match and self.active_goal is not None:

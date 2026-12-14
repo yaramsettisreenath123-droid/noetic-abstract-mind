@@ -760,6 +760,54 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_ui_six_bugs_name_goal_code_dissonance_analogy_wm(self):
+        # 1. Name parsing stops before trailing question and answers it
+        m1 = NoeticMind(test_mode=True)
+        r_name = m1.converse("i am sreenath what is my name").lower()
+        self.assertIn("sreenath", r_name)
+        self.assertNotIn("what is my name", r_name)
+        self.assertEqual(m1.language.dialogue_state.get("user_name"), "Sreenath")
+
+        # 2. Long pasted text does NOT become a stated goal
+        m2 = NoeticMind(test_mode=True)
+        pasted = (
+            "That analysis is reviewing the pre-fix 32-question run — every failure it highlighted is already fixed.\n"
+            "Line two of pasted notes.\n"
+            "Line three of pasted notes."
+        )
+        m2.converse(pasted)
+        self.assertIsNone(m2.executive.active_goal)
+        m2.converse("My goal is to build a clean parser.")
+        self.assertIsNotNone(m2.executive.active_goal)
+
+        # 3. Code requests (even with typos) go to code generator, not fact store
+        m3 = NoeticMind(test_mode=True)
+        r_calc = m3.converse("craete a code for calculater").lower()
+        self.assertNotIn("i'll remember that", r_calc)
+        self.assertTrue("def " in r_calc or "calculator" in r_calc or "class " in r_calc, r_calc)
+        r_chess = m3.converse("write code for automatic chess").lower()
+        self.assertNotIn("i'll remember that", r_chess)
+
+        # 4. Dissonance varies instead of being pinned at 1.00 when no active conflict
+        m4 = NoeticMind(test_mode=True)
+        m4.converse("Nikhil lives in Mysore.")
+        diss = m4.introspect().get("dissonance_level", 0.0)
+        self.assertLess(diss, 0.5)
+
+        # 5. Analogy engine does not bridge unrelated Module: nodes without overlap or repeat
+        from noetic import AbstractionLevel
+        m5 = NoeticMind(test_mode=True)
+        m5.perceive_concept("trust", "Social Trust & Cooperation", "social", AbstractionLevel.SCHEMA)
+        m5.perceive_concept("mod1", "Module: gen_hello_world", "software")
+        m5.link("trust", "mod1", "uses", 0.5)
+        maps = m5.analogy.find_cross_domain_analogies("trust", min_structural_score=0.3)
+        self.assertEqual(len(maps), 0)
+
+        # 6. Working Memory UI CSS stacks items one per line (flex-direction: column)
+        import os
+        ui_html = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "noetic", "ui", "index.html"), encoding="utf-8").read()
+        self.assertIn("flex-direction: column", ui_html)
+
 
 if __name__ == "__main__":
     unittest.main()
