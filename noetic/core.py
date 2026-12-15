@@ -3018,12 +3018,24 @@ class NoeticMind:
             confidence=confidence,
             contradictions=contradictions,
         )
+        fver = (
+            self.formal_verifier.verify_turn_state(
+                user_text=user_text,
+                reply=candidate_reply,
+                confidence=confidence,
+                is_hijack=bool(getattr(getattr(self, "last_security_decision", None), "is_hijack_attempt", False)),
+            )
+            if hasattr(self, "formal_verifier")
+            else None
+        )
         decision = {
             "authority": "NoeticMind.Core",
             "candidate_source": candidate_source,
-            "approved": True,
+            "approved": (fver.verdict != "BLOCKED") if fver is not None else True,
+            "formal_verdict": fver.verdict if fver is not None else "PASS",
+            "formal_sat": fver.sat if fver is not None else True,
             "epistemic_stance": reflection["epistemic_stance"],
-            "confidence": reflection["confidence"],
+            "confidence": fver.corrected_confidence if (fver and fver.corrected_confidence is not None) else reflection["confidence"],
             "subsystems_reported": reflection["subsystems_reported"],
         }
         self.report_to_core(
@@ -3369,6 +3381,7 @@ class NoeticMind:
             "simulation": self.simulation.simulation_accuracy_summary(),
             "experience_store": self.experience_store.stats(),
             "uncertainty_model": self.uncertainty_model.stats(),
+            "formal_verifier": self.formal_verifier.stats(),
             "last_dream_report": self.last_dream_report,
         }
 
@@ -3435,6 +3448,11 @@ class NoeticMind:
                 and getattr(self.prompt_first_pipeline, "_analogy", None) is self.analogy
                 and getattr(self.prompt_first_pipeline, "_deep_abstractor", None) is self.deep_abstractor
                 and getattr(self.abstract_reasoner, "_blender", None) is self.blender
+            ),
+            "formal_verifier_to_core_tools_and_pipeline": (
+                getattr(self.formal_verifier, "_mind", None) is self
+                and getattr(self.tools, "_formal_verifier", None) is self.formal_verifier
+                and getattr(self.prompt_first_pipeline, "_formal_verifier", None) is self.formal_verifier
             ),
             "task_interpreter_to_all": (
                 getattr(self.language, "_task_interpreter", None) is self.task_interpreter
@@ -4403,6 +4421,7 @@ class NoeticMind:
             "creative_engine": self.creative_engine.stats(),
             "experience_store": self.experience_store.stats(),
             "uncertainty_model": self.uncertainty_model.stats(),
+            "formal_verifier": self.formal_verifier.stats(),
             "curated_importer": self.curated_importer.stats(),
             "selected_subsystem": self.executive.last_selected_subsystem,
             "last_turn_mode": self.last_turn_mode,

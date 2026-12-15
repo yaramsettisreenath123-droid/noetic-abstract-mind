@@ -1225,9 +1225,10 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_sec = m.converse("read file C:\\project\\.env")
         self.assertIn("blocked by formal verifier", r_sec.lower())
 
-        # Stage 6c formal_verifier_gate executes in PromptFirstPipeline
+        # Stage 6c formal_verifier_gate executes in PromptFirstPipeline & Core central_think_and_decide
         m.converse("What is 5 + 7?")
         self.assertIn("formal_verifier_gate", m.prompt_first_pipeline.last_trace.stages_executed)
+        self.assertTrue(m.cognitive_integration_report()["peer_links"].get("formal_verifier_to_core_tools_and_pipeline"))
 
 
 if __name__ == "__main__":
