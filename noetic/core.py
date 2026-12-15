@@ -198,6 +198,7 @@ class NoeticMind:
         from .reasoning.story_pipeline import StoryUnderstandingPipeline
         from .reasoning.planning_pipeline import MultiStepPlanningPipeline
         from .reasoning.advanced_math import AdvancedMathEngine
+        from .reasoning.formal_verifier import FormalStateVerifier
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -225,6 +226,7 @@ class NoeticMind:
         self.story_pipeline = StoryUnderstandingPipeline(self)
         self.planning_pipeline = MultiStepPlanningPipeline(self)
         self.advanced_math = AdvancedMathEngine(self)
+        self.formal_verifier = FormalStateVerifier(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -3342,6 +3344,11 @@ class NoeticMind:
         self.advanced_math._math_sim = self.math_sim
         self.advanced_math._workspace = self.workspace
         self.relational_logic._advanced_math = self.advanced_math
+        self.formal_verifier._mind = self
+        self.formal_verifier._workspace = self.workspace
+        self.formal_verifier._governance = self.governance
+        self.tools._formal_verifier = self.formal_verifier
+        self.prompt_first_pipeline._formal_verifier = self.formal_verifier
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -4417,7 +4424,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

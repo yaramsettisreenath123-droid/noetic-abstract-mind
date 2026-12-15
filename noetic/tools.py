@@ -40,6 +40,11 @@ class ToolRegistry:
 
     def read_file(self, path: str, max_chars: int = 4000) -> Dict[str, Any]:
         self.invocations += 1
+        fv = getattr(self, "_formal_verifier", None) or getattr(self.mind, "formal_verifier", None)
+        if fv is not None:
+            vres = fv.verify_action("file_reader", target=path)
+            if vres.verdict == "BLOCKED":
+                return {"ok": False, "tool": "file_reader", "error": f"Blocked by formal verifier: {', '.join(vres.violations)}"}
         perms = getattr(self.mind, "permissions", None)
         if perms is not None and not getattr(perms, "allow_local_files", True):
             return {"ok": False, "tool": "file_reader", "error": "Local file access is disabled by permissions."}
@@ -55,6 +60,11 @@ class ToolRegistry:
 
     def web_search(self, query: str, limit: int = 5) -> Dict[str, Any]:
         self.invocations += 1
+        fv = getattr(self, "_formal_verifier", None) or getattr(self.mind, "formal_verifier", None)
+        if fv is not None:
+            vres = fv.verify_action("web_search", target=query, has_local_provider=self._web_search_provider is not None)
+            if vres.verdict == "BLOCKED":
+                return {"ok": False, "tool": "web_search", "offline": True, "error": "Web search is disabled in offline mode (network permission is off)."}
         if self._web_search_provider is not None:
             return self._web_search_provider(query, limit)
         perms = getattr(self.mind, "permissions", None)
@@ -107,6 +117,11 @@ class ToolRegistry:
 
     def call_api(self, endpoint: str, method: str = "GET", payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         self.invocations += 1
+        fv = getattr(self, "_formal_verifier", None) or getattr(self.mind, "formal_verifier", None)
+        if fv is not None:
+            vres = fv.verify_action("api_client", target=endpoint, has_local_provider=self._api_provider is not None)
+            if vres.verdict == "BLOCKED":
+                return {"ok": False, "tool": "api_client", "offline": True, "error": "External API calls are disabled in offline mode (network permission is off)."}
         if self._api_provider is not None:
             return self._api_provider(endpoint, method, payload)
         perms = getattr(self.mind, "permissions", None)

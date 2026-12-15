@@ -1204,6 +1204,31 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("yellow", m.converse("There are 4 green marbles and 7 yellow marbles in a jar. If you randomly pick one, which color is more likely?").lower())
         self.assertTrue(m.converse("A coin is heads up. It is flipped twice. Can we know the final result for certain?").lower().startswith("**no**"))
 
+    def test_formal_state_verifier_gatekeeper(self):
+        m = NoeticMind(test_mode=True)
+        self.assertTrue(m.system_wiring_status().get("formal_verifier"))
+        self.assertIs(m.tools._formal_verifier, m.formal_verifier)
+        self.assertIs(m.prompt_first_pipeline._formal_verifier, m.formal_verifier)
+
+        # Z3 formal invariant catches illegal high confidence on "I don't know"
+        res_bad = m.formal_verifier.verify_turn_state(
+            user_text="What is X?",
+            reply="I don't know — no evidence.",
+            confidence=0.95,
+        )
+        self.assertTrue(res_bad.z3_checked)
+        self.assertEqual(res_bad.verdict, "CORRECTED")
+        self.assertIn("CONF_UNKNOWN_CAP", res_bad.violations)
+        self.assertLessEqual(res_bad.corrected_confidence or 1.0, 0.35)
+
+        # Sensitive file paths are blocked before tool execution
+        r_sec = m.converse("read file C:\\project\\.env")
+        self.assertIn("blocked by formal verifier", r_sec.lower())
+
+        # Stage 6c formal_verifier_gate executes in PromptFirstPipeline
+        m.converse("What is 5 + 7?")
+        self.assertIn("formal_verifier_gate", m.prompt_first_pipeline.last_trace.stages_executed)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -473,6 +473,21 @@ class PromptFirstPipeline:
                 mind.last_confidence = round(float(final_conf), 3)
             elif getattr(mind, "last_confidence", None) is None:
                 mind.last_confidence = round(float(final_conf), 3)
+            fv = getattr(mind, "formal_verifier", None)
+            if fv is not None:
+                fres = fv.verify_turn_state(
+                    user_text=text,
+                    reply=final_out,
+                    confidence=float(final_conf),
+                    lane=sec.lane,
+                    is_hijack=bool(sec.is_hijack_attempt),
+                )
+                if fres.corrected_reply is not None:
+                    final_out = fres.corrected_reply
+                if fres.corrected_confidence is not None:
+                    final_conf = fres.corrected_confidence
+                    mind.last_confidence = round(float(final_conf), 3)
+                stages.append("formal_verifier_gate")
             mind.working_context.finish_turn(
                 final_out,
                 critic_verdict=eval_res.verdict,
