@@ -1269,6 +1269,12 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("bench", m.converse("Leo leaves his glasses on the bench. While he is outside, Maya puts them in a case. Where does Leo think the glasses are?").lower())
         self.assertTrue(m.converse("Imagine friction suddenly vanished. Would cars still brake normally in that imagined scenario?").lower().startswith("**no**"))
 
+        # 5. Active abstract_thinking execution reporting to Core (Core remains final decision maker)
+        m.converse("Why is a thermostat similar to a governor?")
+        self.assertIn("abstract_thinking", m.prompt_first_pipeline.last_trace.stages_executed)
+        self.assertIsNotNone(m.last_abstract_trace)
+        self.assertEqual(m.participation_audit().get("AbstractReasoner"), "USED")
+
 
 if __name__ == "__main__":
     unittest.main()

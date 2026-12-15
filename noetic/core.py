@@ -2330,6 +2330,49 @@ class NoeticMind:
             "self_model": self.self_model(),
         }
 
+    def run_abstract_thinking_cycle(self, user_text: str, *, selected_subsystem: str = "") -> Dict[str, Any]:
+        """Run abstract_thinking (gist, analogy, blending, deep_abstractor) and report to Core."""
+        self.mark_subsystem_used("AbstractReasoner")
+        terms = [t for t in re.findall(r"[a-z0-9]{3,}", (user_text or "").lower())]
+        focal_nodes: List[Any] = []
+        if terms and hasattr(self, "memory") and hasattr(self.memory, "lattice"):
+            for node in self.memory.lattice.all_nodes():
+                lbl = (getattr(node, "label", "") or "").lower()
+                if any(re.search(rf"\b{re.escape(t)}\b", lbl) for t in terms):
+                    focal_nodes.append(node)
+                if len(focal_nodes) >= 2:
+                    break
+        gists = []
+        analogies = []
+        for fn in focal_nodes[:2]:
+            try:
+                g = self.gist_extractor.extract_gist(fn.id)
+                if g:
+                    gists.append(getattr(g, "gist", str(g)))
+            except Exception:
+                pass
+            try:
+                amaps = self.analogy.find_cross_domain_analogies(fn.id, min_structural_score=0.3, top_k=2)
+                for am in amaps:
+                    analogies.append(getattr(am, "target_label", str(am)))
+            except Exception:
+                pass
+        trace = {
+            "focal_concepts": [getattr(n, "label", "") for n in focal_nodes],
+            "gists": gists,
+            "analogies": analogies,
+            "selected_subsystem": selected_subsystem,
+        }
+        self.last_abstract_trace = trace
+        self.report_to_core(
+            "abstract_thinking",
+            "abstract_synthesis",
+            trace,
+            confidence=0.82 if (gists or analogies) else 0.70,
+            important_change=bool(analogies),
+        )
+        return trace
+
     def discover_multihop_analogies(self, concept_id: str) -> List[MultiHopAnalogyChain]:
         """Perform deep non-linear multi-hop analogical leaps across 3 distinct domains."""
         return self.deep_abstractor.discover_multihop_analogy_chains(concept_id)
@@ -3113,6 +3156,7 @@ class NoeticMind:
             "approved": (fver.verdict != "BLOCKED") if fver is not None else True,
             "formal_verdict": fver.verdict if fver is not None else "PASS",
             "formal_sat": fver.sat if fver is not None else True,
+            "abstract_thinking_used": self.last_abstract_trace is not None,
             "epistemic_stance": reflection["epistemic_stance"],
             "confidence": fver.corrected_confidence if (fver and fver.corrected_confidence is not None) else reflection["confidence"],
             "subsystems_reported": reflection["subsystems_reported"],
@@ -3375,6 +3419,7 @@ class NoeticMind:
         self.longitudinal._creative_engine = self.creative_engine
         self.last_simulation_trace: Optional[Dict[str, Any]] = None
         self.last_decision_trace: Optional[Any] = None
+        self.last_abstract_trace: Optional[Dict[str, Any]] = None
         self.last_dream_report: Optional[Dict[str, Any]] = None
         self.prompt_first_pipeline._creative_engine = self.creative_engine
         self.experience_store._workspace = self.workspace

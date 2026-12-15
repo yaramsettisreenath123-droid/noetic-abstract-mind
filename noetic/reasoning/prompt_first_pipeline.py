@@ -97,6 +97,7 @@ class PromptFirstPipeline:
             mind.language.last_retrieval_trace = None
         mind.last_reasoning_trace = []
         mind.last_confidence = None
+        mind.last_abstract_trace = None
 
         # Stage 1: Security Gate & Influence Verification
         mind.reset_participation_audit()
@@ -232,6 +233,16 @@ class PromptFirstPipeline:
                 except Exception:
                     pass
 
+        if getattr(mind, "run_abstract_thinking_cycle", None) is not None and (
+            selected_sub in ("AbstractReasoner", "AbstractReasoning")
+            or sec.lane == "ABSTRACT_REASONING"
+            or re.search(r"\b(?:analogy|analogous|similar\s+to|abstract|metaphor|relates?\s+to|blend)\b", low)
+        ):
+            try:
+                mind.run_abstract_thinking_cycle(text, selected_subsystem=selected_sub)
+                stages.append("abstract_thinking")
+            except Exception:
+                pass
         # Stage 5: Single Unified Pipeline (Core Dispatch -> NaturalLanguageCortex -> Reasoning/Retrieval Fallback)
         if mind.active_task_model.get("status") == "active":
             mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
