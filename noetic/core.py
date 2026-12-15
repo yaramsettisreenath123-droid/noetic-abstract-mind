@@ -199,6 +199,7 @@ class NoeticMind:
         from .reasoning.planning_pipeline import MultiStepPlanningPipeline
         from .reasoning.advanced_math import AdvancedMathEngine
         from .reasoning.formal_verifier import FormalStateVerifier
+        from .reasoning.neuro_symbolic_core import NeuroSymbolicHybridCore
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -227,6 +228,7 @@ class NoeticMind:
         self.planning_pipeline = MultiStepPlanningPipeline(self)
         self.advanced_math = AdvancedMathEngine(self)
         self.formal_verifier = FormalStateVerifier(self)
+        self.neuro_symbolic_core = NeuroSymbolicHybridCore(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -927,6 +929,18 @@ class NoeticMind:
         if adv_math_res and adv_math_res.get("answer"):
             self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
             return adv_math_res["answer"]
+
+        if re.match(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", lower) and hasattr(self, "neuro_symbolic_core"):
+            proof_body = re.sub(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", "", raw, flags=re.IGNORECASE).strip()
+            p_res = self.neuro_symbolic_core.prove_nl_entailment(proof_body)
+            if p_res is not None:
+                reply = (
+                    f"{p_res.explanation}\n"
+                    + (f"**Formal Expressions:** `{' ; '.join(p_res.formal_expressions)}`\n" if p_res.formal_expressions else "")
+                    + ("**Executable Steps:** " + " → ".join(p_res.executable_steps) if p_res.executable_steps else "")
+                ).strip()
+                self._submit_core_response(reply, "neuro_symbolic_core", 0.98 if p_res.status in {"PROVED", "REFUTED"} else 0.75)
+                return reply
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
         story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
@@ -3361,6 +3375,13 @@ class NoeticMind:
         self.formal_verifier._governance = self.governance
         self.tools._formal_verifier = self.formal_verifier
         self.prompt_first_pipeline._formal_verifier = self.formal_verifier
+        self.neuro_symbolic_core._mind = self
+        self.neuro_symbolic_core._formal_verifier = self.formal_verifier
+        self.neuro_symbolic_core._relational_logic = self.relational_logic
+        self.neuro_symbolic_core._planning_pipeline = self.planning_pipeline
+        self.neuro_symbolic_core._pattern_encoder = getattr(self, "pattern_encoder", None)
+        self.prompt_first_pipeline._neuro_symbolic_core = self.neuro_symbolic_core
+        self.relational_logic._neuro_symbolic_core = self.neuro_symbolic_core
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -3382,6 +3403,7 @@ class NoeticMind:
             "experience_store": self.experience_store.stats(),
             "uncertainty_model": self.uncertainty_model.stats(),
             "formal_verifier": self.formal_verifier.stats(),
+            "neuro_symbolic_core": self.neuro_symbolic_core.stats(),
             "last_dream_report": self.last_dream_report,
         }
 
@@ -3453,6 +3475,12 @@ class NoeticMind:
                 getattr(self.formal_verifier, "_mind", None) is self
                 and getattr(self.tools, "_formal_verifier", None) is self.formal_verifier
                 and getattr(self.prompt_first_pipeline, "_formal_verifier", None) is self.formal_verifier
+            ),
+            "neuro_symbolic_hybrid_core": (
+                getattr(self.neuro_symbolic_core, "_mind", None) is self
+                and getattr(self.neuro_symbolic_core, "_formal_verifier", None) is self.formal_verifier
+                and getattr(self.prompt_first_pipeline, "_neuro_symbolic_core", None) is self.neuro_symbolic_core
+                and getattr(self.relational_logic, "_neuro_symbolic_core", None) is self.neuro_symbolic_core
             ),
             "task_interpreter_to_all": (
                 getattr(self.language, "_task_interpreter", None) is self.task_interpreter
@@ -4422,6 +4450,7 @@ class NoeticMind:
             "experience_store": self.experience_store.stats(),
             "uncertainty_model": self.uncertainty_model.stats(),
             "formal_verifier": self.formal_verifier.stats(),
+            "neuro_symbolic_core": self.neuro_symbolic_core.stats(),
             "curated_importer": self.curated_importer.stats(),
             "selected_subsystem": self.executive.last_selected_subsystem,
             "last_turn_mode": self.last_turn_mode,
@@ -4443,7 +4472,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

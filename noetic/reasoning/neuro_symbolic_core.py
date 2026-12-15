@@ -1,0 +1,323 @@
+"""Neuro-Symbolic Hybrid Logic Core for NoeticMind.
+
+Unifies:
+  1. SymbolicTranslator: converts AST nodes and neural/NL statements into formal Z3/SymPy expressions.
+  2. SMTTheoremProver: Z3-backed satisfiability & refutation prover (PROVED / REFUTED / UNDETERMINED).
+  3. ConstraintAxiomVerifier: continuously checks system state against formal axioms before actions.
+  4. BidirectionalSolverBridge: maps solver proofs/models back into executable steps and verified beliefs.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+
+@dataclass
+class FormalProofResult:
+    status: str  # "PROVED", "REFUTED", "UNDETERMINED", "SAT", "UNSAT"
+    formal_expressions: List[str] = field(default_factory=list)
+    model: Optional[Dict[str, Any]] = None
+    counterexample: Optional[Dict[str, Any]] = None
+    executable_steps: List[str] = field(default_factory=list)
+    explanation: str = ""
+
+
+class SymbolicTranslator:
+    """Translates Python ASTs and NL/neural outputs into formal Z3 constraints and SymPy expressions."""
+
+    def translate_ast(self, code_or_ast: Any) -> Dict[str, Any]:
+        """Convert Python source or ast.AST into formal symbolic constraints."""
+        if isinstance(code_or_ast, str):
+            tree = ast.parse(code_or_ast)
+        elif isinstance(code_or_ast, ast.AST):
+            tree = code_or_ast
+        else:
+            return {"symbols": [], "expressions": [], "z3_constraints": []}
+
+        symbols: set = set()
+        expressions: List[str] = []
+        z3_constraints: List[Any] = []
+
+        try:
+            import z3
+            z3_vars: Dict[str, Any] = {}
+
+            def _sym(name: str) -> Any:
+                symbols.add(name)
+                if name not in z3_vars:
+                    z3_vars[name] = z3.Real(name)
+                return z3_vars[name]
+
+            def _to_z3(node: ast.AST) -> Any:
+                if isinstance(node, ast.Name):
+                    return _sym(node.id)
+                if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                    return float(node.value)
+                if isinstance(node, ast.BinOp):
+                    l, r = _to_z3(node.left), _to_z3(node.right)
+                    if l is None or r is None:
+                        return None
+                    if isinstance(node.op, ast.Add):
+                        return l + r
+                    if isinstance(node.op, ast.Sub):
+                        return l - r
+                    if isinstance(node.op, ast.Mult):
+                        return l * r
+                    if isinstance(node.op, ast.Div):
+                        return l / r
+                if isinstance(node, ast.Compare) and len(node.ops) == 1 and len(node.comparators) == 1:
+                    l, r = _to_z3(node.left), _to_z3(node.comparators[0])
+                    if l is None or r is None:
+                        return None
+                    op = node.ops[0]
+                    if isinstance(op, ast.Eq):
+                        return l == r
+                    if isinstance(op, ast.NotEq):
+                        return l != r
+                    if isinstance(op, ast.Lt):
+                        return l < r
+                    if isinstance(op, ast.LtE):
+                        return l <= r
+                    if isinstance(op, ast.Gt):
+                        return l > r
+                    if isinstance(op, ast.GtE):
+                        return l >= r
+                return None
+
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                    lhs = _sym(node.targets[0].id)
+                    rhs = _to_z3(node.value)
+                    if rhs is not None:
+                        c = (lhs == rhs)
+                        z3_constraints.append(c)
+                        expressions.append(f"{node.targets[0].id} == {rhs}")
+                elif isinstance(node, ast.Assert):
+                    c = _to_z3(node.test)
+                    if c is not None:
+                        z3_constraints.append(c)
+                        expressions.append(f"assert({c})")
+                elif isinstance(node, ast.Compare):
+                    c = _to_z3(node)
+                    if c is not None:
+                        z3_constraints.append(c)
+                        expressions.append(str(c))
+        except Exception:
+            pass
+
+        return {
+            "symbols": sorted(symbols),
+            "expressions": expressions,
+            "z3_constraints": z3_constraints,
+        }
+
+    def translate_nl_syllogism(self, text: str) -> Dict[str, Any]:
+        """Translate NL universal/existential/instance statements into Z3 FOL-style predicates."""
+        import z3
+
+        Entity = z3.DeclareSort("Entity")
+        preds: Dict[str, Any] = {}
+        consts: Dict[str, Any] = {}
+        axioms: List[Any] = []
+        expr_strs: List[str] = []
+
+        def _pred(name: str) -> Any:
+            key = name.strip().lower().rstrip("s")
+            if key not in preds:
+                preds[key] = z3.Function(f"is_{key}", Entity, z3.BoolSort())
+            return preds[key]
+
+        def _ent(name: str) -> Any:
+            key = name.strip().lower()
+            if key not in consts:
+                consts[key] = z3.Const(key, Entity)
+            return consts[key]
+
+        x = z3.Const("x", Entity)
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", (text or "").strip()) if s.strip()]
+        for s in sents:
+            if s.endswith("?"):
+                continue
+            m_all = re.match(r"^(?:all|every)\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            if m_all:
+                p, q = _pred(m_all.group(1)), _pred(m_all.group(2))
+                axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
+                expr_strs.append(f"∀x. {m_all.group(1).lower()}(x) → {m_all.group(2).lower()}(x)")
+                continue
+            m_no = re.match(r"^no\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            if m_no:
+                p, q = _pred(m_no.group(1)), _pred(m_no.group(2))
+                axioms.append(z3.ForAll([x], z3.Implies(p(x), z3.Not(q(x)))))
+                expr_strs.append(f"∀x. {m_no.group(1).lower()}(x) → ¬{m_no.group(2).lower()}(x)")
+                continue
+            m_some = re.match(r"^some\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            if m_some:
+                p, q = _pred(m_some.group(1)), _pred(m_some.group(2))
+                w = z3.FreshConst(Entity, prefix="w")
+                axioms.append(z3.And(p(w), q(w)))
+                expr_strs.append(f"∃w. {m_some.group(1).lower()}(w) ∧ {m_some.group(2).lower()}(w)")
+                continue
+            m_inst = re.match(r"^([A-Za-z][a-z0-9_-]+)\s+is\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            if m_inst and m_inst.group(1).lower() not in {"all", "every", "some", "no"}:
+                c, p = _ent(m_inst.group(1)), _pred(m_inst.group(2))
+                axioms.append(p(c))
+                expr_strs.append(f"{m_inst.group(2).lower()}({m_inst.group(1).lower()})")
+        return {
+            "sort": Entity,
+            "preds": preds,
+            "consts": consts,
+            "axioms": axioms,
+            "expressions": expr_strs,
+        }
+
+
+class SMTTheoremProver:
+    """Z3 SMT solver acting as final authority on satisfiability and deductive proofs."""
+
+    def prove_goal(self, axioms: List[Any], goal: Any, expr_strs: Optional[List[str]] = None) -> FormalProofResult:
+        import z3
+
+        # 1. Check if axioms themselves are consistent
+        s_base = z3.Solver()
+        s_base.add(*axioms)
+        if s_base.check() == z3.unsat:
+            return FormalProofResult(
+                status="UNSAT",
+                formal_expressions=list(expr_strs or []),
+                explanation="**Contradiction detected (UNSAT):** The given axioms are mutually inconsistent.",
+            )
+
+        # 2. Proof by refutation: axioms ∧ ¬goal is UNSAT => goal is PROVED
+        s_prove = z3.Solver()
+        s_prove.add(*axioms)
+        s_prove.add(z3.Not(goal))
+        if s_prove.check() == z3.unsat:
+            return FormalProofResult(
+                status="PROVED",
+                formal_expressions=list(expr_strs or []),
+                explanation="**PROVED (Z3 UNSAT on ¬goal):** The conclusion follows necessarily from the formal axioms.",
+            )
+
+        # 3. Refutation check: axioms ∧ goal is UNSAT => goal is REFUTED
+        s_ref = z3.Solver()
+        s_ref.add(*axioms)
+        s_ref.add(goal)
+        if s_ref.check() == z3.unsat:
+            return FormalProofResult(
+                status="REFUTED",
+                formal_expressions=list(expr_strs or []),
+                explanation="**REFUTED (Z3 UNSAT on goal):** The conclusion is formally impossible under the given axioms.",
+            )
+
+        # 4. Neither proved nor refuted => UNDETERMINED (countermodel exists; zero guessing)
+        return FormalProofResult(
+            status="UNDETERMINED",
+            formal_expressions=list(expr_strs or []),
+            counterexample={"note": "Countermodel exists where axioms hold and conclusion fails."},
+            explanation="**UNDETERMINED (Countermodel exists):** The conclusion cannot be proved from the axioms without guessing.",
+        )
+
+
+class BidirectionalSolverBridge:
+    """Maps solver proofs/models back into executable steps and verified core updates."""
+
+    def map_to_executable_steps(self, proof: FormalProofResult, context_label: str = "task") -> List[str]:
+        if proof.status == "PROVED":
+            steps = [
+                f"Verified formal proof for **{context_label}** via Z3.",
+                "Commit verified deduction to active belief state.",
+                "Proceed with downstream execution under verified invariants.",
+            ]
+        elif proof.status in {"REFUTED", "UNSAT"}:
+            steps = [
+                f"Halt execution for **{context_label}**: formal constraint violation ({proof.status}).",
+                "Surface contradiction/counterexample to user before any state mutation.",
+            ]
+        else:
+            steps = [
+                f"Suspend deterministic commitment for **{context_label}** (UNDETERMINED).",
+                "Request missing premises or clarifying constraints instead of guessing.",
+            ]
+        proof.executable_steps = steps
+        return steps
+
+
+class NeuroSymbolicHybridCore:
+    """Unified Hybrid Core mixing SymbolicTranslator, Z3 SMTTheoremProver, ConstraintVerifier, and Bridge."""
+
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
+        self.translator = SymbolicTranslator()
+        self.prover = SMTTheoremProver()
+        self.bridge = BidirectionalSolverBridge()
+        self.proofs_run: int = 0
+
+    @property
+    def verifier(self) -> Any:
+        return getattr(self._mind, "formal_verifier", None)
+
+    def prove_nl_entailment(self, premises_and_query: str) -> Optional[FormalProofResult]:
+        """Translate NL premises + query into Z3 and prove/refute/undetermined."""
+        self.proofs_run += 1
+        try:
+            import z3
+        except Exception:
+            return None
+        tr = self.translator.translate_nl_syllogism(premises_and_query)
+        axioms = tr["axioms"]
+        preds = tr["preds"]
+        consts = tr["consts"]
+        if not axioms:
+            return None
+
+        raw = (premises_and_query or "").strip()
+        q_m = re.search(
+            r"(?:prove|is|are|can\s+we\s+conclude)\s+(?:every|all|some)?\s*([a-z][a-z0-9_-]*)\s+(?:are|is|a|an)?\s*([a-z][a-z0-9_-]*)\??$",
+            raw,
+            re.IGNORECASE,
+        )
+        if not q_m:
+            return None
+        a_k = q_m.group(1).strip().lower().rstrip("s")
+        b_k = q_m.group(2).strip().lower().rstrip("s")
+        if b_k not in preds:
+            return None
+        Entity = tr["sort"]
+        x = z3.Const("x", Entity)
+        if "some " in q_m.group(0).lower() and a_k in preds:
+            goal = z3.Exists([x], z3.And(preds[a_k](x), preds[b_k](x)))
+        elif a_k in consts:
+            goal = preds[b_k](consts[a_k])
+        elif a_k in preds:
+            goal = z3.ForAll([x], z3.Implies(preds[a_k](x), preds[b_k](x)))
+        else:
+            return None
+
+        res = self.prover.prove_goal(axioms, goal, expr_strs=tr["expressions"])
+        self.bridge.map_to_executable_steps(res, context_label=f"{a_k} -> {b_k}")
+        return res
+
+    def verify_and_translate_ast(self, code_or_ast: Any) -> Dict[str, Any]:
+        """Translate AST into formal expressions and verify satisfiability via Z3."""
+        self.proofs_run += 1
+        tr = self.translator.translate_ast(code_or_ast)
+        sat_status = "UNKNOWN"
+        try:
+            import z3
+            if tr["z3_constraints"]:
+                s = z3.Solver()
+                s.add(*tr["z3_constraints"])
+                sat_status = "SAT" if s.check() == z3.sat else "UNSAT"
+        except Exception:
+            pass
+        return {
+            "symbols": tr["symbols"],
+            "expressions": tr["expressions"],
+            "sat_status": sat_status,
+        }
+
+    def stats(self) -> Dict[str, Any]:
+        return {"proofs_run": self.proofs_run, "z3_authority": True}

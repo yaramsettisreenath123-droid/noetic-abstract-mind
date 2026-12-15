@@ -365,6 +365,7 @@ class PromptFirstPipeline:
                 "false_belief_story",
                 "multi_step_planning",
                 "advanced_math_engine",
+                "neuro_symbolic_core",
                 "single_line_batch",
                 "multiline_sequential",
                 "analogy_engine",

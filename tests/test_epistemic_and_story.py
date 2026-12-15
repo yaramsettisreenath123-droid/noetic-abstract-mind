@@ -1230,6 +1230,24 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("formal_verifier_gate", m.prompt_first_pipeline.last_trace.stages_executed)
         self.assertTrue(m.cognitive_integration_report()["peer_links"].get("formal_verifier_to_core_tools_and_pipeline"))
 
+    def test_neuro_symbolic_hybrid_core(self):
+        m = NoeticMind(test_mode=True)
+        self.assertTrue(m.system_wiring_status().get("neuro_symbolic_core"))
+        self.assertTrue(m.cognitive_integration_report()["peer_links"].get("neuro_symbolic_hybrid_core"))
+
+        # 1. Symbolic AST translator + Z3 satisfiability check
+        ast_res = m.neuro_symbolic_core.verify_and_translate_ast("x = 10\ny = x + 5\nassert y > 12")
+        self.assertEqual(ast_res["sat_status"], "SAT")
+        self.assertIn("x", ast_res["symbols"])
+        ast_unsat = m.neuro_symbolic_core.verify_and_translate_ast("x = 3\nassert x > 10")
+        self.assertEqual(ast_unsat["sat_status"], "UNSAT")
+
+        # 2. Z3 Theorem Prover: valid deduction -> PROVED; invalid deduction -> UNDETERMINED (no guessing)
+        r_proved = m.converse("Prove: All pines are conifers. All conifers are plants. Are every pine plant?")
+        self.assertIn("PROVED", r_proved)
+        r_und = m.converse("Prove: All pines are conifers. Some conifers are tall. Can we conclude some pines are tall?")
+        self.assertIn("UNDETERMINED", r_und)
+
 
 if __name__ == "__main__":
     unittest.main()
