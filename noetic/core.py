@@ -961,9 +961,13 @@ class NoeticMind:
                 ).strip()
                 self._submit_core_response(reply, "neuro_symbolic_core", 0.98 if p_res.status in {"PROVED", "REFUTED"} else 0.75)
                 return reply
+            if re.match(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:", lower):
+                reply = "Cannot prove — I could not parse a formal conclusion from those statements."
+                self._submit_core_response(reply, "neuro_symbolic_core", 0.30)
+                return reply
 
         # Isolated hypothetical / imagined scenario reasoning (never promotes to real beliefs)
-        if re.match(r"^(?:suppose|imagine|if\s+we\s+imagine|if\s+\w+\s+exist)\b", lower) and "?" in raw:
+        if re.match(r"^(?:suppose|imagine|assume|let'?s\s+say|in\s+a\s+story\s*,?|in\s+a\s+world\s+where|if\s+we\s+imagine|if\s+\w+\s+exist)\b", lower) and "?" in raw:
             hyp_ans = self.neuro_symbolic_core.prove_nl_entailment(raw) if hasattr(self, "neuro_symbolic_core") else None
             if hyp_ans is not None and hyp_ans.status in {"PROVED", "REFUTED"}:
                 verdict_w = "Yes" if hyp_ans.status == "PROVED" else "No"
@@ -1002,7 +1006,13 @@ class NoeticMind:
         # Router -> SMT/Core routing for quantifier/syllogism questions even without explicit "Prove:"
         if (
             "?" in raw
-            and re.search(r"\b(?:all|every|each|no|none|some|if)\b", lower)
+            and (
+                re.search(r"\b(?:all|every|each|any|no|none)\b", lower)
+                or (
+                    re.search(r"\bsome\b", lower)
+                    and not re.search(r"\b(?:fictional|cannot|can't|can\s+not)\b", lower)
+                )
+            )
             and hasattr(self, "neuro_symbolic_core")
         ):
             rel_first = self.solve_relational_or_math(raw)

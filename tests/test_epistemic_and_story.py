@@ -1318,6 +1318,54 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_each = m.converse("Each garnet is a mineral. Each mineral is solid. Is each garnet solid?")
         self.assertIn("PROVED", r_each)
 
+    def test_seven_general_reasoning_fixes_unseen(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. People ordering, then scores ordering ("scored more than ... who scored least?"), then unparseable -> "I don't know"
+        r_ppl = m.converse("Nadia is taller than Kabir. Kabir is taller than Omar. Who is tallest?")
+        self.assertIn("nadia", r_ppl.lower())
+        r_scr = m.converse("Tara scored more than Vikram. Vikram scored more than Dev. Who scored least?")
+        self.assertIn("dev", r_scr.lower())
+        self.assertNotIn("nadia", r_scr.lower())
+        r_unp = m.converse("Zibble florp quux?")
+        self.assertIn("don't know", r_unp.lower())
+        self.assertNotIn("dev", r_unp.lower())
+
+        # 2. Quantifiers all / every / each / any treated uniformly
+        for q_word in ("All", "Every", "Each", "Any"):
+            res = m.converse(f"{q_word} oaks are trees. {q_word} trees need water. Does {q_word.lower()} oak need water?")
+            self.assertTrue("yes" in res.lower() or "proved" in res.lower(), f"{q_word} failed: {res}")
+
+        # 3. Multi-word verb phrase rules ("All bakers work in kitchens" -> "Does Kiran work in kitchens?")
+        r_vp = m.converse("All bakers work in kitchens. Kiran is a baker. Does Kiran work in kitchens?")
+        self.assertIn("PROVED", r_vp)
+
+        # 4. "No X are Y" with multi-word names ("Blue whale", "Sea turtle")
+        r_mw = m.converse("No insects have backbones. Sea turtles are not insects. No amphibians are reptiles. Sea turtles are amphibians. Are sea turtles reptiles?")
+        self.assertIn("REFUTED", r_mw)
+        r_mw2 = m.converse("No reptiles are mammals. Sea turtle is a reptile. Is sea turtle a mammal?")
+        self.assertIn("REFUTED", r_mw2)
+
+        # 5. Hypothetical prefixes: "In a story,", "In a world where", "Assume", "Let's say"
+        for pref in ("In a story,", "In a world where", "Assume", "Let's say"):
+            r_h = m.converse(f"{pref} all elves speak Elvish. Elrond is an elf. Does Elrond speak Elvish?")
+            self.assertIn("yes", r_h.lower(), f"Prefix {pref} failed: {r_h}")
+
+        # 6. "Prove:" and "Check entailment:" run Z3 prover and do NOT store statements as facts
+        m2 = NoeticMind(test_mode=True)
+        r_prv = m2.converse("Prove: All rubies are gems. All gems are valuable. All rubies are valuable.")
+        self.assertIn("PROVED", r_prv)
+        r_chk = m2.converse("Check entailment: All comets are icy. Halley is a comet. Halley is icy.")
+        self.assertIn("PROVED", r_chk)
+        self.assertEqual(len(m2.language.dialogue_state.get("structured_facts", {})), 0)
+
+        # 7. "Some X are Y" about a specific individual -> "cannot be determined"
+        r_some = m.converse("Some beetles are green. Sparky is a beetle. Is Sparky green?")
+        self.assertTrue(
+            "cannot be determined" in r_some.lower() or "can't be determined" in r_some.lower(),
+            r_some,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

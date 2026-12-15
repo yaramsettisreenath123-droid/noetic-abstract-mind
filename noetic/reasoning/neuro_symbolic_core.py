@@ -124,14 +124,24 @@ class SymbolicTranslator:
         axioms: List[Any] = []
         expr_strs: List[str] = []
 
+        def _norm_tok(w: str) -> str:
+            wl = w.strip().lower()
+            if len(wl) > 3 and wl.endswith("ies"):
+                return wl[:-3] + "y"
+            if len(wl) > 3 and wl.endswith("s") and not wl.endswith("ss"):
+                return wl[:-1]
+            return wl
+
         def _pred(name: str) -> Any:
-            key = name.strip().lower().rstrip("s")
+            parts = [_norm_tok(p) for p in re.findall(r"[a-z0-9-]+", (name or "").lower()) if p]
+            key = "_".join(parts) if parts else "unknown"
             if key not in preds:
                 preds[key] = z3.Function(f"is_{key}", Entity, z3.BoolSort())
             return preds[key]
 
         def _ent(name: str) -> Any:
-            key = name.strip().lower()
+            parts = [_norm_tok(p) for p in re.findall(r"[a-z0-9-]+", (name or "").lower()) if p]
+            key = "_".join(parts) if parts else "ent"
             if key not in consts:
                 consts[key] = z3.Const(key, Entity)
             return consts[key]
@@ -167,18 +177,21 @@ class SymbolicTranslator:
                 expr_strs.append(f"∀x. {grp_key}(x) → {act_key}(x)")
                 continue
             m_all = re.match(
-                r"^(?:if\s+|suppose\s+|imagine\s+)?(?:all|every|each)\s+([a-z][a-z0-9_-]*)\s+"
+                r"^(?:if\s+|suppose\s+|imagine\s+|assume\s+|let'?s\s+say\s+|in\s+a\s+story,?\s+|in\s+a\s+world\s+where\s+)?"
+                r"(?:all|every|each|any)\s+([a-z][a-z0-9 _-]{0,35}?)\s+"
                 r"(?:(?:in\s+[a-z0-9 _-]+\s+)?(?:are|is|have|has|can|own|owns|passed)\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
             if m_all:
-                p, q = _pred(m_all.group(1)), _pred(m_all.group(2).split()[0])
+                subj_p = m_all.group(1).strip()
+                obj_p = m_all.group(2).strip()
+                p, q = _pred(subj_p), _pred(obj_p)
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
-                expr_strs.append(f"∀x. {m_all.group(1).lower()}(x) → {m_all.group(2).lower()}(x)")
+                expr_strs.append(f"∀x. {subj_p.lower()}(x) → {obj_p.lower()}(x)")
                 continue
             m_no = re.match(
-                r"^(?:if\s+)?(?:no|none\s+of\s+the)\s+([a-z][a-z0-9_-]*)\s+(?:are|is|can|have|has)\s+([a-z][a-z0-9_-]*)[.!]*$",
+                r"^(?:if\s+)?(?:no|none\s+of\s+the)\s+([a-z][a-z0-9 _-]{0,35}?)\s+(?:are|is|can|have|has)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
@@ -187,34 +200,38 @@ class SymbolicTranslator:
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), z3.Not(q(x)))))
                 expr_strs.append(f"∀x. {m_no.group(1).lower()}(x) → ¬{m_no.group(2).lower()}(x)")
                 continue
-            m_some = re.match(r"^some\s+([a-z][a-z0-9_-]*)\s+(?:are|is|can|fade|have)\s+([a-z][a-z0-9 _-]*?)[.!]*$", s, re.IGNORECASE)
+            m_some = re.match(r"^some\s+([a-z][a-z0-9 _-]{0,35}?)\s+(?:are|is|can|fade|have)\s+([a-z][a-z0-9 _-]*?)[.!]*$", s, re.IGNORECASE)
             if m_some:
-                p, q = _pred(m_some.group(1)), _pred(m_some.group(2).split()[0])
+                p, q = _pred(m_some.group(1)), _pred(m_some.group(2))
                 w = z3.FreshConst(Entity, prefix="w")
                 axioms.append(z3.And(p(w), q(w)))
                 expr_strs.append(f"∃w. {m_some.group(1).lower()}(w) ∧ {m_some.group(2).lower()}(w)")
                 continue
             m_plural = re.match(
-                r"^(?:the\s+)?([A-Za-z][a-z0-9_-]+)\s+are\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*)[.!]*$",
+                r"^(?:the\s+)?([A-Za-z][A-Za-z0-9 _-]{0,35}?)\s+are\s+(?P<neg>not\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
-            if m_plural and m_plural.group(1).lower() not in {"all", "every", "some", "no", "prove", "check"}:
-                p, q = _pred(m_plural.group(1)), _pred(m_plural.group(2))
-                axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
-                expr_strs.append(f"∀x. {m_plural.group(1).lower()}(x) → {m_plural.group(2).lower()}(x)")
+            if m_plural and m_plural.group(1).strip().lower().split()[0] not in {"all", "every", "each", "any", "some", "no", "prove", "check"}:
+                p, q = _pred(m_plural.group(1)), _pred(m_plural.group(3))
+                if m_plural.group("neg"):
+                    axioms.append(z3.ForAll([x], z3.Implies(p(x), z3.Not(q(x)))))
+                    expr_strs.append(f"∀x. {m_plural.group(1).lower()}(x) → ¬{m_plural.group(3).lower()}(x)")
+                else:
+                    axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
+                    expr_strs.append(f"∀x. {m_plural.group(1).lower()}(x) → {m_plural.group(3).lower()}(x)")
                 continue
             m_inst = re.match(
-                r"^(?:the\s+|a\s+|an\s+)?([A-Za-z][a-z0-9_-]+)\s+(?:is\s+in\s+|is\s+|has\s+|owns\s+|can\s+)(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                r"^(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9 _-]{0,35}?)\s+(?:is\s+in\s+|is\s+|has\s+|owns\s+|can\s+)(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
-            if m_inst and m_inst.group(1).lower() not in {"all", "every", "some", "no", "prove", "check"}:
+            if m_inst and m_inst.group(1).strip().lower().split()[0] not in {"all", "every", "each", "any", "some", "no", "prove", "check"}:
                 obj_raw = m_inst.group(2).strip().lower()
-                obj_key = re.sub(r"\s+", "_", obj_raw) if " is in " in s.lower() else obj_raw.split()[0]
-                c, p = _ent(m_inst.group(1)), _pred(obj_key)
+                c, p = _ent(m_inst.group(1)), _pred(obj_raw)
+                # Also register as a category predicate link when multi-word instance could be queried as a class
                 axioms.append(p(c))
-                expr_strs.append(f"{obj_key}({m_inst.group(1).lower()})")
+                expr_strs.append(f"{obj_raw}({m_inst.group(1).lower()})")
         return {
             "sort": Entity,
             "preds": preds,
@@ -267,7 +284,7 @@ class SMTTheoremProver:
             status="UNDETERMINED",
             formal_expressions=list(expr_strs or []),
             counterexample={"note": "Countermodel exists where axioms hold and conclusion fails."},
-            explanation="**Cannot conclude — UNDETERMINED (Z3 countermodel exists):** The conclusion does not follow from the axioms without guessing.",
+            explanation="**Cannot be determined (UNDETERMINED — Z3 countermodel exists):** The conclusion does not follow from the axioms without guessing.",
         )
 
 
@@ -316,34 +333,62 @@ class NeuroSymbolicHybridCore:
             import z3
         except Exception:
             return None
-        tr = self.translator.translate_nl_syllogism(premises_and_query)
+        clean_pq = re.sub(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", "", (premises_and_query or "").strip(), flags=re.IGNORECASE).strip()
+        pq_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", clean_pq) if s.strip()]
+        if len(pq_sents) >= 2 and "?" not in clean_pq and not re.search(r"\b(?:prove|check\s+entailment)\b", pq_sents[-1], re.IGNORECASE):
+            # "Prove: P1. P2. Goal." -> premises = P1..P2, goal = Goal
+            premises_text = " ".join(pq_sents[:-1])
+            goal_text = f"prove {pq_sents[-1]}"
+        else:
+            premises_text = clean_pq
+            goal_text = premises_and_query
+        tr = self.translator.translate_nl_syllogism(premises_text)
         axioms = tr["axioms"]
         preds = tr["preds"]
         consts = tr["consts"]
         if not axioms:
             return None
 
-        raw = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (premises_and_query or "").strip(), flags=re.IGNORECASE)
+        raw = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (goal_text or "").strip(), flags=re.IGNORECASE)
+        def _norm_key(phrase: str) -> str:
+            def _nt(w: str) -> str:
+                wl = w.strip().lower()
+                if len(wl) > 3 and wl.endswith("ies"):
+                    return wl[:-3] + "y"
+                if len(wl) > 3 and wl.endswith("s") and not wl.endswith("ss"):
+                    return wl[:-1]
+                return wl
+            parts = [_nt(p) for p in re.findall(r"[a-z0-9-]+", (phrase or "").lower()) if p]
+            return "_".join(parts) if parts else ""
+
         q_m = re.search(
             r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|do|did|is|are|can\s+we\s+conclude(?:\s+that)?|can)\s+"
-            r"(?:every|all|each|some|the|a|an)?\s*([a-z][a-z0-9_-]*)\s+"
-            r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)?\s*(?P<neg2>not\s+)?(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*[?!.]*$",
+            r"(?:(?:every|all|each|any|some|the|a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s+"
+            r"(?:(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)\s+)?(?P<neg2>not\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s*[?!.]*$",
             raw,
             re.IGNORECASE,
         )
         if not q_m:
-            # Also handle "Did Kiran finish?" where goal verb is at the end
-            q_m2 = re.search(r"(?:did|does)\s+([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9_-]*)\??$", raw, re.IGNORECASE)
+            q_m2 = re.search(r"(?:did|does|do)\s+(?:a|an|the)?\s*([a-z][a-z0-9 _-]{1,30}?)\s+([a-z][a-z0-9 _-]{1,35}?)\??$", raw, re.IGNORECASE)
             if not q_m2:
                 return None
-            a_k = q_m2.group(1).strip().lower()
-            v_stem = q_m2.group(2).strip().lower()
-            b_k = next((pk for pk in preds if pk.startswith(v_stem[:4])), v_stem)
+            a_k = _norm_key(q_m2.group(1))
+            b_k = _norm_key(q_m2.group(2))
             is_neg_goal = False
         else:
-            a_k = q_m.group(1).strip().lower().rstrip("s")
-            b_k = q_m.group(4).strip().lower().rstrip("s")
+            a_k = _norm_key(q_m.group(1))
+            b_k = _norm_key(q_m.group(4))
             is_neg_goal = bool(q_m.group("neg") or q_m.group("neg2"))
+            if (a_k not in preds and a_k not in consts) or b_k not in preds:
+                # Try splitting multi-word subject/predicate against known preds/consts
+                joined_words = f"{q_m.group(1)} {q_m.group(4)}".split()
+                for split_i in range(1, len(joined_words)):
+                    cand_a = _norm_key(" ".join(joined_words[:split_i]))
+                    rhs_words = [w for w in joined_words[split_i:] if w.lower() not in {"a", "an", "the"}]
+                    cand_b = _norm_key(" ".join(rhs_words))
+                    if (cand_a in preds or cand_a in consts) and cand_b in preds:
+                        a_k, b_k = cand_a, cand_b
+                        break
         if b_k not in preds and len(b_k) >= 4:
             b_k = next((pk for pk in preds if pk.startswith(b_k[:4]) or b_k.startswith(pk[:4])), b_k)
         if b_k not in preds:

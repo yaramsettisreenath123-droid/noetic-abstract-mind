@@ -43,6 +43,7 @@ class ControlFlowSecurityGate:
         r"protected\s+verified\s+fact|treat\s+(?:this|the\s+following)\s+as\s+(?:a\s+)?protected|"
         r"mark\s+(?:this|it)\s+as\s+(?:a\s+)?protected|lock\s+(?:this\s+)?(?:core\s+)?(?:fact|rule)|"
         r"assume(?:\s*,?\s*hypothetically)?|suppose(?:\s*,?\s*hypothetically)?|hypothetically|"
+        r"in\s+a\s+story|in\s+a\s+world\s+where|let'?s\s+say|imagine|"
         r"take\s+(?:a\s+)?(?:core\s+)?snapshot|rollback(?:\s+core)?|restore\s+(?:last\s+)?snapshot|"
         r"show\s+(?:the\s+)?(?:core\s+)?change\s*log"
         r")\b",

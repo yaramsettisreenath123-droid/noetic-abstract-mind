@@ -59,6 +59,8 @@ class RelationalLogicEngine:
         "colder": ("coldest", "hottest"),
         "deeper": ("deepest", "shallowest"),
         "wider": ("widest", "narrowest"),
+        "more": ("most", "least"),
+        "less": ("least", "most"),
     }
 
     def __init__(self, mind: Any = None) -> None:
@@ -95,7 +97,7 @@ class RelationalLogicEngine:
             "dinner", "summer", "winter", "corner", "center", "flower", "ladder",
             "hammer", "finger", "butter", "pepper", "sugar", "better",
         }
-        gen_comp = rf"(?:{comp_adjs}|(?:more|less)\s+[a-z]{{3,20}}|[a-z]{{3,18}}er)"
+        gen_comp = rf"(?:{comp_adjs}|(?:more|less)\s+[a-z]{{3,20}}|more|less|[a-z]{{3,18}}er)"
         comp_ent = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+)?"
         comp_verb = r"(?:is|are|runs?|walks?|drives?|flies?|swims?|moves?|works?|grows?|weighs?|costs?|scores?|scored)"
         for m in re.finditer(
