@@ -257,6 +257,19 @@ class PromptFirstPipeline:
         )
         if candidate is None:
             candidate = mind.language.converse(text)
+        if (
+            candidate
+            and (
+                any(p in candidate.lower() for p in ("i don't know", "don't have enough verified", "not enough verified"))
+                or candidate.startswith("**Conceptual Connection & Transfer")
+            )
+            and hasattr(mind, "answer_concept_question")
+        ):
+            concept_ans = mind.answer_concept_question(text)
+            if concept_ans:
+                candidate = concept_ans
+                selected_sub = "ConceptKnowledgeCombiner"
+                stages.append("concept_knowledge_combiner")
         if hasattr(mind, "working_context"):
             proposed = mind.working_context.response_candidate
             if proposed is None or proposed.text != candidate:
@@ -384,6 +397,7 @@ class PromptFirstPipeline:
                 "single_line_batch",
                 "multiline_sequential",
                 "analogy_engine",
+                "concept_knowledge_combiner",
             }
             and not is_response_relevant(text, final_out)
         ):

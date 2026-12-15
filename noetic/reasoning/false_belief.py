@@ -397,19 +397,33 @@ def _events(text: str) -> Tuple[
         )
         if not m_while_abs:
             m_while_abs = re.search(
-                r"\b(?i:without)\s+(?P<w_ag>(?:the\s+)?(?:first\s+|second\s+)?[a-z]{3,20}|[A-Z][a-z]+)\s+(?i:observing|seeing|watching|knowing)\b",
+                r"\b(?i:without)\s+(?:"
+                r"(?i:telling|informing|notifying)\s+(?P<w_ag1>(?:[Mm]y\s+(?:brother|sister|father|mother|friend)|[A-Z][a-z]+|[Hh]im|[Hh]er|[Tt]hem))"
+                r"|(?P<w_ag2>(?:the\s+)?(?:first\s+|second\s+)?[a-z]{3,20}|[A-Z][a-z]+)\s+(?i:observing|seeing|watching|knowing)"
+                r")\b",
                 s_clean_temp,
             )
         if m_while_abs:
-            raw_w_ag = m_while_abs.group("w_ag").strip()
+            gd_w = m_while_abs.groupdict()
+            raw_w_ag = (gd_w.get("w_ag") or gd_w.get("w_ag1") or gd_w.get("w_ag2") or "").strip()
             w_ag = _resolve_agent(raw_w_ag, last_agent)
-            if not w_ag or w_ag.lower() in {"the", "first", "second"}:
-                # Match existing agent in beliefs (e.g. "the first robot" -> "A robot")
-                w_ag = next((ag for ag in beliefs if raw_w_ag.lower().split()[-1] in ag.lower()), None)
+            if not w_ag or w_ag.lower() in {"the", "first", "second", "him", "her", "them"}:
+                # Match existing agent in beliefs (e.g. "the first robot" -> "A robot", or pronoun)
+                if raw_w_ag.lower() in {"him", "her", "them"} and beliefs:
+                    w_ag = next(iter(beliefs.keys()))
+                else:
+                    w_ag = next((ag for ag in beliefs if raw_w_ag.lower().split()[-1] in ag.lower()), None)
             if w_ag:
                 absences.append((w_ag, index))
                 if last_object and last_object in actual and w_ag not in beliefs:
                     beliefs.setdefault(w_ag, {})[last_object] = actual[last_object]
+        # Strip unobserved-move modifiers ("secretly", "without telling X", "without knowing/seeing")
+        # so _MOVE_RE parses the underlying move cleanly regardless of adverb placement.
+        norm_sent = re.sub(
+            r"\b(?i:without\s+(?:telling|informing|notifying)\s+(?:[Mm]y\s+[a-z]+|[A-Z][a-z]+|[Hh]im|[Hh]er|[Tt]hem)|without\s+(?:[A-Za-z]+\s+)?(?:observing|seeing|watching|knowing)|secretly|quietly)\b,?\s*",
+            "",
+            norm_sent,
+        ).strip()
 
         # Handle "Leo sees a coin in a cup." -> Leo knows initial location
         m_sees_loc = re.match(

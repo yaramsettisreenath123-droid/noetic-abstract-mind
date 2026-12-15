@@ -1,0 +1,32 @@
+{
+  "models": [
+    "A model is a simplified representation of a system used to explain observations and predict outcomes.",
+    "Models are evaluated by how accurately their predictions match new evidence and observations.",
+    "When new evidence contradicts a model, the model should be updated or replaced rather than ignoring the data."
+  ],
+  "beliefs": [
+    "A belief is an internal state held by an agent about what is true, which may be accurate or mistaken.",
+    "Beliefs can be outdated when the world changes without the agent observing or being informed of the change.",
+    "Stronger beliefs are supported by direct observation or verified evidence rather than unverified assumption."
+  ],
+  "facts": [
+    "A fact is a statement about the world that can be objectively verified against observation or measurement.",
+    "Facts remain true regardless of personal preference, whereas beliefs and opinions can vary across individuals.",
+    "Consistent facts can be combined through logical inference to derive valid conclusions."
+  ],
+  "opinions": [
+    "An opinion is a subjective judgment or preference that cannot be settled purely by objective verification.",
+    "Two people can hold different opinions on the same facts without either person making a factual error.",
+    "Sound reasoning separates verifiable facts from subjective opinions before drawing conclusions."
+  ],
+  "analogies": [
+    "An analogy maps shared relational structure from a familiar source domain onto an unfamiliar target domain.",
+    "Strong analogies match causal or functional relationships rather than superficial surface similarity.",
+    "Analogies help generate hypotheses in a new domain, which must still be checked against evidence."
+  ],
+  "evidence": [
+    "Evidence is observable information that increases or decreases the rational confidence in a claim or model.",
+    "Direct first-hand observation and verified checks carry more weight than second-hand reports or memory.",
+    "Negative evidence, such as checking a location and finding nothing, rules out candidates and lowers confidence."
+  ]
+}

@@ -233,6 +233,7 @@ class NoeticMind:
         self.neuro_symbolic_core = NeuroSymbolicHybridCore(self)
         self.hybrid_core = HypotheticalHybridCore(self)
         self.cognitive_architecture = CognitiveArchitecture(self)
+        self.concept_facts: Dict[str, List[str]] = self._load_concept_facts()
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -275,6 +276,67 @@ class NoeticMind:
             for source, text, collection in self.store.load_rag_documents():
                 self.rag_index.index_document(source, text, collection=collection, persist=False)
         self._train_ppmi_space()
+
+    def _load_concept_facts(self) -> Dict[str, List[str]]:
+        """Load editable general concept facts from noetic/data/concept_facts.json."""
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parent / "data" / "concept_facts.json"
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k).lower(): [str(x) for x in v if str(x).strip()] for k, v in data.items() if isinstance(v, list)}
+        except Exception:
+            pass
+        return {}
+
+    def answer_concept_question(self, query: str) -> Optional[str]:
+        """Combine stored concept facts from concept_facts.json to answer general concept questions."""
+        if not getattr(self, "concept_facts", None):
+            return None
+        q = (query or "").strip()
+        low = q.lower()
+        if not re.search(r"\b(?:what\s+(?:is|are)|how\s+(?:do|does|are)|compare|difference\s+between|explain|tell\s+me\s+about|why\s+(?:do|does|are|is))\b", low):
+            return None
+        # Only engage when the question explicitly references at least one concept domain
+        domain_aliases = {
+            "models": ("model", "models"),
+            "beliefs": ("belief", "beliefs"),
+            "facts": ("fact", "facts", "factual"),
+            "opinions": ("opinion", "opinions", "subjective"),
+            "analogies": ("analogy", "analogies", "analogical"),
+            "evidence": ("evidence", "evidential"),
+        }
+        matched_cats: List[str] = [
+            cat for cat, kws in domain_aliases.items()
+            if cat in self.concept_facts and any(re.search(rf"\b{re.escape(kw)}\b", low) for kw in kws)
+        ]
+        if not matched_cats:
+            return None
+        q_words = {
+            w for w in re.findall(r"[a-z]{4,}", low)
+            if w not in {"what", "when", "where", "which", "that", "this", "with", "from", "about", "between", "difference", "explain", "compare", "does"}
+        }
+        combined: List[str] = []
+        for cat in matched_cats:
+            facts = self.concept_facts.get(cat, [])
+            if not facts:
+                continue
+            scored = sorted(
+                facts,
+                key=lambda f: sum(1 for w in q_words if w in f.lower()),
+                reverse=True,
+            )
+            combined.append(scored[0])
+            if len(matched_cats) == 1 and len(scored) > 1:
+                combined.append(scored[1])
+        if not combined:
+            return None
+        self._last_core_source = "concept_knowledge_combiner"
+        self.last_reasoning_trace = [f"concept_knowledge_combiner:{','.join(matched_cats)}"]
+        return " ".join(combined)
 
     def _train_ppmi_space(self) -> None:
         docs = [

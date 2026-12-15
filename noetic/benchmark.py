@@ -18,6 +18,8 @@ class ProceduralBenchmarkSuite:
     _PROPS = ["luminous", "elastic", "magnetic", "hollow", "buoyant"]
     _OBJS = ["token", "compass", "scroll", "locket", "lantern", "keychain"]
     _LOCS = ["drawer", "cabinet", "pouch", "locker", "basket", "tray"]
+    _MW_ADJS = ["blue", "crimson", "cobalt", "golden", "hollow", "spotted"]
+    _MW_NOUNS = ["falcon", "beetle", "crystal", "orchid", "goblet", "prism"]
 
     def __init__(self, seed: int = 42) -> None:
         self.rng = random.Random(seed)
@@ -73,7 +75,51 @@ class ProceduralBenchmarkSuite:
             "expect_any": [str(ans_seq)],
         })
 
-        # 6. State isolation check (unknown entity after all prior cases must say I don't know)
+        # 6. Superlative ordering (least/most, tallest/shortest, farthest)
+        s1, s2, s3 = r.sample(self._NAMES, 3)
+        sup_kind = r.choice(["more_least", "taller_shortest", "farther_nearest"])
+        if sup_kind == "more_least":
+            cases.append({
+                "category": "superlative_ordering",
+                "prompt": f"{s1} scored more than {s2}. {s2} scored more than {s3}. Who scored the least?",
+                "expect_any": [s3.lower()],
+            })
+        elif sup_kind == "taller_shortest":
+            cases.append({
+                "category": "superlative_ordering",
+                "prompt": f"{s1} is taller than {s2}. {s2} is taller than {s3}. Who is the shortest?",
+                "expect_any": [s3.lower()],
+            })
+        else:
+            cases.append({
+                "category": "superlative_ordering",
+                "prompt": f"{s1} is farther than {s2}. {s2} is farther than {s3}. Who is the farthest?",
+                "expect_any": [s1.lower()],
+            })
+
+        # 7. Multi-word names/classes kept whole
+        adj1, adj2 = r.sample(self._MW_ADJS, 2)
+        noun1, noun2 = r.sample(self._MW_NOUNS, 2)
+        mw1 = f"{adj1} {noun1}"
+        mw2 = f"{adj2} {noun2}"
+        mw_prop = r.choice(self._PROPS)
+        cases.append({
+            "category": "multi_word_names",
+            "prompt": f"All {mw1}s are {mw2}s. All {mw2}s are {mw_prop}. Are {mw1}s {mw_prop}?",
+            "expect_any": ["yes", "proved"],
+        })
+
+        # 8. Prove / Check entailment with "The <noun> is <class>"
+        p_inst = r.choice(self._OBJS)
+        pc1, pc2 = r.sample(self._CATS, 2)
+        prefix = r.choice(["Prove:", "Check entailment:"])
+        cases.append({
+            "category": "prove_check",
+            "prompt": f"{prefix} The {p_inst} is a {pc1}. All {pc1}s are {pc2}s. Therefore, the {p_inst} is a {pc2}.",
+            "expect_any": ["proved", "yes", "entailed"],
+        })
+
+        # 9. State isolation check (unknown entity after all prior cases must say I don't know)
         cases.append({
             "category": "state_isolation",
             "prompt": f"Where does UnknownEntity{r.randint(1000, 9999)} live?",
@@ -86,18 +132,27 @@ class ProceduralBenchmarkSuite:
         cases = self.generate_cases()
         passed = 0
         failures: List[Dict[str, Any]] = []
+        per_category: Dict[str, Dict[str, Any]] = {}
         for c in cases:
+            cat = c["category"]
+            per_category.setdefault(cat, {"passed": 0, "total": 0})
+            per_category[cat]["total"] += 1
             out = str(mind.converse(c["prompt"]) or "")
             low = out.lower()
             ok = any(tok in low for tok in c["expect_any"])
             if ok:
                 passed += 1
+                per_category[cat]["passed"] += 1
             else:
-                failures.append({"category": c["category"], "prompt": c["prompt"], "output": out[:200]})
+                failures.append({"category": cat, "prompt": c["prompt"], "output": out[:200]})
+        for cat, stats in per_category.items():
+            t = stats["total"]
+            stats["accuracy_pct"] = round(100.0 * stats["passed"] / t, 1) if t else 0.0
         total = len(cases)
         return {
             "total": total,
             "passed": passed,
             "accuracy_pct": round(100.0 * passed / total, 1) if total else 0.0,
+            "per_category": per_category,
             "failures": failures,
         }

@@ -54,12 +54,20 @@ _COUNT_WORDS = {
 _EXPLANATION_REQUEST_RE = re.compile(
     r"\b(?:give|list|provide|suggest|name|offer|think\s+of|what\s+are|explain)\b"
     r"[^.?!]{0,80}"
-    r"\b(?:explanations?|reasons?|causes?|possibilities|hypotheses|why)\b"
+    r"\b(?:explanations?|reasons?|causes?|possibilities|hypotheses)\b"
     r"|\b(?:possible|plausible|likely|alternative|probable)\s+"
     r"(?:explanations?|reasons?|causes?|possibilities|hypotheses)\b"
-    r"|\bwhy\s+(?:did|does|do|is|are|was|were|would|could|might)\b"
     r"|\bwhat\s+is\s+the\s+(?:most\s+)?(?:likely|probable|plausible)\s+"
     r"(?:explanation|cause|reason)\b",
+    re.IGNORECASE,
+)
+
+_MALFUNCTION_RE = re.compile(
+    r"\b(?:broke|break|broken|stop(?:ped)?\s+working|not\s+working|doesn'?t\s+work|won'?t\s+start|"
+    r"didn'?t\s+start|fail(?:ed|ing)?|crash(?:ed|ing)?|die(?:d)?|froze|freeze|freezing|leak(?:ed|ing)?|"
+    r"jam(?:med)?|misfire(?:d)?|not\s+charging|did\s+not\s+charge|not\s+cooling|not\s+filling|"
+    r"no\s+power|offline|damaged|overheat(?:ed|ing)?|smoking|sparking|flickering|clogged|blocked|"
+    r"drained|blank|malfunction(?:ed|ing)?|stop(?:ped)?\s+growing|wilt(?:ed)?|dead)\b",
     re.IGNORECASE,
 )
 
@@ -770,7 +778,10 @@ def generate_possible_explanations(text: str) -> Optional[str]:
     if not raw or "\n\n" in raw:
         return None
     if not _EXPLANATION_REQUEST_RE.search(raw):
-        return None
+        # Bare "Why ..." questions only trigger the diagnostic cause template
+        # when something broke / stopped working / malfunctioned.
+        if not (re.search(r"\bwhy\b", raw, re.IGNORECASE) and _MALFUNCTION_RE.search(raw)):
+            return None
 
     sentences = _sentences(raw)
 

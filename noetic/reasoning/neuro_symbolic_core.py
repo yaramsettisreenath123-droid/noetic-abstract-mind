@@ -178,11 +178,19 @@ class SymbolicTranslator:
                 continue
             m_all = re.match(
                 r"^(?:if\s+|suppose\s+|imagine\s+|assume\s+|let'?s\s+say\s+|in\s+a\s+story,?\s+|in\s+a\s+world\s+where\s+)?"
-                r"(?:all|every|each|any)\s+([a-z][a-z0-9 _-]{0,35}?)\s+"
-                r"(?:(?:in\s+[a-z0-9 _-]+\s+)?(?:are|is|have|has|can|own|owns|passed)\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                r"(?:all|every|each|any)\s+([a-z][a-z0-9 _-]{0,45}?)\s+"
+                r"(?:in\s+[a-z0-9 _-]+\s+)?(?:are|is|have|has|can|own|owns|passed)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
+            if not m_all:
+                m_all = re.match(
+                    r"^(?:if\s+|suppose\s+|imagine\s+|assume\s+|let'?s\s+say\s+|in\s+a\s+story,?\s+|in\s+a\s+world\s+where\s+)?"
+                    r"(?:all|every|each|any)\s+([a-z][a-z0-9 _-]{0,45}?)\s+"
+                    r"([a-z][a-z0-9 _-]*?)[.!]*$",
+                    s,
+                    re.IGNORECASE,
+                )
             if m_all:
                 subj_p = m_all.group(1).strip()
                 obj_p = m_all.group(2).strip()
@@ -336,9 +344,15 @@ class NeuroSymbolicHybridCore:
         clean_pq = re.sub(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", "", (premises_and_query or "").strip(), flags=re.IGNORECASE).strip()
         pq_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", clean_pq) if s.strip()]
         if len(pq_sents) >= 2 and "?" not in clean_pq and not re.search(r"\b(?:prove|check\s+entailment)\b", pq_sents[-1], re.IGNORECASE):
-            # "Prove: P1. P2. Goal." -> premises = P1..P2, goal = Goal
+            # "Prove: P1. P2. Therefore C." -> premises = P1..P2, goal = C
             premises_text = " ".join(pq_sents[:-1])
-            goal_text = f"prove {pq_sents[-1]}"
+            concl_clean = re.sub(
+                r"^(?:therefore|thus|hence|so|consequently|it\s+follows\s+that)[,:\s]+",
+                "",
+                pq_sents[-1].strip(),
+                flags=re.IGNORECASE,
+            ).strip()
+            goal_text = f"prove {concl_clean}"
         else:
             premises_text = clean_pq
             goal_text = premises_and_query
@@ -364,12 +378,20 @@ class NeuroSymbolicHybridCore:
         q_m = re.search(
             r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|do|did|is|are|can\s+we\s+conclude(?:\s+that)?|can)\s+"
             r"(?:(?:every|all|each|any|some|the|a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s+"
-            r"(?:(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)\s+)?(?P<neg2>not\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s*[?!.]*$",
+            r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)\s+(?P<neg2>not\s+)?(?:(?:a|an|the)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s*[?!.]*$",
             raw,
             re.IGNORECASE,
         )
         if not q_m:
-            q_m2 = re.search(r"(?:did|does|do)\s+(?:a|an|the)?\s*([a-z][a-z0-9 _-]{1,30}?)\s+([a-z][a-z0-9 _-]{1,35}?)\??$", raw, re.IGNORECASE)
+            q_m = re.search(
+                r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|do|did|is|are|can\s+we\s+conclude(?:\s+that)?|can)\s+"
+                r"(?:(?:every|all|each|any|some|the|a|an)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s+"
+                r"(?:(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)\s+)?(?P<neg2>not\s+)?(?:(?:a|an|the)\s+)?([a-z][a-z0-9 _-]{0,35}?)\s*[?!.]*$",
+                raw,
+                re.IGNORECASE,
+            )
+        if not q_m:
+            q_m2 = re.search(r"(?:did|does|do)\s+(?:(?:a|an|the)\s+)?([a-z][a-z0-9 _-]{1,30}?)\s+([a-z][a-z0-9 _-]{1,35}?)\??$", raw, re.IGNORECASE)
             if not q_m2:
                 return None
             a_k = _norm_key(q_m2.group(1))

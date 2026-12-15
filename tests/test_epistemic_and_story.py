@@ -1413,6 +1413,71 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         )
         self.assertGreater(m.cognitive_architecture.mesh_events_handled, before_events)
 
+    def test_multiword_superlative_why_prove_name_and_concepts(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Multi-word subjects/classes kept whole in relational_logic
+        r_mw = m.converse(
+            "All alpine ibexes are mountain mammals. All mountain mammals are agile climbers. "
+            "Are alpine ibexes agile climbers?"
+        )
+        self.assertIn("yes", r_mw.lower(), r_mw)
+        self.assertIn("alpine ibex", r_mw.lower(), r_mw)
+
+        # 2. Superlative ordering (least/most, tallest/shortest, farthest)
+        r_least = m.converse("Nolan scored more than Priya. Priya scored more than Tariq. Who scored the least?")
+        self.assertIn("tariq", r_least.lower(), r_least)
+        self.assertNotIn("first", r_least.lower(), r_least)
+
+        r_short = m.converse("Leena is taller than Omar. Omar is taller than Zain. Who is the shortest?")
+        self.assertIn("zain", r_short.lower(), r_short)
+
+        r_far = m.converse("Kiran is farther than Meera. Meera is farther than Dev. Who is the farthest?")
+        self.assertIn("kiran", r_far.lower(), r_far)
+
+        # 3. "Why ..." with no real answer says "I don't know"; broken/stopped-working gives causes
+        r_why_unk = m.converse("Why did the distant comet turn violet?")
+        self.assertIn("don't know", r_why_unk.lower(), r_why_unk)
+        r_why_brk = m.converse("Why did the water pump stop working?")
+        self.assertIn("possible explanations", r_why_brk.lower(), r_why_brk)
+
+        # 4. Prove & Check entailment with "The <noun> is <class>" and multi-word classes
+        r_prove = m.converse(
+            "Prove: The kingfisher is a river bird. All river birds are vertebrates. "
+            "Therefore, the kingfisher is a vertebrate."
+        )
+        self.assertTrue("proved" in r_prove.lower() or "yes" in r_prove.lower(), r_prove)
+        r_chk = m.converse(
+            "Check entailment: The quartz pebble is a silicate mineral. All silicate minerals are solid rocks. "
+            "Therefore, the quartz pebble is a solid rock."
+        )
+        self.assertTrue("proved" in r_chk.lower() or "yes" in r_chk.lower(), r_chk)
+
+        # 5. Names beginning with "A" (e.g. Alina) never lose their first letter
+        r_name = m.converse("Prove: Alina is a botanist. All botanists are scientists. Therefore, Alina is a scientist.")
+        self.assertIn("alina", r_name.lower(), r_name)
+        self.assertNotIn(" lina ", f" {r_name.lower()} ", r_name)
+
+        # 6. False-belief unobserved move modifiers ("without telling", "without knowing", "without seeing", "secretly")
+        r_fb1 = m.converse(
+            "Nadia puts the medallion in the cedar chest. "
+            "Rohan moves the medallion to the satchel without telling Nadia. "
+            "Where will Nadia look for the medallion?"
+        )
+        self.assertIn("cedar chest", r_fb1.lower(), r_fb1)
+
+        r_fb2 = m.converse(
+            "Vikram places the compass in the tin box. "
+            "Tara moves the compass secretly to the coat pocket. "
+            "Where does Vikram think the compass is?"
+        )
+        self.assertIn("tin box", r_fb2.lower(), r_fb2)
+
+        # 7. Concept knowledge combiner from editable concept_facts.json
+        r_conc = m.converse("What is the difference between facts and opinions?")
+        self.assertIn("facts", r_conc.lower(), r_conc)
+        self.assertIn("opinions", r_conc.lower(), r_conc)
+
 
 if __name__ == "__main__":
     unittest.main()

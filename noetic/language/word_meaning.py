@@ -201,6 +201,22 @@ COMPARATIVE_BASE_PAIRS: Dict[str, Tuple[str, str]] = {
 def superlative_labels(rel: str) -> Tuple[str, str]:
     """Return (top_label, bottom_label) for any comparative relation."""
     r = re.sub(r"\s+", " ", (rel or "").strip().lower())
+    _exact = {
+        "more": ("most", "least"),
+        "less": ("least", "most"),
+        "fewer": ("fewest", "most"),
+        "greater": ("greatest", "least"),
+        "higher": ("highest", "lowest"),
+        "lower": ("lowest", "highest"),
+        "larger": ("largest", "smallest"),
+        "smaller": ("smallest", "largest"),
+        "taller": ("tallest", "shortest"),
+        "shorter": ("shortest", "tallest"),
+        "farther": ("farthest", "nearest"),
+        "further": ("furthest", "nearest"),
+    }
+    if r in _exact:
+        return _exact[r]
     if r in COMPARATIVE_BASE_PAIRS:
         return COMPARATIVE_BASE_PAIRS[r]
     if r.startswith("more "):
@@ -218,14 +234,17 @@ def superlative_labels(rel: str) -> Tuple[str, str]:
         base = r[:-1] if silent_e else r[:-2]
         top = f"{r[:-1]}st" if silent_e else f"{r[:-2]}est"
         return (top, f"least {base}")
-    return ("first", "last")
+    return ("most", "least")
 
 
 def is_least_or_bottom_query(query_low: str, bot_word: str) -> bool:
     """Return True if the question asks for the bottom/least element of the ordering."""
-    if bot_word and bot_word in query_low:
+    if bot_word and re.search(rf"\b{re.escape(bot_word)}\b", query_low):
         return True
-    return bool(re.search(r"\bleast\s+[a-z]+\b", query_low))
+    return bool(re.search(
+        r"\b(?:least|lowest|fewest|minimum|min|bottom|last|smallest|shortest|youngest|slowest|lightest|poorest|weakest|darkest|coldest|nearest|closest)\b",
+        query_low,
+    ))
 
 
 _SHORT_FORM_MAP: Dict[str, str] = {

@@ -98,7 +98,7 @@ class RelationalLogicEngine:
             "hammer", "finger", "butter", "pepper", "sugar", "better",
         }
         gen_comp = rf"(?:{comp_adjs}|(?:more|less)\s+[a-z]{{3,20}}|more|less|[a-z]{{3,18}}er)"
-        comp_ent = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+)?"
+        comp_ent = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+){0,3}"
         comp_verb = r"(?:is|are|runs?|walks?|drives?|flies?|swims?|moves?|works?|grows?|weighs?|costs?|scores?|scored)"
         for m in re.finditer(
             rf"(?:every|all|any|a|an|the)?\s*\b({comp_ent})\s+{comp_verb}\s+({gen_comp})\s+than\s+(?:(?:every|all|any|a|an|the)\s+)?({comp_ent})(?=\s*[.!?,;]|\s|$)",
@@ -143,7 +143,7 @@ class RelationalLogicEngine:
                 # Canonical key is (high_label, low_label); is_inverted=True when r_str is the "less/bottom" side.
                 inv_words = {
                     "younger", "shorter", "smaller", "slower", "lighter",
-                    "poorer", "farther", "weaker", "darker", "colder",
+                    "poorer", "nearer", "closer", "weaker", "darker", "colder",
                 }
                 is_inv = r_str in inv_words or r_str.startswith("less ")
                 if is_inv:
@@ -182,9 +182,9 @@ class RelationalLogicEngine:
                 return comps
 
             q_pair = re.search(
-                rf"\bis\s+(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{{1,25}})\s+"
+                rf"\bis\s+(?:(?:a|an|every|the)\s+)?({comp_ent})\s+"
                 rf"({gen_comp})\s+than\s+"
-                r"(?:(?:a|an|every|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,25})\?",
+                rf"(?:(?:a|an|every|the)\s+)?({comp_ent})\?",
                 raw,
                 flags=re.IGNORECASE,
             )
@@ -342,9 +342,14 @@ class RelationalLogicEngine:
                 return {"kind": "symbolic_inequality", "answer": f"**{winner}** — because `{y} > {x}` by transitivity."}
 
         # 2. Universal Syllogism ("Every Marn is a Drel. Every Drel can fly. Can a Marn fly?")
+        _np = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+){0,3}?"
         isa_map: Dict[str, str] = {}
         prop_map: Dict[str, str] = {}
-        for m in re.finditer(r"\b(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:is\s+(?:a|an)\s+|are\s+)([A-Za-z][A-Za-z0-9_-]{1,30})\b", raw, flags=re.IGNORECASE):
+        for m in re.finditer(
+            rf"\b(?:every|all|each|any)\s+({_np})\s+(?:is\s+(?:a|an)\s+|are\s+)({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
+            raw,
+            flags=re.IGNORECASE,
+        ):
             a = self._singularize(m.group(1)).lower()
             b = self._singularize(m.group(2)).lower()
             isa_map[a] = b
@@ -355,7 +360,7 @@ class RelationalLogicEngine:
         # are skipped: they belong to the universal/existential passes.
         instance_map: Dict[str, str] = {}
         for m in re.finditer(
-            r"\b(?:(every|all|some|no)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\s+is\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\b",
+            rf"\b(?:(every|all|each|any|some|no)\s+)?(?:(?:a|an|the)\s+)?({_np})\s+is\s+(?:a|an)\s+({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -363,7 +368,7 @@ class RelationalLogicEngine:
                 continue
             instance_map[self._singularize(m.group(2)).lower()] = self._singularize(m.group(3)).lower()
         for m in re.finditer(
-            r"\b(?:a|an|the)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:named|called)\s+([A-Za-z][A-Za-z0-9_-]{1,30})(?:\s+exists)?\b",
+            rf"\b(?:a|an|the)\s+({_np})\s+(?:named|called)\s+([A-Za-z][A-Za-z0-9_'-]*(?:\s+(?!exists\b)[A-Za-z0-9_'-]+){{0,2}})(?:\s+exists)?(?=\s*[.!?,;]|\s|$)",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -373,7 +378,7 @@ class RelationalLogicEngine:
                 instance_map[name] = cat
         neg_prop_map: Dict[str, str] = {}
         for m in re.finditer(
-            r"\b(?:every|all)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?)\s+[a-z][a-z0-9 _-]{1,30})",
+            rf"\b(?:every|all|each|any)\s+({_np})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?|conducts?)\s+[a-z][a-z0-9 _-]{{1,30}})",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -381,7 +386,7 @@ class RelationalLogicEngine:
             prop = m.group(2).strip().rstrip(" .?!")
             prop_map[b] = prop
         for m in re.finditer(
-            r"\bno\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?)\s+[a-z][a-z0-9 _-]{1,30})",
+            rf"\bno\s+({_np})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?|conducts?)\s+[a-z][a-z0-9 _-]{{1,30}})",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -404,7 +409,7 @@ class RelationalLogicEngine:
                 v = v[:-1]
             return " ".join([v] + words[1:])
 
-        q_can = re.search(r"\b(?:can|does|should)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\s+([a-z][a-z0-9 _-]{1,30})\?", raw, flags=re.IGNORECASE)
+        q_can = re.search(rf"\b(?:can|does|do|should)\s+(?:(?:a|an|the|every|all)\s+)?({_np})\s+([a-z][a-z0-9 _-]{{1,35}})\?", raw, flags=re.IGNORECASE)
         if q_can and link_map and (prop_map or neg_prop_map):
             subj = self._singularize(q_can.group(1)).lower()
             pred = q_can.group(2).strip().lower()
@@ -485,8 +490,8 @@ class RelationalLogicEngine:
         # links are walkable, because reaching the target needs the individual
         # -> category step as much as the category -> supertype step.
         q_be = re.search(
-            r"\b(?:can|is)\s+(?:(?:a|an|every)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})"
-            r"\s+(?:be\s+)?(?:a|an)?\s*([A-Za-z][A-Za-z0-9_-]{1,30})\?",
+            rf"\b(?:can|is|are)\s+(?:(?:a|an|every|all|the)\s+)?({_np})"
+            rf"\s+(?:be\s+)?(?:(?:a|an)\s+)?({_np})\?",
             raw,
             flags=re.IGNORECASE,
         )
@@ -617,7 +622,7 @@ class RelationalLogicEngine:
 
         # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?" or "Tiko is a Zorp... What is Tiko?")
         q_what = re.search(
-            r"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\?",
+            rf"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?({_np})\?",
             raw,
             flags=re.IGNORECASE,
         )
