@@ -804,12 +804,15 @@ class NoeticMind:
             if len(_blocks) >= 2:
                 _b_out: List[str] = []
                 for _idx, _blk in enumerate(_blocks, 1):
-                    if len(_blocks) >= 3 and hasattr(self.language, "dialogue_state"):
-                        for _k in (
-                            "spatial", "spatial_conflicts", "spatial_changes",
-                            "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities",
-                        ):
-                            self.language.dialogue_state.pop(_k, None)
+                    self._last_core_source = ""
+                    if len(_blocks) >= 3:
+                        self._last_story_context = ""
+                        if hasattr(self.language, "dialogue_state"):
+                            for _k in (
+                                "spatial", "spatial_conflicts", "spatial_changes",
+                                "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities",
+                            ):
+                                self.language.dialogue_state.pop(_k, None)
                     _ans = self.dispatch_user_turn(_blk, selected_subsystem="BatchItem")
                     if _ans is None:
                         _ans = self.language.converse(_blk)
@@ -3170,6 +3173,11 @@ class NoeticMind:
             impact="high" if contradictions else "low",
         )
         return decision
+
+    def run_procedural_benchmark(self, seed: int = 42) -> Dict[str, Any]:
+        """Run the automated procedural (non-hardcoded) reasoning benchmark through Core."""
+        from .benchmark import ProceduralBenchmarkSuite
+        return ProceduralBenchmarkSuite(seed=seed).run(self)
 
     def run_longitudinal_benchmark(self, base_dir: Optional[str] = None) -> Dict[str, Any]:
         """Run the multi-session Longitudinal Learning & Architecture Integration Benchmark."""

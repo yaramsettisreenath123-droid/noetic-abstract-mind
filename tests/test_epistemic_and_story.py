@@ -1275,6 +1275,31 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIsNotNone(m.last_abstract_trace)
         self.assertEqual(m.participation_audit().get("AbstractReasoner"), "USED")
 
+    def test_state_isolation_negative_universal_direction_and_benchmark(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. State isolation: _last_core_source is reset each turn
+        m.converse("What is the time?")
+        self.assertEqual(m._last_core_source, "system_clock")
+        r_unk = m.converse("What is the capital of UnseenPlanet99?")
+        self.assertEqual(m._last_core_source, "")
+        self.assertIn("don't know", r_unk.lower())
+
+        # 2. Negative universal with "can" / "have"
+        r_neg = m.converse("No tortoises can fly. Shelly is a tortoise. Can Shelly fly?")
+        self.assertTrue("no" in r_neg.lower() and ("cannot fly" in r_neg.lower() or "refuted" in r_neg.lower()), r_neg)
+
+        # 3. Direction reasoning ("farthest south" / "furthest east")
+        r_dir = m.converse("Meera is south of Kiran. Kiran is south of Dev. Who is farthest south?")
+        self.assertIn("meera", r_dir.lower())
+        r_east = m.converse("X1 is west of X2. X2 is west of X3. Who is furthest east?")
+        self.assertIn("x3", r_east.lower())
+
+        # 4. Automated procedural benchmark (multiple random seeds, zero hardcoded Q&A)
+        for seed in (11, 77):
+            rep = m.run_procedural_benchmark(seed=seed)
+            self.assertEqual(rep["passed"], rep["total"], f"Seed {seed} failures: {rep['failures']}")
+
 
 if __name__ == "__main__":
     unittest.main()

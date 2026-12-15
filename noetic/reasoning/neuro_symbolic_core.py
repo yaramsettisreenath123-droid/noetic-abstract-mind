@@ -177,7 +177,11 @@ class SymbolicTranslator:
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
                 expr_strs.append(f"∀x. {m_all.group(1).lower()}(x) → {m_all.group(2).lower()}(x)")
                 continue
-            m_no = re.match(r"^(?:if\s+)?no\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            m_no = re.match(
+                r"^(?:if\s+)?no\s+([a-z][a-z0-9_-]*)\s+(?:are|is|can|have|has)\s+([a-z][a-z0-9_-]*)[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
             if m_no:
                 p, q = _pred(m_no.group(1)), _pred(m_no.group(2))
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), z3.Not(q(x)))))
@@ -321,7 +325,7 @@ class NeuroSymbolicHybridCore:
 
         raw = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (premises_and_query or "").strip(), flags=re.IGNORECASE)
         q_m = re.search(
-            r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|did|is|are|can\s+we\s+conclude(?:\s+that)?)\s+"
+            r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|do|did|is|are|can\s+we\s+conclude(?:\s+that)?|can)\s+"
             r"(?:every|all|some|the|a|an)?\s*([a-z][a-z0-9_-]*)\s+"
             r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)?\s*(?P<neg2>not\s+)?(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*[?!.]*$",
             raw,

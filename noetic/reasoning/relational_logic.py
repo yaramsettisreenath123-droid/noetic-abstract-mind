@@ -132,6 +132,10 @@ class RelationalLogicEngine:
             # ("older" vs "faster") and disconnected chains ("Asha..Chitra" vs
             # "Zoya..Wasim") are never merged into one graph.
             def _rel_family(r_str: str) -> Tuple[str, str, bool]:
+                if r_str == "farther north":
+                    return ("farthest north", "farthest south", False)
+                if r_str == "farther east":
+                    return ("farthest east", "farthest west", False)
                 top_w, bot_w = superlative_labels(r_str)
                 pair_key = tuple(sorted((top_w, bot_w)))
                 # Canonical key is (high_label, low_label); is_inverted=True when r_str is the "less/bottom" side.
@@ -252,8 +256,8 @@ class RelationalLogicEngine:
                             "kind": "transitive_ordering",
                             "answer": f"**{verdict}** — {x1} is {'not ' if not holds else ''}{qrel} than {x2} (from the premises: {chain_str}).",
                         }
-                asks_top = bool(re.search(rf"\b{re.escape(top_word)}\b", low))
-                asks_bot = is_least_or_bottom_query(low, bot_word)
+                asks_top = bool(re.search(rf"\b{re.escape(top_word)}\b", low.replace("furthest", "farthest")))
+                asks_bot = is_least_or_bottom_query(low.replace("furthest", "farthest"), bot_word)
                 self.solved_count += 1
                 if asks_top and asks_bot and len(ordered) >= 2:
                     return {
