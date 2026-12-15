@@ -47,7 +47,7 @@ _NOUN = (
 
 _VERB = (
     r"(?:(?i:secretly|quietly|later)\s+)?(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
-    r"take|left|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
+    r"take|left|leaves|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
     r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck))"
 )
 
@@ -245,7 +245,7 @@ def _events(text: str) -> Tuple[
             flags=re.IGNORECASE,
         )
 
-        absence = _ABSENCE_RE.search(sentence)
+        absence = _ABSENCE_RE.search(sentence) if not _MOVE_RE.search(sentence) else None
         if absence:
             agent = _resolve_agent(absence.group("agent"), last_agent)
             if agent:

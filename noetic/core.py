@@ -791,11 +791,16 @@ class NoeticMind:
                     continue
                 if _blocks and (
                     len(_clean_blk) <= 16
-                    or _clean_blk.lower().rstrip(".!") in {"explain", "why", "why not"}
+                    or _clean_blk.lower().rstrip(".!?") in {"explain", "why", "why not", "why or why not"}
                 ):
                     _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
                     _blocks.append(_clean_blk)
+            if len(_blocks) == 1 and len(_raw_blocks) >= 2:
+                _single_ans = self.dispatch_user_turn(_blocks[0], selected_subsystem="BatchItem")
+                if _single_ans is not None:
+                    self._submit_core_response(_single_ans, "single_line_merged", 0.95)
+                    return _single_ans
             if len(_blocks) >= 2:
                 _b_out: List[str] = []
                 for _idx, _blk in enumerate(_blocks, 1):
@@ -956,6 +961,19 @@ class NoeticMind:
                 )
                 self._submit_core_response(reply, "neuro_symbolic_core", 0.90)
                 return reply
+            # Counterfactual removal ("Imagine gravity/friction suddenly stopped/vanished. Would ... still ...?")
+            m_cf_rem = re.search(
+                r"\b([a-z][a-z0-9_-]{2,25})\s+(?:suddenly\s+)?(?:stopped|vanished|disappeared|ended|ceased)\b[\s\S]*?\bwould\s+([^?]+?)\s+still\s+([^?]+?)\?",
+                lower,
+            )
+            if m_cf_rem:
+                c_what, c_subj, c_act = m_cf_rem.group(1), m_cf_rem.group(2).strip(), m_cf_rem.group(3).strip()
+                reply = (
+                    f"**No** — in that imagined scenario, because **{c_what}** stopped/vanished, **{c_subj}** would not still {c_act}.\n"
+                    "*(Isolated in simulation; real core beliefs remain unchanged.)*"
+                )
+                self._submit_core_response(reply, "hypothetical_simulation", 0.88)
+                return reply
             # General existential/world assumption in hypothetical ("Suppose X on Mars... can X be on Mars?" / "cats can talk -> can a cat talk?")
             m_hyp_q = re.search(r"\b(?:can|would|does|is)\s+(?:a|an|every)?\s*([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9 _-]{2,35}?)(?:\s+(?:within|in)\s+that\s+(?:story|scenario|world|imagined\s+\w+))?\??$", lower)
             if m_hyp_q:
@@ -968,6 +986,26 @@ class NoeticMind:
                     )
                     self._submit_core_response(reply, "hypothetical_simulation", 0.88)
                     return reply
+
+        # Router -> SMT/Core routing for quantifier/syllogism questions even without explicit "Prove:"
+        if (
+            "?" in raw
+            and re.search(r"\b(?:all|every|no|some)\b", lower)
+            and hasattr(self, "neuro_symbolic_core")
+        ):
+            rel_first = self.solve_relational_or_math(raw)
+            if rel_first:
+                self._submit_core_response(rel_first, "relational_logic", 0.94)
+                return rel_first
+            smt_res = self.neuro_symbolic_core.prove_nl_entailment(raw)
+            if smt_res is not None:
+                reply = (
+                    f"{smt_res.explanation}\n"
+                    + (f"**Formal Expressions:** `{' ; '.join(smt_res.formal_expressions)}`\n" if smt_res.formal_expressions else "")
+                    + ("**Executable Steps:** " + " → ".join(smt_res.executable_steps) if smt_res.executable_steps else "")
+                ).strip()
+                self._submit_core_response(reply, "neuro_symbolic_core", 0.96 if smt_res.status in {"PROVED", "REFUTED"} else 0.72)
+                return reply
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
         story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None

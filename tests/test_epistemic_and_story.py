@@ -1259,6 +1259,16 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_rob = m.converse("A robot places a wrench on Rack 1. Another robot moves it to Rack 2 without the first robot observing. Where does the first robot believe it is?")
         self.assertIn("rack 1", r_rob.lower())
 
+        # 4. Router -> SMT without explicit "Prove:", "Why or why not?" merge, "leaves X on Y" ToM, counterfactual removal
+        self.assertIn("REFUTED", m.converse("No lizards are mammals. Geckos are lizards. Are geckos mammals?"))
+        self.assertIn("PROVED", m.converse("If all X are Y and all Y are Z, must all X be Z?"))
+        self.assertIn("PROVED", m.converse("All members of Team B finished the race. Kiran is in Team B. Did Kiran finish?"))
+        r_tul = m.converse("All tulips are blooms. Some blooms wilt early. Can we conclude that some tulips wilt early? Why or why not?")
+        self.assertIn("cannot conclude", r_tul.lower())
+        self.assertNotIn("2. why or why not", r_tul.lower())
+        self.assertIn("bench", m.converse("Leo leaves his glasses on the bench. While he is outside, Maya puts them in a case. Where does Leo think the glasses are?").lower())
+        self.assertTrue(m.converse("Imagine friction suddenly vanished. Would cars still brake normally in that imagined scenario?").lower().startswith("**no**"))
+
 
 if __name__ == "__main__":
     unittest.main()

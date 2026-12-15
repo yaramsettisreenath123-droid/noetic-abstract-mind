@@ -137,9 +137,34 @@ class SymbolicTranslator:
             return consts[key]
 
         x = z3.Const("x", Entity)
-        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", (text or "").strip()) if s.strip()]
+        raw_clean = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (text or "").strip(), flags=re.IGNORECASE)
+        raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw_clean) if s.strip()]
+        sents: List[str] = []
+        for rs in raw_sents:
+            if rs.endswith("?"):
+                # Extract premise clauses before comma in "If all X are Y and all Y are Z, must all X be Z?"
+                if "," in rs:
+                    pre_c = rs.split(",", 1)[0].strip()
+                    for sub_p in re.split(r"\s+and\s+", pre_c, flags=re.IGNORECASE):
+                        if sub_p.strip():
+                            sents.append(sub_p.strip())
+                continue
+            for sub_p in re.split(r"\s+and\s+", rs, flags=re.IGNORECASE):
+                if sub_p.strip():
+                    sents.append(sub_p.strip())
         for s in sents:
-            if s.endswith("?"):
+            m_group = re.match(
+                r"^(?:all|every)\s+[a-z]+\s+(?:of|in)\s+([A-Za-z0-9 _-]{2,25}?)\s+(?:are|is|have|has|can|passed|finished|completed)\b(?:\s+the\s+[a-z]+)?[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
+            if m_group:
+                grp_key = re.sub(r"\s+", "_", m_group.group(1).strip().lower())
+                verb_w = re.search(r"\b(passed|finished|completed)\b", s, re.IGNORECASE)
+                act_key = verb_w.group(1).lower() if verb_w else "qualifies"
+                p, q = _pred(grp_key), _pred(act_key)
+                axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
+                expr_strs.append(f"∀x. {grp_key}(x) → {act_key}(x)")
                 continue
             m_all = re.match(
                 r"^(?:if\s+|suppose\s+|imagine\s+)?(?:all|every)\s+([a-z][a-z0-9_-]*)\s+"
@@ -176,14 +201,16 @@ class SymbolicTranslator:
                 expr_strs.append(f"∀x. {m_plural.group(1).lower()}(x) → {m_plural.group(2).lower()}(x)")
                 continue
             m_inst = re.match(
-                r"^(?:the\s+|a\s+|an\s+)?([A-Za-z][a-z0-9_-]+)\s+(?:is(?:\s+in)?|has|owns|can)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                r"^(?:the\s+|a\s+|an\s+)?([A-Za-z][a-z0-9_-]+)\s+(?:is\s+in\s+|is\s+|has\s+|owns\s+|can\s+)(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
                 s,
                 re.IGNORECASE,
             )
             if m_inst and m_inst.group(1).lower() not in {"all", "every", "some", "no", "prove", "check"}:
-                c, p = _ent(m_inst.group(1)), _pred(m_inst.group(2).split()[-1] if "class " in m_inst.group(2).lower() else m_inst.group(2).split()[0])
+                obj_raw = m_inst.group(2).strip().lower()
+                obj_key = re.sub(r"\s+", "_", obj_raw) if " is in " in s.lower() else obj_raw.split()[0]
+                c, p = _ent(m_inst.group(1)), _pred(obj_key)
                 axioms.append(p(c))
-                expr_strs.append(f"{m_inst.group(2).lower()}({m_inst.group(1).lower()})")
+                expr_strs.append(f"{obj_key}({m_inst.group(1).lower()})")
         return {
             "sort": Entity,
             "preds": preds,
@@ -217,7 +244,7 @@ class SMTTheoremProver:
             return FormalProofResult(
                 status="PROVED",
                 formal_expressions=list(expr_strs or []),
-                explanation="**PROVED (Z3 UNSAT on ¬goal):** The conclusion follows necessarily from the formal axioms.",
+                explanation="**Yes — PROVED (Z3 UNSAT on ¬goal):** The conclusion follows necessarily from the formal axioms.",
             )
 
         # 3. Refutation check: axioms ∧ goal is UNSAT => goal is REFUTED
@@ -228,7 +255,7 @@ class SMTTheoremProver:
             return FormalProofResult(
                 status="REFUTED",
                 formal_expressions=list(expr_strs or []),
-                explanation="**REFUTED (Z3 UNSAT on goal):** The conclusion is formally impossible under the given axioms.",
+                explanation="**No — REFUTED (Z3 UNSAT on goal):** The conclusion is formally impossible under the given axioms.",
             )
 
         # 4. Neither proved nor refuted => UNDETERMINED (countermodel exists; zero guessing)
@@ -236,7 +263,7 @@ class SMTTheoremProver:
             status="UNDETERMINED",
             formal_expressions=list(expr_strs or []),
             counterexample={"note": "Countermodel exists where axioms hold and conclusion fails."},
-            explanation="**UNDETERMINED (Countermodel exists):** The conclusion cannot be proved from the axioms without guessing.",
+            explanation="**Cannot conclude — UNDETERMINED (Z3 countermodel exists):** The conclusion does not follow from the axioms without guessing.",
         )
 
 
@@ -292,24 +319,34 @@ class NeuroSymbolicHybridCore:
         if not axioms:
             return None
 
-        raw = (premises_and_query or "").strip()
+        raw = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (premises_and_query or "").strip(), flags=re.IGNORECASE)
         q_m = re.search(
             r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|did|is|are|can\s+we\s+conclude(?:\s+that)?)\s+"
             r"(?:every|all|some|the|a|an)?\s*([a-z][a-z0-9_-]*)\s+"
-            r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed)?\s*(?P<neg2>not\s+)?(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*[?!.]*$",
+            r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed|finished|completed)?\s*(?P<neg2>not\s+)?(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*[?!.]*$",
             raw,
             re.IGNORECASE,
         )
         if not q_m:
-            return None
-        a_k = q_m.group(1).strip().lower().rstrip("s")
-        b_k = q_m.group(4).strip().lower().rstrip("s")
-        is_neg_goal = bool(q_m.group("neg") or q_m.group("neg2"))
+            # Also handle "Did Kiran finish?" where goal verb is at the end
+            q_m2 = re.search(r"(?:did|does)\s+([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9_-]*)\??$", raw, re.IGNORECASE)
+            if not q_m2:
+                return None
+            a_k = q_m2.group(1).strip().lower()
+            v_stem = q_m2.group(2).strip().lower()
+            b_k = next((pk for pk in preds if pk.startswith(v_stem[:4])), v_stem)
+            is_neg_goal = False
+        else:
+            a_k = q_m.group(1).strip().lower().rstrip("s")
+            b_k = q_m.group(4).strip().lower().rstrip("s")
+            is_neg_goal = bool(q_m.group("neg") or q_m.group("neg2"))
+        if b_k not in preds and len(b_k) >= 4:
+            b_k = next((pk for pk in preds if pk.startswith(b_k[:4]) or b_k.startswith(pk[:4])), b_k)
         if b_k not in preds:
             return None
         Entity = tr["sort"]
         x = z3.Const("x", Entity)
-        if "some " in q_m.group(0).lower() and a_k in preds:
+        if q_m and "some " in q_m.group(0).lower() and a_k in preds:
             goal = z3.Exists([x], z3.And(preds[a_k](x), preds[b_k](x)))
         elif a_k in consts:
             base_g = preds[b_k](consts[a_k])
