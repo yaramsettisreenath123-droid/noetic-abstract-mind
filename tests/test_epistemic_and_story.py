@@ -1366,6 +1366,26 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             r_some,
         )
 
+    def test_hypothetical_hybrid_core_all_pillars(self):
+        m = NoeticMind(test_mode=True)
+        wiring = m.system_wiring_status()
+        self.assertTrue(all(wiring.values()), f"Unwired: {[k for k, v in wiring.items() if not v]}")
+        self.assertTrue(m.cognitive_integration_report()["peer_links"].get("hypothetical_hybrid_core"))
+
+        pillars = m.hybrid_core.pillars_status()
+        self.assertEqual(len(pillars), 6)
+        self.assertTrue(all(pillars.values()), pillars)
+
+        # Core central decision maker runs through HypotheticalHybridCore
+        m.converse("Solve x^2 - 9 = 0")
+        self.assertEqual(m.hybrid_core.last_synthesis.get("authority"), "NoeticMind.HypotheticalHybridCore")
+        self.assertIn("maths", m.hybrid_core.last_synthesis.get("active_pillars", []))
+        self.assertTrue(m.hybrid_core.last_synthesis.get("all_pillars_connected"))
+
+        m.converse("Suppose all griffins can swim. Goldie is a griffin. Can Goldie swim?")
+        self.assertTrue(m.hybrid_core.last_synthesis.get("approved"))
+        self.assertGreaterEqual(m.hybrid_core.decisions_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

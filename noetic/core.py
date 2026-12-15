@@ -200,6 +200,7 @@ class NoeticMind:
         from .reasoning.advanced_math import AdvancedMathEngine
         from .reasoning.formal_verifier import FormalStateVerifier
         from .reasoning.neuro_symbolic_core import NeuroSymbolicHybridCore
+        from .reasoning.hypothetical_hybrid_core import HypotheticalHybridCore
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -229,6 +230,7 @@ class NoeticMind:
         self.advanced_math = AdvancedMathEngine(self)
         self.formal_verifier = FormalStateVerifier(self)
         self.neuro_symbolic_core = NeuroSymbolicHybridCore(self)
+        self.hybrid_core = HypotheticalHybridCore(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -3162,27 +3164,24 @@ class NoeticMind:
             confidence=confidence,
             contradictions=contradictions,
         )
-        fver = (
-            self.formal_verifier.verify_turn_state(
+        if hasattr(self, "hybrid_core"):
+            decision = self.hybrid_core.evaluate_turn(
                 user_text=user_text,
-                reply=candidate_reply,
+                candidate_reply=candidate_reply,
+                candidate_source=candidate_source,
                 confidence=confidence,
-                is_hijack=bool(getattr(getattr(self, "last_security_decision", None), "is_hijack_attempt", False)),
+                contradictions=contradictions,
+                reflection=reflection,
             )
-            if hasattr(self, "formal_verifier")
-            else None
-        )
-        decision = {
-            "authority": "NoeticMind.Core",
-            "candidate_source": candidate_source,
-            "approved": (fver.verdict != "BLOCKED") if fver is not None else True,
-            "formal_verdict": fver.verdict if fver is not None else "PASS",
-            "formal_sat": fver.sat if fver is not None else True,
-            "abstract_thinking_used": self.last_abstract_trace is not None,
-            "epistemic_stance": reflection["epistemic_stance"],
-            "confidence": fver.corrected_confidence if (fver and fver.corrected_confidence is not None) else reflection["confidence"],
-            "subsystems_reported": reflection["subsystems_reported"],
-        }
+        else:
+            decision = {
+                "authority": "NoeticMind.Core",
+                "candidate_source": candidate_source,
+                "approved": True,
+                "epistemic_stance": reflection["epistemic_stance"],
+                "confidence": reflection["confidence"],
+                "subsystems_reported": reflection["subsystems_reported"],
+            }
         self.report_to_core(
             "core_central_authority",
             "central_decision",
@@ -3519,6 +3518,11 @@ class NoeticMind:
         self.neuro_symbolic_core._pattern_encoder = getattr(self, "pattern_encoder", None)
         self.prompt_first_pipeline._neuro_symbolic_core = self.neuro_symbolic_core
         self.relational_logic._neuro_symbolic_core = self.neuro_symbolic_core
+        self.opinion_engine._mind = self
+        self.opinion_engine._workspace = self.workspace
+        self.opinion_engine._self_awareness = self.self_awareness
+        self.hybrid_core.core = self
+        self.prompt_first_pipeline._hybrid_core = self.hybrid_core
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -3541,6 +3545,7 @@ class NoeticMind:
             "uncertainty_model": self.uncertainty_model.stats(),
             "formal_verifier": self.formal_verifier.stats(),
             "neuro_symbolic_core": self.neuro_symbolic_core.stats(),
+            "hybrid_core": self.hybrid_core.stats(),
             "last_dream_report": self.last_dream_report,
         }
 
@@ -3618,6 +3623,12 @@ class NoeticMind:
                 and getattr(self.neuro_symbolic_core, "_formal_verifier", None) is self.formal_verifier
                 and getattr(self.prompt_first_pipeline, "_neuro_symbolic_core", None) is self.neuro_symbolic_core
                 and getattr(self.relational_logic, "_neuro_symbolic_core", None) is self.neuro_symbolic_core
+            ),
+            "hypothetical_hybrid_core": (
+                getattr(self.hybrid_core, "core", None) is self
+                and getattr(self.opinion_engine, "_mind", None) is self
+                and getattr(self.prompt_first_pipeline, "_hybrid_core", None) is self.hybrid_core
+                and all(self.hybrid_core.pillars_status().values())
             ),
             "task_interpreter_to_all": (
                 getattr(self.language, "_task_interpreter", None) is self.task_interpreter
@@ -4588,6 +4599,7 @@ class NoeticMind:
             "uncertainty_model": self.uncertainty_model.stats(),
             "formal_verifier": self.formal_verifier.stats(),
             "neuro_symbolic_core": self.neuro_symbolic_core.stats(),
+            "hybrid_core": self.hybrid_core.stats(),
             "curated_importer": self.curated_importer.stats(),
             "selected_subsystem": self.executive.last_selected_subsystem,
             "last_turn_mode": self.last_turn_mode,
@@ -4609,7 +4621,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 
