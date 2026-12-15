@@ -201,6 +201,7 @@ class NoeticMind:
         from .reasoning.formal_verifier import FormalStateVerifier
         from .reasoning.neuro_symbolic_core import NeuroSymbolicHybridCore
         from .reasoning.hypothetical_hybrid_core import HypotheticalHybridCore
+        from .cognitive_architecture import CognitiveArchitecture
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -231,6 +232,7 @@ class NoeticMind:
         self.formal_verifier = FormalStateVerifier(self)
         self.neuro_symbolic_core = NeuroSymbolicHybridCore(self)
         self.hybrid_core = HypotheticalHybridCore(self)
+        self.cognitive_architecture = CognitiveArchitecture(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -3531,6 +3533,8 @@ class NoeticMind:
         self.decision_engine._self_awareness = self.self_awareness
         self.longitudinal._self_awareness = self.self_awareness
         self.prompt_first_pipeline._self_awareness = self.self_awareness
+        if hasattr(self, "cognitive_architecture"):
+            self.cognitive_architecture.wire_everything()
         return self.cognitive_integration_report()
 
     def cognitive_architecture_map(self) -> Dict[str, Any]:
@@ -3546,6 +3550,7 @@ class NoeticMind:
             "formal_verifier": self.formal_verifier.stats(),
             "neuro_symbolic_core": self.neuro_symbolic_core.stats(),
             "hybrid_core": self.hybrid_core.stats(),
+            "cognitive_architecture": self.cognitive_architecture.verify_full_interconnection(),
             "last_dream_report": self.last_dream_report,
         }
 
@@ -3694,6 +3699,11 @@ class NoeticMind:
                 and hasattr(self, "central_think_and_decide")
                 and getattr(self.decision_engine, "_self_awareness", None) is self.self_awareness
                 and getattr(self.simulation, "_self_awareness", None) is self.self_awareness
+            ),
+            "cognitive_architecture_mesh": (
+                hasattr(self, "cognitive_architecture")
+                and self.cognitive_architecture.verify_full_interconnection()["all_connected"]
+                and self.cognitive_architecture.verify_full_interconnection()["bus_mesh_active"]
             ),
         }
         return {
@@ -4621,7 +4631,8 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core", "cognitive_architecture",
+            "beliefs", "working_context", "metacognition", "tribrid", "solver", "ingestion", "ast_layer", "neuro_symbolic", "ppmi", "bayesian", "rag_index", "qa_index", "thought_pipeline", "autonomous_understanding", "application_builder", "action_dispatcher", "sandbox", "project_worker", "internet_retriever", "data_api", "dataset_hub", "self_awareness",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

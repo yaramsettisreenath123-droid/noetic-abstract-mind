@@ -1386,6 +1386,33 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(m.hybrid_core.last_synthesis.get("approved"))
         self.assertGreaterEqual(m.hybrid_core.decisions_count, 2)
 
+    def test_full_cognitive_architecture_interconnection(self):
+        from noetic.workspace import CognitiveEventType
+
+        m = NoeticMind(test_mode=True)
+        arch = m.cognitive_architecture.verify_full_interconnection()
+        self.assertTrue(arch["all_connected"], arch)
+        self.assertEqual(arch["layers_count"], 8)
+        self.assertTrue(arch["bus_mesh_active"])
+        self.assertTrue(arch["hybrid_core_all_pillars"])
+
+        rep = m.cognitive_integration_report()
+        self.assertTrue(rep["all_connected"], rep)
+        self.assertTrue(rep["all_peer_linked"], rep["peer_links"])
+        self.assertTrue(rep["peer_links"].get("cognitive_architecture_mesh"))
+
+        arch_map = m.cognitive_architecture_map()
+        self.assertIn("cognitive_architecture", arch_map)
+        self.assertTrue(arch_map["cognitive_architecture"]["all_connected"])
+
+        before_events = m.cognitive_architecture.mesh_events_handled
+        m.workspace.bus.emit(
+            CognitiveEventType.CONTRADICTION_DETECTED,
+            source="test_probe",
+            payload={"detail": "mesh_sync_check"},
+        )
+        self.assertGreater(m.cognitive_architecture.mesh_events_handled, before_events)
+
 
 if __name__ == "__main__":
     unittest.main()
