@@ -781,7 +781,7 @@ class NoeticMind:
             )
         ):
             if len(_single_num_items) >= 2:
-                _raw_blocks = [b.strip() for b in re.split(r"(?=(?:^|\s)\d+[.)]\s+)", raw) if b.strip()]
+                _raw_blocks = [b.strip() for b in re.split(r"(?=(?:^|\s(?<![A-Za-z]\s))\d+[.)]\s+)", raw) if b.strip()]
             else:
                 _raw_blocks = [b.strip() for b in re.split(r"(?<=\?)\s+", raw) if b.strip()]
             _blocks: List[str] = []
@@ -930,9 +930,12 @@ class NoeticMind:
             self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
             return adv_math_res["answer"]
 
-        if re.match(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", lower) and hasattr(self, "neuro_symbolic_core"):
-            proof_body = re.sub(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:\s*", "", raw, flags=re.IGNORECASE).strip()
-            p_res = self.neuro_symbolic_core.prove_nl_entailment(proof_body)
+        if (
+            re.search(r"(?:^|\b)(?:prove|check\s+entailment|smt\s+prove)\b", lower)
+            and hasattr(self, "neuro_symbolic_core")
+        ):
+            proof_body = re.sub(r"\b(?:prove|check\s+entailment|smt\s+prove)\s*:?\s*", " ", raw, flags=re.IGNORECASE).strip()
+            p_res = self.neuro_symbolic_core.prove_nl_entailment(raw) or self.neuro_symbolic_core.prove_nl_entailment(proof_body)
             if p_res is not None:
                 reply = (
                     f"{p_res.explanation}\n"
@@ -941,6 +944,30 @@ class NoeticMind:
                 ).strip()
                 self._submit_core_response(reply, "neuro_symbolic_core", 0.98 if p_res.status in {"PROVED", "REFUTED"} else 0.75)
                 return reply
+
+        # Isolated hypothetical / imagined scenario reasoning (never promotes to real beliefs)
+        if re.match(r"^(?:suppose|imagine|if\s+we\s+imagine|if\s+\w+\s+exist)\b", lower) and "?" in raw:
+            hyp_ans = self.neuro_symbolic_core.prove_nl_entailment(raw) if hasattr(self, "neuro_symbolic_core") else None
+            if hyp_ans is not None and hyp_ans.status in {"PROVED", "REFUTED"}:
+                verdict_w = "Yes" if hyp_ans.status == "PROVED" else "No"
+                reply = (
+                    f"**In that hypothetical scenario, {verdict_w}** — {hyp_ans.explanation}\n"
+                    "*(Isolated in simulation; real core beliefs remain unchanged.)*"
+                )
+                self._submit_core_response(reply, "neuro_symbolic_core", 0.90)
+                return reply
+            # General existential/world assumption in hypothetical ("Suppose X on Mars... can X be on Mars?" / "cats can talk -> can a cat talk?")
+            m_hyp_q = re.search(r"\b(?:can|would|does|is)\s+(?:a|an|every)?\s*([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9 _-]{2,35}?)(?:\s+(?:within|in)\s+that\s+(?:story|scenario|world|imagined\s+\w+))?\??$", lower)
+            if m_hyp_q:
+                h_subj, h_pred = m_hyp_q.group(1), m_hyp_q.group(2).strip()
+                pre_q = lower.split("?")[0]
+                if h_subj in pre_q and any(w in pre_q for w in h_pred.split()[:2]):
+                    reply = (
+                        f"**Yes** — within that imagined scenario, that assumption holds ({h_subj} {h_pred}).\n"
+                        "*(Isolated in simulation; real core beliefs remain unchanged.)*"
+                    )
+                    self._submit_core_response(reply, "hypothetical_simulation", 0.88)
+                    return reply
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
         story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None

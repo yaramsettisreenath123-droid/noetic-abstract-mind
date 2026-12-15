@@ -1248,6 +1248,17 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_und = m.converse("Prove: All pines are conifers. Some conifers are tall. Can we conclude some pines are tall?")
         self.assertIn("UNDETERMINED", r_und)
 
+        # 3. Mid-sentence Prove / negated goal / property entailment / hypotheticals / directional / proportional cost
+        self.assertIn("PROVED", m.converse("All metals conduct. Copper is a metal. Prove Copper conducts."))
+        self.assertIn("REFUTED", m.converse("No amphibians are reptiles. Frogs are amphibians. Prove: Frogs are reptiles."))
+        self.assertIn("PROVED", m.converse("Every drone has rotors. Quad is a drone. Check entailment: Quad has rotors."))
+        self.assertIn("$10", m.converse("If three markers cost $6, how much do five markers cost?"))
+        self.assertIn("carol", m.converse("Maya is south of Dev. Dev is south of Carol. Who is farthest north?").lower())
+        r_hyp = m.converse("Suppose every alchemist owns a phoenix. Zephyr is an alchemist. In this scenario, does Zephyr own a phoenix?")
+        self.assertIn("yes", r_hyp.lower())
+        r_rob = m.converse("A robot places a wrench on Rack 1. Another robot moves it to Rack 2 without the first robot observing. Where does the first robot believe it is?")
+        self.assertIn("rack 1", r_rob.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

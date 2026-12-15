@@ -96,7 +96,7 @@ class RelationalLogicEngine:
             "hammer", "finger", "butter", "pepper", "sugar", "better",
         }
         gen_comp = rf"(?:{comp_adjs}|(?:more|less)\s+[a-z]{{3,20}}|[a-z]{{3,18}}er)"
-        comp_ent = r"[A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z0-9_-]+)?"
+        comp_ent = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+)?"
         comp_verb = r"(?:is|are|runs?|walks?|drives?|flies?|swims?|moves?|works?|grows?|weighs?|costs?|scores?|scored)"
         for m in re.finditer(
             rf"(?:every|all|any|a|an|the)?\s*\b({comp_ent})\s+{comp_verb}\s+({gen_comp})\s+than\s+(?:(?:every|all|any|a|an|the)\s+)?({comp_ent})(?=\s*[.!?,;]|\s|$)",
@@ -110,6 +110,22 @@ class RelationalLogicEngine:
                 continue
             if a.lower() not in ("every", "all", "any", "the") and b.lower() not in ("every", "all", "any", "the"):
                 comp_edges.append((a, rel_raw, b))
+        for m_dir in re.finditer(
+            rf"\b({comp_ent})\s+(?:is|lies|sits)\s+(north|south|east|west)\s+of\s+({comp_ent})(?=\s*[.!?,;]|\s|$)",
+            raw,
+            flags=re.IGNORECASE,
+        ):
+            a_d = self._clean_ent(m_dir.group(1))
+            d_word = m_dir.group(2).lower()
+            b_d = self._clean_ent(m_dir.group(3))
+            dir_map = {
+                "north": ("farther north", False),
+                "south": ("farther north", True),
+                "east": ("farther east", False),
+                "west": ("farther east", True),
+            }
+            canon_d, swap_d = dir_map[d_word]
+            comp_edges.append((b_d, canon_d, a_d) if swap_d else (a_d, canon_d, b_d))
 
         if len(comp_edges) >= 2:
             # Group edges by canonical relation family so unrelated relations
@@ -236,10 +252,16 @@ class RelationalLogicEngine:
                             "kind": "transitive_ordering",
                             "answer": f"**{verdict}** — {x1} is {'not ' if not holds else ''}{qrel} than {x2} (from the premises: {chain_str}).",
                         }
+                asks_top = bool(re.search(rf"\b{re.escape(top_word)}\b", low))
                 asks_bot = is_least_or_bottom_query(low, bot_word)
+                self.solved_count += 1
+                if asks_top and asks_bot and len(ordered) >= 2:
+                    return {
+                        "kind": "transitive_ordering",
+                        "answer": f"**{ordered[0]}** is the {top_word} and **{ordered[-1]}** is the {bot_word} (ordering from {top_word} to {bot_word}: {chain_str}).",
+                    }
                 ans = ordered[-1] if asks_bot else ordered[0]
                 target_label = bot_word if asks_bot else top_word
-                self.solved_count += 1
                 return {
                     "kind": "transitive_ordering",
                     "answer": f"**{ans}** is the {target_label} (ordering from {top_word} to {bot_word}: {chain_str}).",
@@ -523,7 +545,7 @@ class RelationalLogicEngine:
         m_some_fallacy = re.search(
             r"\b(?:all|every)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:are|is)\s+([A-Za-z][A-Za-z0-9_-]{1,30})[.;,\s]+"
             r"some\s+\2\s+([A-Za-z][A-Za-z0-9 _-]{1,35}?)[.;,\s]+"
-            r"(?:can\s+we\s+conclude|does\s+that\s+prove)\s+some\s+\1\s+\3\?",
+            r"(?:can\s+we\s+conclude|does\s+that\s+prove)(?:\s+that)?\s+some\s+\1\s+\3\?",
             raw,
             flags=re.IGNORECASE,
         )

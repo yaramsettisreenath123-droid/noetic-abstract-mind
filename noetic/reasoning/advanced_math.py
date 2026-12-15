@@ -52,6 +52,7 @@ class AdvancedMathEngine:
             self._solve_sequence,
             self._solve_time_duration,
             self._solve_parallel_work_rate,
+            self._solve_proportional_cost,
             self._solve_unit_rate,
             self._solve_multi_item_cost,
             self._solve_sequential_balance,
@@ -277,6 +278,32 @@ class AdvancedMathEngine:
         return {
             "kind": "parallel_work_rate",
             "answer": f"**{ans_str} {unit}** — each {_ag.rstrip('s')} works in parallel at the same per-unit rate.",
+        }
+
+    def _solve_proportional_cost(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        _num_words = {
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+            "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12,
+        }
+        norm_l = re.sub(
+            r"\b(" + "|".join(_num_words) + r")\b",
+            lambda m: str(_num_words[m.group(1)]),
+            low,
+        )
+        m_pc = re.search(
+            r"\bif\s+(\d+(?:\.\d+)?)\s+([a-z]{2,20})\s+costs?\s*([₹$€£]?)\s*(\d+(?:\.\d+)?)\b"
+            r"[^.?]*?\bhow\s+much\s+(?:do|does|will|would)\s+(\d+(?:\.\d+)?)\s+([a-z]{2,20})\s+cost\?",
+            norm_l,
+        )
+        if not m_pc:
+            return None
+        q1, p1, sym, q2 = float(m_pc.group(1)), float(m_pc.group(4)), m_pc.group(3) or "", float(m_pc.group(5))
+        if q1 == 0:
+            return None
+        total = (p1 / q1) * q2
+        return {
+            "kind": "proportional_cost",
+            "answer": f"**{sym}{_fmt_num(total)}** (unit cost {sym}{_fmt_num(p1 / q1)} × {_fmt_num(q2)}).",
         }
 
     # ------------------------------------------------------------------

@@ -366,6 +366,7 @@ class PromptFirstPipeline:
                 "multi_step_planning",
                 "advanced_math_engine",
                 "neuro_symbolic_core",
+                "hypothetical_simulation",
                 "single_line_batch",
                 "multiline_sequential",
                 "analogy_engine",

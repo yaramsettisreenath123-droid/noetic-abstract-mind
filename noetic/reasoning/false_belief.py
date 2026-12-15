@@ -30,7 +30,7 @@ from .situation_parse import (
 # movement verb ("...and moved the book into a box") would be taken for the
 # actor.  Everything that legitimately varies in case (verbs, articles,
 # question words) is wrapped in a scoped (?i:...) group instead.
-_AGENT = r"(?P<agent>[Mm]y\s+(?:brother|sister|father|mother|mom|dad|friend|son|daughter|wife|husband|partner|roommate)|[A-Z][a-z]+(?:'[A-Za-z]+)?|I|[Hh]e|[Ss]he|[Tt]hey)"
+_AGENT = r"(?P<agent>[Mm]y\s+(?:brother|sister|father|mother|mom|dad|friend|son|daughter|wife|husband|partner|roommate)|(?:[Aa]n?|[Tt]he|[Aa]nother)\s+(?:first\s+|second\s+)?(?:robot|person|student|child|guard|worker|visitor|player)|[A-Z][a-z]+(?:'[A-Za-z]+)?|I|[Hh]e|[Ss]he|[Tt]hey)"
 
 # Articles and possessives belong to the phrase but not to the name of the
 # thing itself: "the book" and "her charger" are tracked as "book" and
@@ -390,13 +390,22 @@ def _events(text: str) -> Tuple[
                 actual[s_obj] = s_loc
                 last_object = s_obj
 
-        # Handle "while <Agent> isn't watching / sleeps / is away / is outside"
+        # Handle "while <Agent> isn't watching / sleeps / is away / is outside" or "without <Agent> observing/seeing"
         m_while_abs = re.search(
-            r"\bwhile\s+(?P<w_ag>[A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey)\s+(?:isn't\s+watching|is\s+not\s+watching|sleeps?|is\s+sleeping|is\s+(?:away|outside|absent))\b",
+            r"\b(?i:while)\s+(?P<w_ag>[A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey)\s+(?:isn't\s+watching|is\s+not\s+watching|sleeps?|is\s+sleeping|is\s+(?:away|outside|absent))\b",
             s_clean_temp,
         )
+        if not m_while_abs:
+            m_while_abs = re.search(
+                r"\b(?i:without)\s+(?P<w_ag>(?:the\s+)?(?:first\s+|second\s+)?[a-z]{3,20}|[A-Z][a-z]+)\s+(?i:observing|seeing|watching|knowing)\b",
+                s_clean_temp,
+            )
         if m_while_abs:
-            w_ag = _resolve_agent(m_while_abs.group("w_ag"), last_agent)
+            raw_w_ag = m_while_abs.group("w_ag").strip()
+            w_ag = _resolve_agent(raw_w_ag, last_agent)
+            if not w_ag or w_ag.lower() in {"the", "first", "second"}:
+                # Match existing agent in beliefs (e.g. "the first robot" -> "A robot")
+                w_ag = next((ag for ag in beliefs if raw_w_ag.lower().split()[-1] in ag.lower()), None)
             if w_ag:
                 absences.append((w_ag, index))
                 if last_object and last_object in actual and w_ag not in beliefs:

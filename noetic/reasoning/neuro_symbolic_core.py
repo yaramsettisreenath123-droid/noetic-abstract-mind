@@ -141,28 +141,47 @@ class SymbolicTranslator:
         for s in sents:
             if s.endswith("?"):
                 continue
-            m_all = re.match(r"^(?:all|every)\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            m_all = re.match(
+                r"^(?:if\s+|suppose\s+|imagine\s+)?(?:all|every)\s+([a-z][a-z0-9_-]*)\s+"
+                r"(?:(?:in\s+[a-z0-9 _-]+\s+)?(?:are|is|have|has|can|own|owns|passed)\s+)?(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
             if m_all:
-                p, q = _pred(m_all.group(1)), _pred(m_all.group(2))
+                p, q = _pred(m_all.group(1)), _pred(m_all.group(2).split()[0])
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
                 expr_strs.append(f"∀x. {m_all.group(1).lower()}(x) → {m_all.group(2).lower()}(x)")
                 continue
-            m_no = re.match(r"^no\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            m_no = re.match(r"^(?:if\s+)?no\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
             if m_no:
                 p, q = _pred(m_no.group(1)), _pred(m_no.group(2))
                 axioms.append(z3.ForAll([x], z3.Implies(p(x), z3.Not(q(x)))))
                 expr_strs.append(f"∀x. {m_no.group(1).lower()}(x) → ¬{m_no.group(2).lower()}(x)")
                 continue
-            m_some = re.match(r"^some\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
+            m_some = re.match(r"^some\s+([a-z][a-z0-9_-]*)\s+(?:are|is|can|fade|have)\s+([a-z][a-z0-9 _-]*?)[.!]*$", s, re.IGNORECASE)
             if m_some:
-                p, q = _pred(m_some.group(1)), _pred(m_some.group(2))
+                p, q = _pred(m_some.group(1)), _pred(m_some.group(2).split()[0])
                 w = z3.FreshConst(Entity, prefix="w")
                 axioms.append(z3.And(p(w), q(w)))
                 expr_strs.append(f"∃w. {m_some.group(1).lower()}(w) ∧ {m_some.group(2).lower()}(w)")
                 continue
-            m_inst = re.match(r"^([A-Za-z][a-z0-9_-]+)\s+is\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)[.!]*$", s, re.IGNORECASE)
-            if m_inst and m_inst.group(1).lower() not in {"all", "every", "some", "no"}:
-                c, p = _ent(m_inst.group(1)), _pred(m_inst.group(2))
+            m_plural = re.match(
+                r"^(?:the\s+)?([A-Za-z][a-z0-9_-]+)\s+are\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*)[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
+            if m_plural and m_plural.group(1).lower() not in {"all", "every", "some", "no", "prove", "check"}:
+                p, q = _pred(m_plural.group(1)), _pred(m_plural.group(2))
+                axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
+                expr_strs.append(f"∀x. {m_plural.group(1).lower()}(x) → {m_plural.group(2).lower()}(x)")
+                continue
+            m_inst = re.match(
+                r"^(?:the\s+|a\s+|an\s+)?([A-Za-z][a-z0-9_-]+)\s+(?:is(?:\s+in)?|has|owns|can)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
+            if m_inst and m_inst.group(1).lower() not in {"all", "every", "some", "no", "prove", "check"}:
+                c, p = _ent(m_inst.group(1)), _pred(m_inst.group(2).split()[-1] if "class " in m_inst.group(2).lower() else m_inst.group(2).split()[0])
                 axioms.append(p(c))
                 expr_strs.append(f"{m_inst.group(2).lower()}({m_inst.group(1).lower()})")
         return {
@@ -275,14 +294,17 @@ class NeuroSymbolicHybridCore:
 
         raw = (premises_and_query or "").strip()
         q_m = re.search(
-            r"(?:prove|is|are|can\s+we\s+conclude)\s+(?:every|all|some)?\s*([a-z][a-z0-9_-]*)\s+(?:are|is|a|an)?\s*([a-z][a-z0-9_-]*)\??$",
+            r"(?:prove\s*:?|check\s+entailment\s*:?|must|does|did|is|are|can\s+we\s+conclude(?:\s+that)?)\s+"
+            r"(?:every|all|some|the|a|an)?\s*([a-z][a-z0-9_-]*)\s+"
+            r"(?P<neg>not\s+)?(?:are|is|be|has|have|owns|own|can|passed)?\s*(?P<neg2>not\s+)?(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*[?!.]*$",
             raw,
             re.IGNORECASE,
         )
         if not q_m:
             return None
         a_k = q_m.group(1).strip().lower().rstrip("s")
-        b_k = q_m.group(2).strip().lower().rstrip("s")
+        b_k = q_m.group(4).strip().lower().rstrip("s")
+        is_neg_goal = bool(q_m.group("neg") or q_m.group("neg2"))
         if b_k not in preds:
             return None
         Entity = tr["sort"]
@@ -290,8 +312,12 @@ class NeuroSymbolicHybridCore:
         if "some " in q_m.group(0).lower() and a_k in preds:
             goal = z3.Exists([x], z3.And(preds[a_k](x), preds[b_k](x)))
         elif a_k in consts:
-            goal = preds[b_k](consts[a_k])
+            base_g = preds[b_k](consts[a_k])
+            goal = z3.Not(base_g) if is_neg_goal else base_g
         elif a_k in preds:
+            # Existential import for non-empty natural-language classes so vacuous
+            # empty-set models do not hide refutations of universal claims.
+            axioms = list(axioms) + [preds[a_k](z3.FreshConst(Entity, prefix=f"ex_{a_k}"))]
             goal = z3.ForAll([x], z3.Implies(preds[a_k](x), preds[b_k](x)))
         else:
             return None
