@@ -1,0 +1,393 @@
+"""Advanced Mathematical Reasoning Engine for NoeticMind.
+
+Provides general symbolic algebra & systems (SymPy), calculus, sequence/series
+extrapolation (exact ratios & finite differences), probability & stochastic
+certainty, clock/time duration, parallel-work rate scaling, unit conversion,
+multi-item cost, and sequential balance reasoning.
+"""
+
+from __future__ import annotations
+
+import re
+from fractions import Fraction
+from typing import Any, Dict, List, Optional, Tuple
+
+
+def _fmt_num(val: float) -> str:
+    if abs(val - round(val)) < 1e-9:
+        return str(int(round(val)))
+    return f"{val:.4f}".rstrip("0").rstrip(".")
+
+
+def _parse_time_minutes(time_str: str) -> Optional[int]:
+    m = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$", time_str.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    hr = int(m.group(1))
+    mn = int(m.group(2) or 0)
+    ampm = (m.group(3) or "").lower()
+    if ampm == "pm" and hr != 12:
+        hr += 12
+    elif ampm == "am" and hr == 12:
+        hr = 0
+    if not (0 <= hr <= 23 and 0 <= mn <= 59):
+        return None
+    return hr * 60 + mn
+
+
+class AdvancedMathEngine:
+    """Unified advanced math solver connected to NoeticMind Core."""
+
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
+        self.solved_count: int = 0
+
+    def solve(self, text: str) -> Optional[Dict[str, Any]]:
+        raw = (text or "").strip()
+        if not raw:
+            return None
+        low = raw.lower()
+
+        for handler in (
+            self._solve_sequence,
+            self._solve_time_duration,
+            self._solve_parallel_work_rate,
+            self._solve_unit_rate,
+            self._solve_multi_item_cost,
+            self._solve_sequential_balance,
+            self._solve_probability_choice,
+            self._solve_stochastic_certainty,
+            self._solve_symbolic_sympy,
+        ):
+            res = handler(raw, low)
+            if res is not None:
+                self.solved_count += 1
+                return res
+        return None
+
+    # ------------------------------------------------------------------
+    # 1. Symbolic Algebra, Systems of Equations & Calculus (SymPy)
+    # ------------------------------------------------------------------
+    def _solve_symbolic_sympy(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        is_solve = bool(re.match(r"^(?:solve|find\s+(?:the\s+)?roots?\s+of|what\s+is\s+x\s+(?:if|when))\b", low))
+        is_calc = bool(re.match(r"^(?:differentiate|derivative\s+of|integrate|integral\s+of|factor|expand|simplify)\b", low))
+        if not (is_solve or is_calc) and "=" not in raw:
+            return None
+        if not re.search(r"[a-zA-Z]", raw):
+            return None
+        # Avoid intercepting natural-language statements with '=' unless clearly math
+        if "=" not in raw and not is_calc and not is_solve:
+            return None
+        try:
+            import sympy as sp
+            from sympy.parsing.sympy_parser import (
+                implicit_multiplication_application,
+                parse_expr,
+                standard_transformations,
+            )
+            transforms = standard_transformations + (implicit_multiplication_application,)
+        except Exception:
+            return None
+
+        if is_calc:
+            m_c = re.match(
+                r"^(differentiate|derivative\s+of|integrate|integral\s+of|factor|expand|simplify)\s+(.+?)[?!.]*$",
+                raw,
+                re.IGNORECASE,
+            )
+            if not m_c:
+                return None
+            op = m_c.group(1).lower()
+            expr_str = m_c.group(2).strip().replace("^", "**")
+            try:
+                expr = parse_expr(expr_str, transformations=transforms)
+                syms = sorted(expr.free_symbols, key=lambda s: s.name)
+                var = syms[0] if syms else sp.Symbol("x")
+                if "differentiate" in op or "derivative" in op:
+                    out = sp.diff(expr, var)
+                    lbl = f"Derivative with respect to `{var}`"
+                elif "integrate" in op or "integral" in op:
+                    out = sp.integrate(expr, var)
+                    lbl = f"Indefinite integral with respect to `{var}`"
+                elif op == "factor":
+                    out = sp.factor(expr)
+                    lbl = "Factored form"
+                elif op == "expand":
+                    out = sp.expand(expr)
+                    lbl = "Expanded form"
+                else:
+                    out = sp.simplify(expr)
+                    lbl = "Simplified form"
+                return {"kind": "symbolic_calculus", "answer": f"**{lbl}:** `{out}`."}
+            except Exception:
+                return None
+
+        # Equation(s) solving: "Solve x^2 - 5x + 6 = 0" or "Solve 2x + 3y = 13 and x - y = 4"
+        body = re.sub(r"^(?:solve|find\s+(?:the\s+)?roots?\s+of|if)\s+", "", raw, flags=re.IGNORECASE).strip(" ?!.")
+        eq_parts = [p.strip() for p in re.split(r"\s+and\s+|[,;]\s*", body, flags=re.IGNORECASE) if "=" in p]
+        if not eq_parts:
+            return None
+        try:
+            eqs = []
+            free_syms = set()
+            for ep in eq_parts:
+                lhs_s, rhs_s = ep.split("=", 1)
+                lhs = parse_expr(lhs_s.strip().replace("^", "**"), transformations=transforms)
+                rhs = parse_expr(rhs_s.strip().replace("^", "**"), transformations=transforms)
+                eqs.append(sp.Eq(lhs, rhs))
+                free_syms.update(lhs.free_symbols | rhs.free_symbols)
+            if not free_syms:
+                return None
+            syms_sorted = sorted(free_syms, key=lambda s: s.name)
+            sol = sp.solve(eqs if len(eqs) > 1 else eqs[0], syms_sorted if len(syms_sorted) > 1 else syms_sorted[0], dict=True)
+            if not sol:
+                sol_raw = sp.solve(eqs if len(eqs) > 1 else eqs[0], syms_sorted if len(syms_sorted) > 1 else syms_sorted[0])
+                if not sol_raw:
+                    return {"kind": "symbolic_algebra", "answer": "**No solution** exists for that equation."}
+                return {"kind": "symbolic_algebra", "answer": f"**Solution:** `{sol_raw}`."}
+            formatted = []
+            for sdict in sol[:4]:
+                if isinstance(sdict, dict):
+                    formatted.append(", ".join(f"{k} = {v}" for k, v in sdict.items()))
+                else:
+                    formatted.append(str(sdict))
+            return {
+                "kind": "symbolic_algebra",
+                "answer": "**Solution:** " + "; ".join(f"`{f}`" for f in formatted) + ".",
+            }
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
+    # 2. Sequence & Progression Solver (Ratio, Finite Diffs, Fibonacci)
+    # ------------------------------------------------------------------
+    def _solve_sequence(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_seq = re.search(
+            r"(?:next\s+number|continue\s+the\s+sequence|what\s+comes\s+next)[^:\d-]*[:\s]+([-\d.,\s]+?)(?:,\s*\?|\s*\?|$)",
+            low,
+        )
+        if not m_seq:
+            return None
+        nums_str = [x.strip() for x in m_seq.group(1).split(",") if x.strip() and x.strip() != "?"]
+        if len(nums_str) < 3:
+            return None
+        try:
+            seq = [Fraction(x) for x in nums_str]
+        except Exception:
+            return None
+
+        def _fmt_frac(f: Fraction) -> str:
+            return str(f.numerator) if f.denominator == 1 else _fmt_num(float(f))
+
+        # Check geometric progression (all nonzero, constant ratio)
+        if all(x != 0 for x in seq):
+            ratios = [seq[i + 1] / seq[i] for i in range(len(seq) - 1)]
+            if len(set(ratios)) == 1:
+                r = ratios[0]
+                nxt = seq[-1] * r
+                return {
+                    "kind": "sequence_geometric",
+                    "answer": f"**{_fmt_frac(nxt)}** — geometric progression with common ratio `r = {_fmt_frac(r)}`.",
+                }
+
+        # Check Fibonacci-like recurrence: a[n] = a[n-1] + a[n-2]
+        if len(seq) >= 4 and all(seq[i] == seq[i - 1] + seq[i - 2] for i in range(2, len(seq))):
+            nxt = seq[-1] + seq[-2]
+            return {
+                "kind": "sequence_fibonacci",
+                "answer": f"**{_fmt_frac(nxt)}** — each term is the sum of the two preceding terms.",
+            }
+
+        # Polynomial finite differences up to order 4
+        diffs: List[List[Fraction]] = [seq]
+        for order in range(1, min(5, len(seq))):
+            prev = diffs[-1]
+            cur = [prev[i + 1] - prev[i] for i in range(len(prev) - 1)]
+            diffs.append(cur)
+            if cur and len(set(cur)) == 1:
+                nxt = sum(layer[-1] for layer in diffs)
+                rule_desc = (
+                    f"arithmetic progression with common difference `{_fmt_frac(cur[0])}`"
+                    if order == 1
+                    else f"order-{order} polynomial sequence (constant difference `{_fmt_frac(cur[0])}`)"
+                )
+                return {
+                    "kind": "sequence_polynomial",
+                    "answer": f"**{_fmt_frac(nxt)}** — {rule_desc}.",
+                }
+        return None
+
+    # ------------------------------------------------------------------
+    # 3. Time Duration & Clock Arithmetic
+    # ------------------------------------------------------------------
+    def _solve_time_duration(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_t = re.search(
+            r"\b(?:leaves?|departs?|starts?|begins?)\b[^.\n]*?\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b"
+            r"[^.\n]*?\b(?:arrives?|reaches?|ends?|finishes?)\b[^.\n]*?\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b",
+            low,
+        )
+        if not m_t or not re.search(r"\b(?:how\s+long|duration|hours?|minutes?)\b", low):
+            return None
+        t1 = _parse_time_minutes(m_t.group(1))
+        t2 = _parse_time_minutes(m_t.group(2))
+        if t1 is None or t2 is None:
+            return None
+        diff = t2 - t1
+        if diff <= 0:
+            diff += 12 * 60 if diff + 12 * 60 > 0 else 24 * 60
+        hrs, mins = divmod(diff, 60)
+        if mins == 0:
+            dur = f"**{hrs} hour{'s' if hrs != 1 else ''}**"
+        elif hrs == 0:
+            dur = f"**{mins} minute{'s' if mins != 1 else ''}**"
+        else:
+            dur = f"**{hrs} hour{'s' if hrs != 1 else ''} and {mins} minute{'s' if mins != 1 else ''}**"
+        return {
+            "kind": "time_duration",
+            "answer": f"The journey/duration is {dur} (from {m_t.group(1).upper()} to {m_t.group(2).upper()}).",
+        }
+
+    # ------------------------------------------------------------------
+    # 4. Parallel Work Rate Invariance & Proportional Scaling
+    # ------------------------------------------------------------------
+    def _solve_parallel_work_rate(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_pw = re.search(
+            r"\bif\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+(?:make|makes|produce|produces|print|prints|build|builds|assemble|assembles|paint|paints)\s+"
+            r"(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+(\d+(?:\.\d+)?)\s+(minutes?|hours?|seconds?|days?)\b"
+            r".*?\bhow\s+long\s+(?:would|will|does|do)\s+(\d+(?:\.\d+)?)\s+\2\s+take\s+to\s+(?:make|produce|print|build|assemble|paint)\s+(\d+(?:\.\d+)?)\s+\4\?",
+            low,
+        )
+        if not m_pw:
+            return None
+        n1, _ag, k1, _item, t1, unit, n2, k2 = (
+            Fraction(m_pw.group(1)),
+            m_pw.group(2),
+            Fraction(m_pw.group(3)),
+            m_pw.group(4),
+            Fraction(m_pw.group(5)),
+            m_pw.group(6),
+            Fraction(m_pw.group(7)),
+            Fraction(m_pw.group(8)),
+        )
+        if k1 == 0 or n2 == 0:
+            return None
+        # Each agent works at rate (k1 / (n1 * t1)) items per unit time => time = t1 * (k2 / k1) * (n1 / n2)
+        ans_t = t1 * (k2 / k1) * (n1 / n2)
+        ans_str = str(ans_t.numerator) if ans_t.denominator == 1 else _fmt_num(float(ans_t))
+        return {
+            "kind": "parallel_work_rate",
+            "answer": f"**{ans_str} {unit}** — each {_ag.rstrip('s')} works in parallel at the same per-unit rate.",
+        }
+
+    # ------------------------------------------------------------------
+    # 5. Unit Rate Scaling ("There are 24 hours in a day. How many in 3 days?")
+    # ------------------------------------------------------------------
+    def _solve_unit_rate(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_ur = re.search(
+            r"\bthere\s+(?:are|is)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+(?:a|an|1|one)\s+([a-z]+)\b"
+            r".*?\bhow\s+many\s+\2\s+are\s+(?:there\s+)?in\s+(\d+(?:\.\d+)?)\s+[a-z]+\?",
+            low,
+        )
+        if not m_ur:
+            return None
+        per_unit = float(m_ur.group(1))
+        small_u = m_ur.group(2)
+        count = float(m_ur.group(4))
+        total = per_unit * count
+        return {
+            "kind": "unit_rate",
+            "answer": f"**{_fmt_num(total)} {small_u}** ({_fmt_num(per_unit)} × {_fmt_num(count)}).",
+        }
+
+    # ------------------------------------------------------------------
+    # 6. Multi-Item Weighted Cost
+    # ------------------------------------------------------------------
+    def _solve_multi_item_cost(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        prices: Dict[str, Tuple[float, str]] = {}
+        for m_p in re.finditer(
+            r"\b(?:a|an|one)\s+([a-z]{2,20})\s+costs?\s*([₹$€£]?)\s*(\d+(?:\.\d+)?)\b",
+            low,
+        ):
+            item = m_p.group(1).rstrip("s")
+            prices[item] = (float(m_p.group(3)), m_p.group(2) or "")
+        if len(prices) < 1 or not re.search(r"\b(?:total\s+cost|how\s+much\s+(?:does|will|in\s+total))\b", low):
+            return None
+        total = 0.0
+        cur_sym = ""
+        breakdown: List[str] = []
+        for m_q in re.finditer(r"\b(\d+)\s+([a-z]{2,22})\b", low):
+            qty = int(m_q.group(1))
+            noun = m_q.group(2).rstrip("s")
+            if noun in prices:
+                p, sym = prices[noun]
+                cur_sym = cur_sym or sym
+                sub = qty * p
+                total += sub
+                breakdown.append(f"{qty} × {sym}{_fmt_num(p)}")
+        if not breakdown:
+            return None
+        return {
+            "kind": "multi_item_cost",
+            "answer": f"**{cur_sym}{_fmt_num(total)}** ({' + '.join(breakdown)}).",
+        }
+
+    # ------------------------------------------------------------------
+    # 7. Sequential Balance / Budget Arithmetic
+    # ------------------------------------------------------------------
+    def _solve_sequential_balance(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_init = re.search(r"\b(?:[a-z]+)\s+has\s+([₹$€£]?)\s*(\d+(?:\.\d+)?)\b", low)
+        if not m_init or not re.search(r"\b(?:how\s+much\s+(?:remains|is\s+left|does\s+\w+\s+have\s+left))\b", low):
+            return None
+        sym = m_init.group(1) or ""
+        bal = float(m_init.group(2))
+        spends: List[float] = []
+        for m_sp in re.finditer(r"\b(?:spends?|pays?|loses?|gives?\s+away)\s+([^.?]+)", low):
+            spends.extend(float(x) for x in re.findall(r"(\d+(?:\.\d+)?)", m_sp.group(1)))
+        if not spends:
+            return None
+        rem = bal - sum(spends)
+        return {
+            "kind": "sequential_balance",
+            "answer": f"**{sym}{_fmt_num(rem)}** remains ({sym}{_fmt_num(bal)} − {' − '.join(sym + _fmt_num(s) for s in spends)}).",
+        }
+
+    # ------------------------------------------------------------------
+    # 8. Discrete Probability & Likelihood Comparison
+    # ------------------------------------------------------------------
+    def _solve_probability_choice(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        if not re.search(r"\b(?:more\s+likely|most\s+likely|probability|chance)\b", low):
+            return None
+        counts: List[Tuple[int, str]] = []
+        for m_c in re.finditer(r"\b(\d+)\s+([a-z]{2,20})\s+(?:balls?|marbles?|cards?|tokens?|candies|coins?|items?)\b", low):
+            counts.append((int(m_c.group(1)), m_c.group(2)))
+        if len(counts) < 2:
+            return None
+        total = sum(c for c, _ in counts)
+        if total <= 0:
+            return None
+        counts_sorted = sorted(counts, key=lambda x: -x[0])
+        top_c, top_lbl = counts_sorted[0]
+        if len(counts_sorted) >= 2 and counts_sorted[0][0] == counts_sorted[1][0]:
+            return {
+                "kind": "probability_tie",
+                "answer": f"**Equally likely** — each has {top_c}/{total} ({round(100 * top_c / total, 1)}%) probability.",
+            }
+        details = ", ".join(f"{lbl}: {c}/{total} ({round(100 * c / total, 1)}%)" for c, lbl in counts_sorted)
+        return {
+            "kind": "probability_comparison",
+            "answer": f"**{top_lbl.title()}** is more likely ({details}).",
+        }
+
+    # ------------------------------------------------------------------
+    # 9. Stochastic / Random Trial Certainty
+    # ------------------------------------------------------------------
+    def _solve_stochastic_certainty(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        if (
+            re.search(r"\b(?:flipped|tossed|rolled|spun|random(?:ly)?)\b", low)
+            and re.search(r"\b(?:for\s+certain|certainly|definitely|guaranteed)\b", low)
+        ):
+            return {
+                "kind": "stochastic_uncertainty",
+                "answer": "**No** — a fair random event (such as coin flips or die rolls) is probabilistic, so the exact final outcome cannot be known for certain in advance.",
+            }
+        return None

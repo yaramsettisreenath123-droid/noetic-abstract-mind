@@ -197,6 +197,7 @@ class NoeticMind:
         from .decision_layer import DecisionLayer
         from .reasoning.story_pipeline import StoryUnderstandingPipeline
         from .reasoning.planning_pipeline import MultiStepPlanningPipeline
+        from .reasoning.advanced_math import AdvancedMathEngine
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -223,6 +224,7 @@ class NoeticMind:
         self.decision_layer = DecisionLayer(self)
         self.story_pipeline = StoryUnderstandingPipeline(self)
         self.planning_pipeline = MultiStepPlanningPipeline(self)
+        self.advanced_math = AdvancedMathEngine(self)
         self.abstract_thinking = {
             "analogy": self.analogy,
             "gist_extractor": self.gist_extractor,
@@ -918,6 +920,11 @@ class NoeticMind:
         if plan_reply:
             self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
             return plan_reply
+
+        adv_math_res = self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None
+        if adv_math_res and adv_math_res.get("answer"):
+            self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
+            return adv_math_res["answer"]
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
         story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
@@ -3330,6 +3337,11 @@ class NoeticMind:
         self.planning_pipeline._workspace = self.workspace
         self.prompt_first_pipeline._story_pipeline = self.story_pipeline
         self.prompt_first_pipeline._planning_pipeline = self.planning_pipeline
+        self.advanced_math._mind = self
+        self.advanced_math._calculator = self.calculator
+        self.advanced_math._math_sim = self.math_sim
+        self.advanced_math._workspace = self.workspace
+        self.relational_logic._advanced_math = self.advanced_math
         self.self_awareness._governance = self.governance
         self.self_awareness._workspace = self.workspace
         self.executive._self_awareness = self.self_awareness
@@ -4405,7 +4417,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math",
         )
         return {name: getattr(self, name, None) is not None for name in required}
 

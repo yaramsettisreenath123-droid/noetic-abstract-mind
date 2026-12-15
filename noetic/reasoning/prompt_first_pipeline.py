@@ -364,6 +364,7 @@ class PromptFirstPipeline:
                 "nested_theory_of_mind",
                 "false_belief_story",
                 "multi_step_planning",
+                "advanced_math_engine",
                 "single_line_batch",
                 "multiline_sequential",
                 "analogy_engine",

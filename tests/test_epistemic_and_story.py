@@ -1175,6 +1175,35 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_clean = m.converse("Plan how to organize a community cleanup event.")
         self.assertNotIn("{'subgoal':", r_clean)
 
+    def test_advanced_math_engine_and_core_integration(self):
+        m = NoeticMind(test_mode=True)
+        self.assertTrue(m.system_wiring_status().get("advanced_math"))
+
+        # Symbolic algebra & systems (SymPy)
+        r_quad = m.converse("Solve x^2 - 5x + 6 = 0")
+        self.assertIn("2", r_quad)
+        self.assertIn("3", r_quad)
+        r_sys = m.converse("Solve 2x + 3y = 13 and x - y = 4")
+        self.assertIn("5", r_sys)
+        self.assertIn("1", r_sys)
+        r_diff = m.converse("Differentiate x^3 + 2x")
+        self.assertIn("3*x**2 + 2", r_diff)
+
+        # Sequences (geometric & polynomial finite differences)
+        self.assertIn("243", m.converse("What is the next number: 3, 9, 27, 81, ?"))
+        self.assertIn("37", m.converse("What is the next number: 2, 5, 10, 17, 26, ?"))
+
+        # Time duration, parallel work rate, unit rate, multi-item cost, sequential balance
+        self.assertIn("6 hours", m.converse("A bus leaves at 8 AM and arrives at 2 PM. How long was the journey?").lower())
+        self.assertIn("8 minutes", m.converse("If 8 printers make 8 pages in 8 minutes, how long would 40 printers take to make 40 pages?").lower())
+        self.assertIn("240", m.converse("There are 60 minutes in an hour. How many minutes are in 4 hours?"))
+        self.assertIn("155", m.converse("A pen costs ₹25. A folder costs ₹40. You buy 3 pens and 2 folders. What is the total cost?"))
+        self.assertIn("140", m.converse("Maya has ₹250. She spends ₹65 and then ₹45. How much remains?"))
+
+        # Probability & stochastic certainty
+        self.assertIn("yellow", m.converse("There are 4 green marbles and 7 yellow marbles in a jar. If you randomly pick one, which color is more likely?").lower())
+        self.assertTrue(m.converse("A coin is heads up. It is flipped twice. Can we know the final result for certain?").lower().startswith("**no**"))
+
 
 if __name__ == "__main__":
     unittest.main()
