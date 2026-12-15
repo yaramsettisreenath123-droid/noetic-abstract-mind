@@ -1300,6 +1300,24 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             rep = m.run_procedural_benchmark(seed=seed)
             self.assertEqual(rep["passed"], rep["total"], f"Seed {seed} failures: {rep['failures']}")
 
+    def test_narrow_parser_routing_cache_and_smt_triggers(self):
+        from noetic.language.word_meaning import normalize_messy_text
+
+        # 1. Parser normalization: smart quotes & extra whitespace
+        self.assertEqual(normalize_messy_text("“What   is   tehe   time?”"), '"What is the time?"')
+
+        # 2. Cache contamination: simulation & decision traces reset per turn
+        m = NoeticMind(test_mode=True)
+        m.last_simulation_trace = {"stale": True}
+        m.last_decision_trace = {"stale": True}
+        m.converse("What is 2 + 2?")
+        self.assertIsNone(m.last_simulation_trace)
+        self.assertIsNone(m.last_decision_trace)
+
+        # 3. SMT trigger on "each" quantifier without explicit "Prove:"
+        r_each = m.converse("Each garnet is a mineral. Each mineral is solid. Is each garnet solid?")
+        self.assertIn("PROVED", r_each)
+
 
 if __name__ == "__main__":
     unittest.main()

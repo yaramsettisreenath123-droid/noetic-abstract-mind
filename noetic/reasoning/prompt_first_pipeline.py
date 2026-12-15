@@ -98,6 +98,8 @@ class PromptFirstPipeline:
         mind.last_reasoning_trace = []
         mind.last_confidence = None
         mind.last_abstract_trace = None
+        mind.last_simulation_trace = None
+        mind.last_decision_trace = None
         mind._last_core_source = ""
 
         # Stage 1: Security Gate & Influence Verification

@@ -805,6 +805,10 @@ class NoeticMind:
                 _b_out: List[str] = []
                 for _idx, _blk in enumerate(_blocks, 1):
                     self._last_core_source = ""
+                    self.last_reasoning_trace = []
+                    self.last_confidence = None
+                    if getattr(self, "language", None) is not None:
+                        self.language.last_retrieval_trace = None
                     if len(_blocks) >= 3:
                         self._last_story_context = ""
                         if hasattr(self.language, "dialogue_state"):
@@ -872,6 +876,11 @@ class NoeticMind:
                 _ml_ack: List[str] = []
                 _q_idx = 0
                 for _ln in _ml_lines:
+                    self._last_core_source = ""
+                    self.last_reasoning_trace = []
+                    self.last_confidence = None
+                    if getattr(self, "language", None) is not None:
+                        self.language.last_retrieval_trace = None
                     _ans = self.dispatch_user_turn(_ln, selected_subsystem="MultiLineLine")
                     if _ans is None:
                         _ans = self.language.converse(_ln)
@@ -993,7 +1002,7 @@ class NoeticMind:
         # Router -> SMT/Core routing for quantifier/syllogism questions even without explicit "Prove:"
         if (
             "?" in raw
-            and re.search(r"\b(?:all|every|no|some)\b", lower)
+            and re.search(r"\b(?:all|every|each|no|none|some|if)\b", lower)
             and hasattr(self, "neuro_symbolic_core")
         ):
             rel_first = self.solve_relational_or_math(raw)

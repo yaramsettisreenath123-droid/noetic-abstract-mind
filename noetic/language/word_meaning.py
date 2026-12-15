@@ -341,9 +341,11 @@ def _is_known_english_word(word: str) -> bool:
 
 
 def normalize_messy_text(text: str, extra_vocab: Optional[Iterable[str]] = None) -> str:
-    """Normalize short forms, missing apostrophes, and edit-distance typos in query/structural words."""
+    """Normalize short forms, missing apostrophes, smart quotes, and edit-distance typos."""
     if not text:
         return text
+    text = text.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = re.sub(r"[ \t]{2,}", " ", text)
     base_vocab: Set[str] = set(_TYPO_VOCAB)
     vocab: Set[str] = set(_TYPO_VOCAB)
     if extra_vocab:
