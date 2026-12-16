@@ -152,10 +152,18 @@ class PromptFirstPipeline:
             )
             stages.append("semantic_interpretation")
 
-            # Stage 4: Executive Subsystem Selection
+            # Stage 4: Executive Subsystem Selection (steered by QuestionTypeDetector)
             selected_sub = mind.executive.select_primary_subsystem(
                 text, security_decision=sec, task_interpretation=mind.last_task_interpretation
             )
+            if (
+                qtype_res is not None
+                and qtype_res.question_type != "GENERAL"
+                and sec.lane != "CODE_OR_SANDBOX"
+                and selected_sub in ("ThoughtToAnswerPipeline", "NaturalLanguageCortex", "")
+            ):
+                selected_sub = qtype_res.recommended_subsystem
+                stages.append("question_type_route_selection")
             stages.append("executive_selection")
             mind.workspace.bus.emit(
                 CognitiveEventType.SECURITY_GATE_CHECK,
@@ -180,7 +188,7 @@ class PromptFirstPipeline:
             mind.working_context.record_decision(
                 "executive",
                 selected_sub,
-                reason=f"lane={sec.lane}",
+                reason=f"lane={sec.lane};qtype={getattr(qtype_res, 'question_type', 'GENERAL')}",
                 confidence=0.8,
             )
             mind.working_context.sync_beliefs(mind.beliefs.snapshot(limit=8))

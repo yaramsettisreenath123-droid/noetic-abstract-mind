@@ -78,8 +78,8 @@ class QuestionTypeDetector:
         # 1. SEQUENCE
         if re.search(r"\b(?:complete\s+the\s+sequence|continue\s+the\s+sequence|what\s+comes\s+next|next\s+(?:number|letter|term))\b", low):
             _hit("SEQUENCE", 0.90, "sequence_cue")
-        if re.search(r"(?:[a-z0-9-]+\s*,\s*){2,}[a-z0-9?-]+", low):
-            _hit("SEQUENCE", 0.35, "comma_series")
+        if re.search(r"(?:(?:\b\d+(?:\.\d+)?\b|\b[a-z]\b)\s*,\s*){2,}(?:\b\d+(?:\.\d+)?\b|\b[a-z]\b|\?)", low):
+            _hit("SEQUENCE", 0.45, "comma_series")
 
         # 2. EPISTEMIC_UNCERTAINTY
         if re.search(r"\b(?:with\s+certainty|remains?\s+uncertain|cannot\s+see\s+inside|know\s+for\s+sure)\b", low):

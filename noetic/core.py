@@ -1039,6 +1039,27 @@ class NoeticMind:
             self._submit_core_response(reply, "dream_consolidation", 0.98)
             return reply
 
+        # Direct specialist dispatch when Route Selection picked a specialist from QuestionTypeDetector
+        if selected_subsystem == "AdvancedMathEngine" and hasattr(self, "advanced_math"):
+            adv_direct = self.advanced_math.solve(raw)
+            if adv_direct and adv_direct.get("answer"):
+                self._submit_core_response(adv_direct["answer"], "advanced_math_engine", 0.96)
+                return adv_direct["answer"]
+        elif selected_subsystem == "CommonSenseWorldReasoner" and hasattr(self, "commonsense"):
+            cm_direct = self.commonsense.reason(raw)
+            if cm_direct:
+                self._submit_core_response(cm_direct, "commonsense_world_reasoner", 0.95)
+                return cm_direct
+        elif (
+            selected_subsystem == "RelationalLogicEngine"
+            and hasattr(self, "relational_logic")
+            and not re.search(r"(?:^|\b)(?:prove|check\s+entailment|smt\s+prove)\b", lower)
+        ):
+            rl_direct = self.relational_logic.solve(raw)
+            if rl_direct and rl_direct.get("answer"):
+                self._submit_core_response(rl_direct["answer"], "relational_logic", 0.96)
+                return rl_direct["answer"]
+
         plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
         if plan_reply:
             self._submit_core_response(plan_reply, "multi_step_planning", 0.92)

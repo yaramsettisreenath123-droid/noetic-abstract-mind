@@ -1628,6 +1628,10 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         m.converse("Complete the sequence: 2, 6, 18, 54, ?")
         self.assertEqual(m.pipeline_trace().get("question_type"), "SEQUENCE")
         self.assertEqual(m.cognitive_architecture.last_cycle_report.get("question_type"), "SEQUENCE")
+        self.assertIn(
+            m.pipeline_trace().get("selected_subsystem"),
+            ("AdvancedMathEngine", "SymbolicRuleChainer", "RelationalLogicEngine"),
+        )
 
 
 if __name__ == "__main__":
