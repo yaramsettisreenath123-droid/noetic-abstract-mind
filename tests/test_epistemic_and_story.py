@@ -1422,8 +1422,20 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(m.cognitive_architecture.last_cycle_report.get("layers_count"), 8)
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("flow_stages"),
-            ["INPUT", "UNDERSTANDING", "WORLD_MODEL", "REASONING_LOOP", "ANSWER_CRITIC", "OUTPUT"],
+            [
+                "UNDERSTANDING_LAYER",
+                "UNIFIED_WORLD_MODEL",
+                "UNIFIED_BELIEF_MODEL",
+                "CORE_REASONING_LOOP",
+                "CRITIC",
+                "OUTPUT",
+            ],
         )
+        self.assertEqual(
+            m.cognitive_architecture.last_cycle_report.get("operators"),
+            ["Logic Operator", "Math Operator", "Commonsense Operator", "Planning Operator"],
+        )
+        self.assertEqual(m.cognitive_architecture.last_cycle_report.get("active_operator"), "Logic Operator")
 
     def test_multiword_superlative_why_prove_name_and_concepts(self):
         m = NoeticMind(test_mode=True)

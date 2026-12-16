@@ -13,12 +13,19 @@ from typing import Any, Dict, List
 
 
 COGNITIVE_FLOW_STAGES: tuple = (
-    "INPUT",
-    "UNDERSTANDING",
-    "WORLD_MODEL",
-    "REASONING_LOOP",
-    "ANSWER_CRITIC",
+    "UNDERSTANDING_LAYER",
+    "UNIFIED_WORLD_MODEL",
+    "UNIFIED_BELIEF_MODEL",
+    "CORE_REASONING_LOOP",
+    "CRITIC",
     "OUTPUT",
+)
+
+CORE_REASONING_OPERATORS: tuple = (
+    "Logic Operator",
+    "Math Operator",
+    "Commonsense Operator",
+    "Planning Operator",
 )
 
 COGNITIVE_LAYERS: Dict[str, tuple] = {
@@ -255,41 +262,47 @@ class CognitiveArchitecture:
                 )
             except Exception:
                 pass
+        qt = getattr(c, "last_question_type", None)
+        active_op = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
         self.last_flow_trace = [
             {
-                "stage": "INPUT",
-                "components": ["ControlFlowSecurityGate", "PromptDecomposer"],
+                "stage": "UNDERSTANDING_LAYER",
+                "components": ["QuestionTypeDetector", "SemanticFrameExtractor", "SemanticTaskInterpreter", "NaturalLanguageCortex"],
                 "active": True,
             },
             {
-                "stage": "UNDERSTANDING",
-                "components": ["SemanticFrameExtractor", "SemanticTaskInterpreter", "NaturalLanguageCortex"],
+                "stage": "UNIFIED_WORLD_MODEL",
+                "components": ["WorldStateModel", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer"],
                 "active": True,
             },
             {
-                "stage": "WORLD_MODEL",
-                "components": ["WorldStateModel", "BeliefStore", "WorkingContext", "UnifiedRetriever"],
+                "stage": "UNIFIED_BELIEF_MODEL",
+                "components": ["BeliefStore", "WorkingContext", "TrueUncertaintyModel"],
                 "active": True,
             },
             {
-                "stage": "REASONING_LOOP",
+                "stage": "CORE_REASONING_LOOP",
+                "active_operator": active_op,
+                "operators": list(CORE_REASONING_OPERATORS),
                 "components": ["ExecutiveController", "HypotheticalHybridCore", "ConflictResolutionHierarchy"],
                 "active": True,
             },
             {
-                "stage": "ANSWER_CRITIC",
+                "stage": "CRITIC",
                 "components": ["AnswerCritic", "CognitiveCritic", "FormalStateVerifier", "SelfAwarenessEngine"],
                 "active": True,
             },
             {
                 "stage": "OUTPUT",
-                "components": ["HumanLanguageVerbalizer", "LearningSystem", "CognitiveBus"],
+                "components": ["HumanLanguageVerbalizer", "clean_final_output", "LearningSystem", "CognitiveBus"],
                 "active": True,
             },
         ]
         self.last_cycle_report = {
             "cycle": self.cycles_completed,
-            "question_type": getattr(getattr(c, "last_question_type", None), "question_type", "GENERAL"),
+            "question_type": getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL",
+            "active_operator": active_op,
+            "operators": list(CORE_REASONING_OPERATORS),
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "stage_flow": self.last_flow_trace,
             "layers_count": len(COGNITIVE_LAYERS),

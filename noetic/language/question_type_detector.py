@@ -45,12 +45,26 @@ _RECOMMENDED_SUBSYSTEM: Dict[str, str] = {
     "GENERAL": "NaturalLanguageCortex",
 }
 
+_OPERATOR_FOR_TYPE: Dict[str, str] = {
+    "ARITHMETIC": "Math Operator",
+    "SEQUENCE": "Math Operator",
+    "DEDUCTION": "Logic Operator",
+    "EPISTEMIC_UNCERTAINTY": "Logic Operator",
+    "BELIEF_REASONING": "Commonsense Operator",
+    "OBJECT_TRACKING": "Commonsense Operator",
+    "COMMONSENSE": "Commonsense Operator",
+    "ABSTRACTION": "Commonsense Operator",
+    "PLANNING": "Planning Operator",
+    "GENERAL": "Commonsense Operator",
+}
+
 
 @dataclass
 class QuestionTypeResult:
     question_type: str
     confidence: float
     recommended_subsystem: str
+    operator: str = "Commonsense Operator"
     signals: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, object]:
@@ -58,6 +72,7 @@ class QuestionTypeResult:
             "question_type": self.question_type,
             "confidence": round(self.confidence, 3),
             "recommended_subsystem": self.recommended_subsystem,
+            "operator": self.operator,
             "signals": list(self.signals),
         }
 
@@ -145,11 +160,13 @@ class QuestionTypeDetector:
                 question_type="GENERAL",
                 confidence=0.50,
                 recommended_subsystem="NaturalLanguageCortex",
+                operator=_OPERATOR_FOR_TYPE["GENERAL"],
                 signals=[],
             )
         return QuestionTypeResult(
             question_type=best_qt,
             confidence=min(0.99, best_score),
             recommended_subsystem=_RECOMMENDED_SUBSYSTEM[best_qt],
+            operator=_OPERATOR_FOR_TYPE[best_qt],
             signals=signals[best_qt],
         )

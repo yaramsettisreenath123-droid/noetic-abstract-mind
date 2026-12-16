@@ -33,6 +33,7 @@ class PipelineTrace:
     critic_verdict: str = "ACCEPT"
     elapsed_ms: float = 0.0
     question_type: str = "GENERAL"
+    operator: str = "Commonsense Operator"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -42,6 +43,7 @@ class PipelineTrace:
             "task_type": self.task_type,
             "frame_type": self.frame_type,
             "question_type": self.question_type,
+            "operator": self.operator,
             "stages_executed": list(self.stages_executed),
             "used_retrieval": self.used_retrieval,
             "critic_verdict": self.critic_verdict,
@@ -623,6 +625,7 @@ class PromptFirstPipeline:
             critic_verdict=eval_res.verdict,
             elapsed_ms=elapsed,
             question_type=getattr(qtype_res, "question_type", "GENERAL"),
+            operator=getattr(qtype_res, "operator", "Commonsense Operator"),
         )
         self.runs_count += 1
         return final_out

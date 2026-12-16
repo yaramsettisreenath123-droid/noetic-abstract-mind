@@ -305,15 +305,16 @@ class NoeticMind:
         return {}
 
     def format_debug_routing(self) -> str:
-        """Return visible Question Type, Subsystem, and Confidence for debug inspection."""
+        """Return visible Question Type, Operator, Subsystem, and Confidence for debug inspection."""
         qt = getattr(self, "last_question_type", None)
         q_name = getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL"
+        op_name = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
         tr = self.prompt_first_pipeline.last_trace if hasattr(self, "prompt_first_pipeline") else None
         sub = getattr(tr, "selected_subsystem", None) or (getattr(qt, "recommended_subsystem", "NaturalLanguageCortex") if qt is not None else "NaturalLanguageCortex")
         conf = getattr(self, "last_confidence", None)
         if conf is None:
             conf = getattr(qt, "confidence", 0.5) if qt is not None else 0.5
-        return f"Question Type: {q_name}\nSubsystem: {sub}\nConfidence: {float(conf):.2f}"
+        return f"Question Type: {q_name}\nOperator: {op_name}\nSubsystem: {sub}\nConfidence: {float(conf):.2f}"
 
     def answer_concept_question(self, query: str) -> Optional[str]:
         """Combine stored concept facts and apply rules to answer concept questions."""
