@@ -13,9 +13,12 @@ from typing import Any, Dict, List
 
 
 COGNITIVE_FLOW_STAGES: tuple = (
-    "UNDERSTANDING_LAYER",
-    "KNOWLEDGE_LAYER",
-    "CORE_REASONING_LOOP",
+    "INPUT",
+    "UNDERSTANDING",
+    "FACT_EXTRACTION",
+    "STATE_CONSTRUCTION",
+    "STATE_TRANSITION_ENGINE",
+    "REASONING_OPERATORS",
     "CRITIC",
     "OUTPUT",
 )
@@ -273,18 +276,33 @@ class CognitiveArchitecture:
         active_op = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
         self.last_flow_trace = [
             {
-                "stage": "UNDERSTANDING_LAYER",
+                "stage": "INPUT",
+                "components": ["ControlFlowSecurityGate", "PromptDecomposer"],
+                "active": True,
+            },
+            {
+                "stage": "UNDERSTANDING",
                 "components": ["QuestionTypeDetector", "SemanticFrameExtractor", "SemanticTaskInterpreter", "NaturalLanguageCortex"],
                 "active": True,
             },
             {
-                "stage": "KNOWLEDGE_LAYER",
-                "sub_stores": list(KNOWLEDGE_LAYER_COMPONENTS),
-                "components": ["WorldStateModel", "BeliefStore", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer", "WorkingContext"],
+                "stage": "FACT_EXTRACTION",
+                "components": ["SemanticFrameExtractor", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer"],
                 "active": True,
             },
             {
-                "stage": "CORE_REASONING_LOOP",
+                "stage": "STATE_CONSTRUCTION",
+                "sub_stores": list(KNOWLEDGE_LAYER_COMPONENTS),
+                "components": ["WorldStateModel", "BeliefStore", "WorkingContext"],
+                "active": True,
+            },
+            {
+                "stage": "STATE_TRANSITION_ENGINE",
+                "components": ["SimulationWorld", "FalseBeliefSolver", "CausalReasoningEngine"],
+                "active": True,
+            },
+            {
+                "stage": "REASONING_OPERATORS",
                 "active_operator": active_op,
                 "operators": list(CORE_REASONING_OPERATORS),
                 "components": ["ExecutiveController", "HypotheticalHybridCore", "ConflictResolutionHierarchy"],

@@ -1423,9 +1423,12 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("flow_stages"),
             [
-                "UNDERSTANDING_LAYER",
-                "KNOWLEDGE_LAYER",
-                "CORE_REASONING_LOOP",
+                "INPUT",
+                "UNDERSTANDING",
+                "FACT_EXTRACTION",
+                "STATE_CONSTRUCTION",
+                "STATE_TRANSITION_ENGINE",
+                "REASONING_OPERATORS",
                 "CRITIC",
                 "OUTPUT",
             ],
