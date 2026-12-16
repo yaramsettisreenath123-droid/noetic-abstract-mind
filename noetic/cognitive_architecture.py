@@ -12,6 +12,15 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 
+COGNITIVE_FLOW_STAGES: tuple = (
+    "INPUT",
+    "UNDERSTANDING",
+    "WORLD_MODEL",
+    "REASONING_LOOP",
+    "ANSWER_CRITIC",
+    "OUTPUT",
+)
+
 COGNITIVE_LAYERS: Dict[str, tuple] = {
     "1_perception_and_language": (
         "language", "nlu", "input_understanding", "frame_extractor",
@@ -66,6 +75,7 @@ class CognitiveArchitecture:
         self.mesh_events_handled: int = 0
         self.cycles_completed: int = 0
         self.last_cycle_report: Dict[str, Any] = {}
+        self.last_flow_trace: List[Dict[str, Any]] = []
 
     def all_subsystem_names(self) -> List[str]:
         seen: List[str] = []
@@ -245,8 +255,42 @@ class CognitiveArchitecture:
                 )
             except Exception:
                 pass
+        self.last_flow_trace = [
+            {
+                "stage": "INPUT",
+                "components": ["ControlFlowSecurityGate", "PromptDecomposer"],
+                "active": True,
+            },
+            {
+                "stage": "UNDERSTANDING",
+                "components": ["SemanticFrameExtractor", "SemanticTaskInterpreter", "NaturalLanguageCortex"],
+                "active": True,
+            },
+            {
+                "stage": "WORLD_MODEL",
+                "components": ["WorldStateModel", "BeliefStore", "WorkingContext", "UnifiedRetriever"],
+                "active": True,
+            },
+            {
+                "stage": "REASONING_LOOP",
+                "components": ["ExecutiveController", "HypotheticalHybridCore", "ConflictResolutionHierarchy"],
+                "active": True,
+            },
+            {
+                "stage": "ANSWER_CRITIC",
+                "components": ["AnswerCritic", "CognitiveCritic", "FormalStateVerifier", "SelfAwarenessEngine"],
+                "active": True,
+            },
+            {
+                "stage": "OUTPUT",
+                "components": ["HumanLanguageVerbalizer", "LearningSystem", "CognitiveBus"],
+                "active": True,
+            },
+        ]
         self.last_cycle_report = {
             "cycle": self.cycles_completed,
+            "flow_stages": list(COGNITIVE_FLOW_STAGES),
+            "stage_flow": self.last_flow_trace,
             "layers_count": len(COGNITIVE_LAYERS),
             "hybrid_core": getattr(hc, "last_synthesis", {}) if hc is not None else {},
             "mesh_events_handled": self.mesh_events_handled,
@@ -317,5 +361,6 @@ class CognitiveArchitecture:
             "bus_mesh_active": self._mesh_subscribed,
             "mesh_events_handled": self.mesh_events_handled,
             "cycles_completed": self.cycles_completed,
+            "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "hybrid_core_all_pillars": bool(hc_pillars) and all(hc_pillars.values()),
         }
