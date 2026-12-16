@@ -51,7 +51,9 @@ class AdvancedMathEngine:
         for handler in (
             self._solve_sequence,
             self._solve_time_duration,
+            self._solve_interval_fencepost,
             self._solve_parallel_work_rate,
+            self._solve_proportional_scaling,
             self._solve_proportional_cost,
             self._solve_unit_rate,
             self._solve_multi_item_cost,
@@ -159,12 +161,41 @@ class AdvancedMathEngine:
         except Exception:
             return None
 
+    @staticmethod
+    def _normalize_number_words(low: str) -> str:
+        _nw = {
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+            "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+            "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+            "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+            "sixty": 60, "hundred": 100,
+        }
+        return re.sub(r"\b(" + "|".join(_nw) + r")\b", lambda m: str(_nw[m.group(1)]), low)
+
     # ------------------------------------------------------------------
-    # 2. Sequence & Progression Solver (Ratio, Finite Diffs, Fibonacci)
+    # 2. Sequence & Progression Solver (Ratio, Finite Diffs, Fibonacci, Letters)
     # ------------------------------------------------------------------
     def _solve_sequence(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m_let = re.search(
+            r"(?:next\s+(?:letter|term)|complete\s+the\s+sequence|continue\s+the\s+sequence|what\s+comes\s+next)[^:]*?:\s*([A-Za-z](?:\s*,\s*[A-Za-z]){2,})(?:\s*,\s*\?)?\s*\??$",
+            raw.strip(),
+            re.IGNORECASE,
+        )
+        if m_let:
+            letters = [c.strip().upper() for c in m_let.group(1).split(",") if c.strip()]
+            if len(letters) >= 3 and all(len(c) == 1 and "A" <= c <= "Z" for c in letters):
+                ords = [ord(c) for c in letters]
+                diffs_l = [ords[i + 1] - ords[i] for i in range(len(ords) - 1)]
+                if len(set(diffs_l)) == 1:
+                    nxt_ord = ords[-1] + diffs_l[0]
+                    if ord("A") <= nxt_ord <= ord("Z"):
+                        return {
+                            "kind": "sequence_letter",
+                            "answer": f"**{chr(nxt_ord)}** — letter sequence advancing by {diffs_l[0]} each step.",
+                        }
+
         m_seq = re.search(
-            r"(?:next\s+number|continue\s+the\s+sequence|what\s+comes\s+next)[^:\d-]*[:\s]+([-\d.,\s]+?)(?:,\s*\?|\s*\?|$)",
+            r"(?:next\s+number|next\s+term|complete\s+the\s+sequence|continue\s+the\s+sequence|what\s+comes\s+next)[^:\d-]*[:\s]+([-\d.,\s]+?)(?:,\s*\?|\s*\?|$)",
             low,
         )
         if not m_seq:
@@ -249,14 +280,76 @@ class AdvancedMathEngine:
         }
 
     # ------------------------------------------------------------------
-    # 4. Parallel Work Rate Invariance & Proportional Scaling
+    # 4. Parallel Work Rate Invariance, Interval Fencepost & Proportional Scaling
     # ------------------------------------------------------------------
+    def _solve_interval_fencepost(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        norm_l = self._normalize_number_words(low)
+        m_iv = re.search(
+            r"\b(\d+)\s+(?:pills?|tablets?|doses?|posts?|trees?|chimes?|bells?|steps?)\b"
+            r".*?\bevery\s+(\d+(?:\.\d+)?)\s+(minutes?|hours?|seconds?|meters?|feet)\b"
+            r".*?\bhow\s+long\b",
+            norm_l,
+        )
+        if not m_iv:
+            return None
+        n = int(m_iv.group(1))
+        step = Fraction(m_iv.group(2))
+        unit = m_iv.group(3)
+        if n < 2:
+            return None
+        total = (n - 1) * step
+        total_str = str(total.numerator) if total.denominator == 1 else _fmt_num(float(total))
+        return {
+            "kind": "interval_fencepost",
+            "answer": f"**{total_str} {unit}** — {n} items have {n - 1} intervals of {m_iv.group(2)} {unit} between the first and the last.",
+        }
+
+    def _solve_proportional_scaling(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        norm_l = self._normalize_number_words(low)
+        m_each = re.search(
+            r"\b(?:a|an|1|one)\s+([a-z]+)\s+has\s+(\d+(?:\.\d+)?)\s+([a-z]+)\b"
+            r".*?\bhow\s+many\s+\3\s+do\s+(\d+(?:\.\d+)?)\s+[a-z]+\s+have\b",
+            norm_l,
+        )
+        if m_each:
+            per = Fraction(m_each.group(2))
+            unit = m_each.group(3)
+            count = Fraction(m_each.group(4))
+            ans = per * count
+            ans_str = str(ans.numerator) if ans.denominator == 1 else _fmt_num(float(ans))
+            return {
+                "kind": "proportional_scaling",
+                "answer": f"**{ans_str} {unit}** ({_fmt_num(float(per))} × {_fmt_num(float(count))}).",
+            }
+        m_rec = re.search(
+            r"\bneeds?\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+for\s+(\d+(?:\.\d+)?)\s+([a-z]+)\b"
+            r".*?\bhow\s+many\s+\2\s+(?:are\s+needed\s+)?for\s+(\d+(?:\.\d+)?)\s+[a-z]+\b",
+            norm_l,
+        )
+        if m_rec:
+            a, unit, b, _item, c = (
+                Fraction(m_rec.group(1)),
+                m_rec.group(2),
+                Fraction(m_rec.group(3)),
+                m_rec.group(4),
+                Fraction(m_rec.group(5)),
+            )
+            if b != 0:
+                ans = a * c / b
+                ans_str = str(ans.numerator) if ans.denominator == 1 else _fmt_num(float(ans))
+                return {
+                    "kind": "proportional_scaling",
+                    "answer": f"**{ans_str} {unit}**.",
+                }
+        return None
+
     def _solve_parallel_work_rate(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        norm_l = self._normalize_number_words(low)
         m_pw = re.search(
             r"\bif\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+(?:make|makes|produce|produces|print|prints|build|builds|assemble|assembles|paint|paints)\s+"
             r"(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+(\d+(?:\.\d+)?)\s+(minutes?|hours?|seconds?|days?)\b"
             r".*?\bhow\s+long\s+(?:would|will|does|do)\s+(\d+(?:\.\d+)?)\s+\2\s+take\s+to\s+(?:make|produce|print|build|assemble|paint)\s+(\d+(?:\.\d+)?)\s+\4\?",
-            low,
+            norm_l,
         )
         if not m_pw:
             return None

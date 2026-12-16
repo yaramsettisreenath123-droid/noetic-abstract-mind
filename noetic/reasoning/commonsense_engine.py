@@ -33,7 +33,7 @@ class CommonSenseWorldReasoner:
     def is_commonsense_query(lower: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen)\b",
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of)\b",
                 lower,
             )
             or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
@@ -84,7 +84,7 @@ class CommonSenseWorldReasoner:
             "fragile_dropped_hard": (
                 bool(re.search(r"\b(?:drops?|dropped|falls?|fell|knocked\s+off)\b", blob))
                 and bool(re.search(r"\b(?:glass|mug|cup|plate|bowl|mirror|vase|bottle|egg)\b", blob))
-                and bool(re.search(r"\b(?:tile|concrete|stone|marble|pavement|floor|ground|sidewalk)\b", blob))
+                and bool(re.search(r"\b(?:tile|concrete|stone|marble|pavement|floor|ground|sidewalk|table|desk|counter|shelf)\b", blob))
             ),
             "water_displacement": (
                 bool(re.search(r"\b(?:filled\s+to\s+the\s+top|full\s+of\s+water|brim)\b", blob))
@@ -253,6 +253,43 @@ class CommonSenseWorldReasoner:
             return (
                 "**The weak support will likely bend, crack, or collapse** because the applied load exceeds its structural strength."
             )
+
+        # Equal-quantity mass comparison ("Which is heavier: 1 kg of X or 1 kg of Y?")
+        m_eq = re.search(
+            r"\bwhich\s+is\s+heavier\s*:\s*(\d+(?:\.\d+)?)\s*(kg|g|lb|lbs|pounds?|kilograms?|grams?|ounces?|oz)\s+of\s+([a-z0-9 _-]+?)\s+or\s+\1\s*\2\s+of\s+([a-z0-9 _-]+?)\?",
+            blob,
+        )
+        if m_eq:
+            self.recent_context = []
+            return (
+                f"**Neither — they weigh the exact same ({m_eq.group(1)} {m_eq.group(2)})**; "
+                f"{m_eq.group(3).strip()} is denser (takes less volume), not heavier."
+            )
+
+        # Causal prerequisite for lighting ("You have a candle, a match, and a lamp. What do you light first?")
+        if re.search(r"\bwhat\s+(?:do|should|would)\s+you\s+light\s+first\b", blob) and re.search(r"\b(match|matches|lighter)\b", blob):
+            igniter = re.search(r"\b(match|lighter)\b", blob).group(1)
+            self.recent_context = []
+            return f"**The {igniter}** — you must light the {igniter} first before using it to light anything else."
+
+        # Antonym / opposite query ("What is the opposite of expand?")
+        m_opp = re.search(r"\bopposite\s+of\s+[\"']?([a-z][a-z_-]{1,25})[\"']?\??$", blob)
+        if m_opp:
+            word = m_opp.group(1).lower()
+            from ..language.word_meaning import ANTONYMS
+            ants_local = sorted(ANTONYMS.get(word, set()))
+            opp = ants_local[0] if ants_local else None
+            if not opp:
+                try:
+                    from nltk.corpus import wordnet as wn
+                    ants = [a.name().replace("_", " ") for s in wn.synsets(word) for l in s.lemmas() for a in l.antonyms()]
+                    if ants:
+                        opp = ants[0]
+                except Exception:
+                    pass
+            if opp:
+                self.recent_context = []
+                return f"The opposite of **{word}** is **{opp}**."
 
         return None
 

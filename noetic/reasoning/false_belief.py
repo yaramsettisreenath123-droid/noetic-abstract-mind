@@ -498,6 +498,17 @@ def _events(text: str) -> Tuple[
                     if told_listener and _iobj and _iloc:
                         beliefs.setdefault(told_listener, {})[_iobj] = _iloc
 
+        # Expand elliptical sequential moves ("Then to his bag." / "Then into a backpack." / "into a backpack.")
+        m_ellip = re.match(
+            rf"^(?:(?i:and\s+)?(?i:then|next|later|afterwards|subsequently),?\s+)?{_PREP}\s+{_DET}(?P<location>{_NOUN})[.!]*$",
+            norm_sent.strip(),
+        )
+        if m_ellip and last_object:
+            ellip_ag = last_agent or "Someone"
+            ellip_prep = (m_ellip.group("prep") or "in").lower()
+            ellip_loc = m_ellip.group("location").strip()
+            norm_sent = f"{ellip_ag} moves {last_object} {ellip_prep} {ellip_loc}"
+
         for match in _MOVE_RE.finditer(norm_sent):
             agent = _resolve_agent(match.group("agent"), last_agent)
             obj = _canonical_entity(_resolve_object(match.group("object"), last_object), actual)

@@ -1497,6 +1497,47 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("2.", r_batch)
         self.assertIn("3.", r_batch)
 
+    def test_segmentation_math_commonsense_puzzle_and_object_sequence(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Math-route detection: complete the sequence, letter sequence, interval fencepost, parallel rate with number words, proportional scaling
+        r_seq = m.converse("Complete the sequence: 3, 9, 27, 81, ?")
+        self.assertIn("243", r_seq, r_seq)
+
+        r_let = m.converse("What comes next: B, E, H, K, ?")
+        self.assertIn("N", r_let, r_let)
+
+        r_iv = m.converse("A gardener plants four trees and spaces them every 15 minutes. How long until all are planted?")
+        self.assertIn("45", r_iv, r_iv)
+
+        r_pw = m.converse("If four printers print four pages in four minutes, how long would 80 printers take to print 80 pages?")
+        self.assertIn("4 minutes", r_pw.lower(), r_pw)
+
+        r_sc = m.converse("A bicycle has 2 wheels. How many wheels do 7 bicycles have?")
+        self.assertIn("14", r_sc, r_sc)
+
+        # 2. Commonsense-route & puzzle preservation (not vetoed by epistemic verifier)
+        r_eq = m.converse("Which is heavier: 5 kg of steel or 5 kg of feathers?")
+        self.assertIn("same", r_eq.lower(), r_eq)
+
+        r_lt = m.converse("You have a lantern, a lighter, and a stove. What do you light first?")
+        self.assertIn("lighter", r_lt.lower(), r_lt)
+
+        r_opp = m.converse("What is the opposite of expand?")
+        self.assertIn("contract", r_opp.lower(), r_opp)
+
+        # 3. Elliptical object-tracking sequence (drawer -> box -> backpack)
+        r_seq_obj = m.converse(
+            "Meera puts her badge in the drawer. Later she moves it to the box. Then into a backpack. Where is the badge?"
+        )
+        self.assertIn("backpack", r_seq_obj.lower(), r_seq_obj)
+
+        # 4. Multi-line segmentation keeps numbered/imperative items ending in '.'
+        r_ml = m.converse("1. Complete the sequence: 5, 10, 20, 40, ?\n2. Explain why the opposite of open is shut.")
+        self.assertIn("1.", r_ml)
+        self.assertIn("2.", r_ml)
+        self.assertIn("80", r_ml)
+
 
 if __name__ == "__main__":
     unittest.main()

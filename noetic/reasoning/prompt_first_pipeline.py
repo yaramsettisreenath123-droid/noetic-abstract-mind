@@ -303,6 +303,12 @@ class PromptFirstPipeline:
             "CommonSenseWorldReasoner",
             "SituationReasoner",
             "OfflineCalculator",
+            "AdvancedMathEngine",
+            "FalseBeliefSolver",
+            "ConceptKnowledgeCombiner",
+            "MultiStepPlanningPipeline",
+            "SingleLineBatch",
+            "MultiLineLine",
         })
         is_dedicated_reasoning = (
             sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
@@ -399,6 +405,10 @@ class PromptFirstPipeline:
                 "multiline_sequential",
                 "analogy_engine",
                 "concept_knowledge_combiner",
+                "common_sense_word_problem",
+                "commonsense_world_reasoner",
+                "calculator",
+                "mechanism_synthesis",
             }
             and not is_response_relevant(text, final_out)
         ):

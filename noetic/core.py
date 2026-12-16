@@ -859,7 +859,10 @@ class NoeticMind:
                     continue
                 if _blocks and (
                     len(_clean_blk) <= 16
-                    or _clean_blk.lower().rstrip(".!?") in {"explain", "why", "why not", "why or why not"}
+                    or _clean_blk.lower().rstrip(".!?") in {
+                        "explain", "explain why", "explain your answer",
+                        "why", "why not", "why or why not",
+                    }
                 ):
                     _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
@@ -946,15 +949,15 @@ class NoeticMind:
         ):
             _raw_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
             _ml_lines = [
-                re.sub(r"^\s*(?:\d+[.)]\s*|\.\s+)", "", ln).strip()
+                (bool(re.match(r"^\s*\d+[.)]\s+", ln)), re.sub(r"^\s*(?:\d+[.)]\s*|\.\s+)", "", ln).strip())
                 for ln in _raw_lines
             ]
-            _ml_lines = [ln for ln in _ml_lines if ln]
+            _ml_lines = [(is_num, ln) for is_num, ln in _ml_lines if ln]
             if len(_ml_lines) >= 2:
                 _ml_out: List[str] = []
                 _ml_ack: List[str] = []
                 _q_idx = 0
-                for _ln in _ml_lines:
+                for _is_num, _ln in _ml_lines:
                     self._last_core_source = ""
                     self.last_reasoning_trace = []
                     self.last_confidence = None
@@ -974,7 +977,10 @@ class NoeticMind:
                         _c_ans = self.answer_concept_question(_ln)
                         if _c_ans:
                             _ans = _c_ans
-                    if _ln.endswith("?"):
+                    _is_task_or_q = _ln.endswith("?") or _is_num or bool(
+                        re.match(r"^(?:explain|design|prove|check|solve|calculate|find|complete|list|give|compare)\b", _ln.strip(), re.IGNORECASE)
+                    )
+                    if _is_task_or_q:
                         _q_idx += 1
                         _ml_out.append(f"**{_q_idx}. {_ln}**\n{_ans}")
                     else:
