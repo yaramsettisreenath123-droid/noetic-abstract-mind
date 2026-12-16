@@ -1814,6 +1814,31 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("resource management", m.converse("Why do people save money?").lower())
         self.assertIn("navigation", m.converse("Why do maps help travelers?").lower())
 
+    def test_universal_value_engine_percent_half_double_and_belief_engine(self):
+        m = NoeticMind(test_mode=True)
+
+        # Fix 1: ValueState with percent, half, double, warehouse inventory, budget
+        r_bat = m.converse("Battery charge is 80%. Drops by 25%. What is the battery charge?")
+        self.assertIn("60%", r_bat, r_bat)
+
+        r_wh = m.converse("Warehouse has 700 items. Ships 150. Receives 50. How many items?")
+        self.assertIn("600", r_wh, r_wh)
+
+        r_dbl = m.converse("Company budget is $500. Doubles. How much budget?")
+        self.assertIn("$1000", r_dbl, r_dbl)
+
+        # Fix 2: Universal Belief Engine across Robot/Server/Shorthand
+        r_srv = m.converse("The server believes config is in /etc. Checks /etc and it is missing. Found in /opt. What should happen to the belief?")
+        self.assertTrue("revise" in r_srv.lower() or "update" in r_srv.lower(), r_srv)
+        self.assertIn("/opt", r_srv.lower(), r_srv)
+
+        r_short = m.converse("Wallet home. Found in car. Where should belief update to?")
+        self.assertIn("car", r_short.lower(), r_short)
+
+        # Fix 4: Aggressive Meta-Reasoner rejects location/belief definition dumps
+        self.assertFalse(m.meta_cognition_layer.meta_check("Where is the key?", "A belief is an internal state.")["accepted"])
+        self.assertFalse(m.meta_cognition_layer.meta_check("What should happen to the belief?", "Yes.")["accepted"])
+
 
 if __name__ == "__main__":
     unittest.main()
