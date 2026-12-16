@@ -1073,6 +1073,23 @@ class NoeticMind:
             self._submit_core_response(reply, "dream_consolidation", 0.98)
             return reply
 
+        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
+        if plan_reply:
+            self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
+            return plan_reply
+
+        adv_math_res = self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None
+        if adv_math_res and adv_math_res.get("answer"):
+            self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
+            return adv_math_res["answer"]
+
+        # State Transition Engine (State + Typed Events -> Updated State + Operator Cooperation)
+        if hasattr(self, "state_transition_engine") and selected_subsystem != "BatchItem":
+            ste_out = self.state_transition_engine.execute_transitions(raw)
+            if ste_out and ste_out.get("answer"):
+                self._submit_core_response(ste_out["answer"], "state_transition_engine", 0.96)
+                return ste_out["answer"]
+
         # Direct specialist dispatch when Route Selection picked a specialist from QuestionTypeDetector
         if selected_subsystem == "AdvancedMathEngine" and hasattr(self, "advanced_math"):
             adv_direct = self.advanced_math.solve(raw)
@@ -1094,15 +1111,8 @@ class NoeticMind:
                 self._submit_core_response(rl_direct["answer"], "relational_logic", 0.96)
                 return rl_direct["answer"]
 
-        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
-        if plan_reply:
-            self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
-            return plan_reply
-
-        adv_math_res = self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None
-        if adv_math_res and adv_math_res.get("answer"):
-            self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
-            return adv_math_res["answer"]
+        if False:
+            plan_reply = None
 
         if hasattr(self, "commonsense") and self.commonsense.is_commonsense_query(lower):
             cm_ans = self.commonsense.reason(raw)

@@ -85,12 +85,278 @@ COGNITIVE_LAYERS: Dict[str, tuple] = {
 
 
 class StateTransitionEngine:
-    """Core State Transition Engine tracking WorldState, BeliefState, and Simulation transitions."""
+    """Core State Transition Engine: Initial State + Typed Event -> Updated State.
+
+    Supports typed events: MOVE, ACQUIRE, LOSE, OBSERVE, BELIEVE, PLAN, TRANSFER,
+    confidence & contradiction tracking, belief revision, and internal-only
+    State0 -> Event1 -> State1 -> ... trace.
+    """
+
+    _NUM_WORDS: Dict[str, int] = {
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20,
+    }
 
     def __init__(self, core: Any) -> None:
         self._mind = core
         self.transitions_count: int = 0
         self.last_transition: Dict[str, Any] = {}
+        self.internal_trace: List[str] = []
+
+    @classmethod
+    def _to_num(cls, tok: str) -> Optional[float]:
+        t = (tok or "").strip().lower()
+        if t in cls._NUM_WORDS:
+            return float(cls._NUM_WORDS[t])
+        try:
+            return float(t)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _norm_item(item: str) -> str:
+        s = (item or "").strip().lower().rstrip(" .?!,;")
+        if len(s) > 3 and s.endswith("s") and not s.endswith("ss"):
+            return s[:-1]
+        return s
+
+    def execute_transitions(self, text: str) -> Optional[Dict[str, Any]]:
+        """Parse typed events from text, evolve state step-by-step, and solve state-evolution queries."""
+        import re
+        raw = (text or "").strip()
+        if not raw:
+            return None
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        if not sents:
+            return None
+
+        quantities: Dict[tuple, float] = {}
+        planned_deltas: Dict[tuple, float] = {}
+        locations: Dict[str, str] = {}
+        beliefs: Dict[str, Dict[str, Any]] = {}
+        contradictions: List[Dict[str, Any]] = []
+        events: List[Dict[str, Any]] = []
+        trace: List[str] = []
+
+        last_agent: Optional[str] = None
+        last_item: Optional[str] = None
+        last_item_plural: Optional[str] = None
+        step_idx = 0
+
+        def _fmt_q(v: float) -> str:
+            return str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.2f}".rstrip("0").rstrip(".")
+
+        def _snap_state() -> str:
+            parts = [f"{ag}.{it}={_fmt_q(val)}" for (ag, it), val in quantities.items()]
+            parts.extend(f"{k}@{v}" for k, v in locations.items())
+            parts.extend(f"belief({k})={b['value']}[conf={b['confidence']:.1f},{b['status']}]" for k, b in beliefs.items())
+            return ", ".join(parts) if parts else "empty"
+
+        trace.append(f"State0: {_snap_state()}")
+
+        num_tok = r"(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
+        ag_tok = r"([A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey)"
+
+        for sent in sents:
+            s_low = sent.lower().strip()
+            if s_low.endswith("?") or s_low == "?":
+                continue
+
+            # Explicit Belief / Observation notation: "Belief: milk=fridge" / "Observation: milk!=fridge"
+            m_b_kv = re.match(r"^belief\s*:\s*([a-z0-9_-]+)\s*=\s*([a-z0-9_-]+)\.?$", s_low)
+            if m_b_kv:
+                k, v = m_b_kv.group(1), m_b_kv.group(2)
+                beliefs[k] = {"value": v, "confidence": 0.7, "status": "active"}
+                step_idx += 1
+                ev = {"type": "BELIEVE", "key": k, "value": v}
+                events.append(ev)
+                trace.append(f"Event{step_idx}: BELIEVE({k}={v}) -> State{step_idx}: {_snap_state()}")
+                continue
+
+            m_o_kv = re.match(r"^observation\s*:\s*([a-z0-9_-]+)\s*!=\s*([a-z0-9_-]+)\.?$", s_low)
+            if m_o_kv:
+                k, v = m_o_kv.group(1), m_o_kv.group(2)
+                step_idx += 1
+                ev = {"type": "OBSERVE", "key": k, "neg_value": v}
+                events.append(ev)
+                if k in beliefs and beliefs[k]["value"] == v:
+                    beliefs[k]["confidence"] = 0.1
+                    beliefs[k]["status"] = "revised_needed"
+                    contradictions.append({"key": k, "belief": v, "observation": f"!={v}", "action": "update belief"})
+                trace.append(f"Event{step_idx}: OBSERVE({k}!={v}) -> State{step_idx}: {_snap_state()}")
+                continue
+
+            # PLAN: "<Agent> plans to give away/buy <N> [<item>]"
+            m_plan = re.search(
+                rf"\b(?:{ag_tok}\s+)?plans?\s+to\s+(give\s+away|donate|spend|lose|buy|get|acquire)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_plan:
+                ag = (m_plan.group(1) or last_agent or "agent").strip().lower()
+                if ag in ("he", "she", "they") and last_agent:
+                    ag = last_agent
+                act = m_plan.group(2).lower()
+                qty = self._to_num(m_plan.group(3))
+                it_raw = m_plan.group(4) or last_item_plural or last_item or "item"
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    delta = -qty if any(w in act for w in ("give", "donate", "spend", "lose")) else qty
+                    planned_deltas[(ag, it)] = planned_deltas.get((ag, it), 0.0) + delta
+                    last_agent, last_item = ag, it
+                    if m_plan.group(4):
+                        last_item_plural = m_plan.group(4).lower()
+                    step_idx += 1
+                    events.append({"type": "PLAN", "agent": ag, "action": act, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: PLAN({ag}, {act}, {_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # Initial possession: "<Agent> has/had <N> <item>"
+            m_init = re.search(
+                rf"\b{ag_tok}\s+(?:has|had|owns|holds|starts?\s+with)\s+({num_tok})\s+([a-z][a-z0-9_-]*)",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_init:
+                ag = m_init.group(1).strip().lower()
+                if ag in ("he", "she", "they") and last_agent:
+                    ag = last_agent
+                qty = self._to_num(m_init.group(2))
+                it_raw = m_init.group(3).lower()
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    quantities[(ag, it)] = qty
+                    last_agent, last_item, last_item_plural = ag, it, it_raw
+                    step_idx += 1
+                    events.append({"type": "ACQUIRE", "agent": ag, "qty": qty, "item": it, "initial": True})
+                    trace.append(f"Event{step_idx}: INIT({ag}.{it}={_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # ACQUIRE: "[Agent] buys/gets/finds/receives/picks up <N> [<item>]"
+            m_acq = re.search(
+                rf"\b(?:{ag_tok}\s+)?(?:buys?|bought|gets?|got|finds?|found|receives?|received|earns?|earned|picks?\s+up|adds?|added)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_acq:
+                ag = (m_acq.group(1) or last_agent or "agent").strip().lower()
+                if ag in ("he", "she", "they") and last_agent:
+                    ag = last_agent
+                qty = self._to_num(m_acq.group(2))
+                it_raw = m_acq.group(3) or last_item_plural or last_item or "item"
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    quantities[(ag, it)] = quantities.get((ag, it), 0.0) + qty
+                    last_agent, last_item = ag, it
+                    if m_acq.group(3):
+                        last_item_plural = m_acq.group(3).lower()
+                    step_idx += 1
+                    events.append({"type": "ACQUIRE", "agent": ag, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: ACQUIRE({ag}, +{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # LOSE: "[Agent] gives away/loses/spends/eats/uses/drops/sells <N> [<item>]"
+            m_lose = re.search(
+                rf"\b(?:{ag_tok}\s+)?(?:gives?\s+away|gave\s+away|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_lose:
+                ag = (m_lose.group(1) or last_agent or "agent").strip().lower()
+                if ag in ("he", "she", "they") and last_agent:
+                    ag = last_agent
+                qty = self._to_num(m_lose.group(2))
+                it_raw = m_lose.group(3) or last_item_plural or last_item or "item"
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    quantities[(ag, it)] = quantities.get((ag, it), 0.0) - qty
+                    last_agent, last_item = ag, it
+                    if m_lose.group(3):
+                        last_item_plural = m_lose.group(3).lower()
+                    step_idx += 1
+                    events.append({"type": "LOSE", "agent": ag, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: LOSE({ag}, -{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # TRANSFER: "<A> gives/passes/hands <N> <item> to <B>"
+            m_tr = re.search(
+                rf"\b{ag_tok}\s+(?:gives?|gave|passes?|passed|hands?|handed|sends?|sent)\s+({num_tok})\s+([a-z][a-z0-9_-]*)\s+to\s+([A-Z][a-z]+)",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_tr:
+                ag1 = m_tr.group(1).lower()
+                qty = self._to_num(m_tr.group(2))
+                it_raw = m_tr.group(3).lower()
+                it = self._norm_item(it_raw)
+                ag2 = m_tr.group(4).lower()
+                if qty is not None:
+                    quantities[(ag1, it)] = quantities.get((ag1, it), 0.0) - qty
+                    quantities[(ag2, it)] = quantities.get((ag2, it), 0.0) + qty
+                    last_agent, last_item, last_item_plural = ag1, it, it_raw
+                    step_idx += 1
+                    events.append({"type": "TRANSFER", "from": ag1, "to": ag2, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: TRANSFER({ag1}->{ag2}, {_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # MOVE: "<Agent> moves/puts/places <obj> to/in/into/on <loc>"
+            m_mv = re.search(
+                rf"\b{ag_tok}\s+(?:moves?|moved|puts?|put|places?|placed)\s+(?:the\s+)?([a-z][a-z0-9_-]*)\s+(?:to|in|into|on|onto)\s+(?:the\s+)?([A-Za-z0-9_-]+)",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_mv:
+                obj = m_mv.group(2).lower()
+                loc = m_mv.group(3).lower()
+                prev = locations.get(obj)
+                locations[obj] = loc
+                step_idx += 1
+                events.append({"type": "MOVE", "object": obj, "from": prev, "to": loc})
+                trace.append(f"Event{step_idx}: MOVE(object={obj}, from={prev}, to={loc}) -> State{step_idx}: {_snap_state()}")
+                continue
+
+        self.internal_trace = trace
+        self.transitions_count += 1
+
+        # Decide if this is a state-evolution question we can answer directly
+        q_low = raw.lower()
+        if contradictions and re.search(r"\b(?:what\s+should\s+happen|action|conflict|belief|revise)\b", q_low):
+            c0 = contradictions[0]
+            ans = (
+                f"**Revise / update belief** (`{c0['key']}`) — conflict detected between belief "
+                f"(`{c0['key']}={c0['belief']}`) and observation (`{c0['key']}{c0['observation']}`), "
+                f"lowering confidence to `0.1`."
+            )
+            trace.append(f"Answer: {ans}")
+            self.last_transition = {"events": events, "contradictions": contradictions, "answer": ans}
+            return {"answer": ans, "events": events, "contradictions": contradictions, "operators": ["Logic Operator", "Commonsense Operator"]}
+
+        if quantities and (len(events) >= 2 or planned_deltas) and (
+            "?" in raw
+            or re.search(r"\b(?:how\s+many|total|left|remain|now|final)\b", q_low)
+        ):
+            # Pick queried agent/item or last tracked agent/item
+            target_key = next(iter(reversed(list(quantities.keys()))))
+            actual_val = quantities[target_key]
+            ag_disp = target_key[0].title()
+            it_disp = last_item_plural or (target_key[1] + "s")
+            plan_delta = planned_deltas.get(target_key, 0.0)
+            if plan_delta != 0.0:
+                proj_val = actual_val + plan_delta
+                ans = (
+                    f"**{_fmt_q(actual_val)} {it_disp}** currently (after state transitions), "
+                    f"and **{_fmt_q(proj_val)} {it_disp}** after the planned action ({ag_disp})."
+                )
+                ops = ["Math Operator", "Planning Operator"]
+            else:
+                ans = f"**{_fmt_q(actual_val)} {it_disp}** ({ag_disp} has {_fmt_q(actual_val)})."
+                ops = ["Math Operator"]
+            trace.append(f"Answer: {ans}")
+            self.last_transition = {"events": events, "quantities": {str(k): v for k, v in quantities.items()}, "answer": ans}
+            return {"answer": ans, "events": events, "quantities": quantities, "operators": ops}
+
+        return None
 
     def step(self, user_text: str, question_type: str = "GENERAL") -> Dict[str, Any]:
         c = self._mind
@@ -102,6 +368,7 @@ class StateTransitionEngine:
             "question_type": question_type,
             "active_beliefs_count": len(beliefs_snap),
             "world_claims_count": world_claims,
+            "events_count": len(self.internal_trace),
             "simulation_connected": getattr(c, "simulation", None) is not None,
             "causal_connected": getattr(c, "causal_engine", None) is not None,
         }
@@ -111,17 +378,51 @@ class StateTransitionEngine:
         return {
             "transitions_count": self.transitions_count,
             "last_transition": dict(self.last_transition),
+            "internal_trace_steps": len(self.internal_trace),
             "connected_to_core": self._mind is not None,
         }
 
 
 class MetaCognitionLayer:
-    """Core Meta-Cognition Layer unifying MetacognitiveMonitor, SelfAwareness, and Routing Introspection."""
+    """Core Meta-Cognition Layer & Meta Reasoner (pre-Critic quality/action check)."""
 
     def __init__(self, core: Any) -> None:
         self._mind = core
         self.evaluations_count: int = 0
+        self.rejections_count: int = 0
         self.last_evaluation: Dict[str, Any] = {}
+
+    def meta_check(self, user_text: str, candidate_reply: str) -> Dict[str, Any]:
+        """Meta Reasoner gate before Critic: verify question was answered, not a definition/refusal."""
+        import re
+        q_low = (user_text or "").lower()
+        r_low = (candidate_reply or "").lower()
+
+        asks_for_action = bool(re.search(r"\b(?:what\s+should|what\s+ought|what\s+must|how\s+should)\b", q_low))
+        is_definition_dump = bool(
+            re.match(r"^(?:a|an)\s+(?:belief|model|fact|opinion|analogy|evidence)\s+is\b", r_low.strip())
+            and "revise" not in r_low
+            and "update" not in r_low
+        )
+        is_refusal = any(
+            p in r_low
+            for p in ("i don't know", "don't have enough verified", "not enough verified")
+        )
+
+        if asks_for_action and is_definition_dump:
+            self.rejections_count += 1
+            return {
+                "accepted": False,
+                "reason": "Question asks for ACTION, but candidate returned a DEFINITION.",
+                "retry_mode": "action_rule",
+            }
+        if is_refusal:
+            return {
+                "accepted": False,
+                "reason": "Candidate returned a refusal; check StateTransitionEngine / operators.",
+                "retry_mode": "state_transition",
+            }
+        return {"accepted": True, "reason": "ok", "retry_mode": None}
 
     def evaluate(
         self,

@@ -1710,6 +1710,39 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         cleaned = m.verbalizer.clean_final_output("Ingest Data\nParse Code\nReasoning Trace: internal\n**Yes** — valid.")
         self.assertEqual(cleaned, "**Yes** — valid.")
 
+    def test_state_transition_events_belief_revision_meta_and_cooperation(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. State + Event = New State (ACQUIRE + LOSE) & internal-only trace
+        r_qty = m.converse("Kiran has 6 coins. Kiran buys 4. Kiran gives away 3. ?")
+        self.assertIn("7", r_qty, r_qty)
+        self.assertNotIn("State0:", r_qty)
+        self.assertTrue(any(ln.startswith("State0:") for ln in m.state_transition_engine.internal_trace))
+        self.assertTrue(any("ACQUIRE(" in ln for ln in m.state_transition_engine.internal_trace))
+        self.assertTrue(any("LOSE(" in ln for ln in m.state_transition_engine.internal_trace))
+
+        # 2. Belief revision + confidence drop on conflict
+        r_rev = m.converse("Belief: juice=pantry. Observation: juice!=pantry. What should happen to the belief?")
+        self.assertTrue("revise" in r_rev.lower() or "update" in r_rev.lower(), r_rev)
+        self.assertIn("0.1", r_rev, r_rev)
+
+        # 3. Operator Cooperation (World State + Math + Planning)
+        r_coop = m.converse("Asha has 4 books. Buys 3. Plans to give away 2. How many books?")
+        self.assertIn("7", r_coop, r_coop)
+        self.assertIn("5", r_coop, r_coop)
+
+        # 4. Meta Reasoner rejects definition dump when question asks for ACTION
+        mc = m.meta_cognition_layer.meta_check(
+            "What should happen to the belief?",
+            "A belief is an internal state held by an agent.",
+        )
+        self.assertFalse(mc["accepted"])
+        self.assertEqual(mc["retry_mode"], "action_rule")
+
+        # 5. Typed MOVE event extraction
+        m.state_transition_engine.execute_transitions("Neha puts ring in PouchA. Neha moves ring to PouchB.")
+        self.assertTrue(any("MOVE(object=ring" in ln for ln in m.state_transition_engine.internal_trace))
+
 
 if __name__ == "__main__":
     unittest.main()

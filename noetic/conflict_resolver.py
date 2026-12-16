@@ -122,6 +122,8 @@ class ConflictResolutionHierarchy:
         "ConstraintDesign": "VERIFIED_FACT",
         "ast_code_understanding": "VERIFIED_FACT",
         "mechanism_synthesis": "VERIFIED_FACT",
+        "state_transition_engine": "VERIFIED_FACT",
+        "StateTransitionEngine": "VERIFIED_FACT",
         "hypothetical_simulation": "CRITIC_AND_SIMULATION",
         "dream_consolidation": "CRITIC_AND_SIMULATION",
         "cognitive_critic": "CRITIC_AND_SIMULATION",
