@@ -298,7 +298,10 @@ class NoeticMind:
             return None
         q = (query or "").strip()
         low = q.lower()
-        if not re.search(r"\b(?:what\s+(?:is|are)|how\s+(?:do|does|are)|compare|difference\s+between|explain|tell\s+me\s+about|why\s+(?:do|does|are|is))\b", low):
+        if not re.search(
+            r"\b(?:what\s+(?:is|are|should)|how\s+(?:do|does|are|should)|compare|difference\s+between|explain|tell\s+me\s+about|why\s+(?:do|does|are|is)|when\s+.{0,30}\bcontradict|if\s+.{0,40}\bcontradict)\b",
+            low,
+        ):
             return None
         # Only engage when the question explicitly references at least one concept domain
         domain_aliases = {
@@ -1042,6 +1045,12 @@ class NoeticMind:
         if adv_math_res and adv_math_res.get("answer"):
             self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
             return adv_math_res["answer"]
+
+        if hasattr(self, "commonsense") and self.commonsense.is_commonsense_query(lower):
+            cm_ans = self.commonsense.reason(raw)
+            if cm_ans:
+                self._submit_core_response(cm_ans, "commonsense_world_reasoner", 0.95)
+                return cm_ans
 
         if (
             re.search(r"(?:^|\b)(?:prove|check\s+entailment|smt\s+prove)\b", lower)
@@ -3997,6 +4006,10 @@ class NoeticMind:
         cs = self.analyze_causal_scenario(text)
         if cs:
             return ("CausalReasoningEngine", cs)
+        if any(k in (text or "").lower() for k in ("have in common", "more abstract")):
+            cm_pre = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
+            if cm_pre:
+                return ("CommonSenseWorldReasoner", cm_pre)
         ab = self.reason_open_ended_abstraction(text)
         if ab:
             return ("AbstractReasoner", ab)

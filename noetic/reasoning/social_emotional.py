@@ -39,7 +39,7 @@ class SocialEmotionalEngine:
         ("overwhelmed", ("overwhelmed", "too much", "drowning in", "can't keep up", "pulled in every direction"), "clarity on priorities and smaller next steps", "empathize_and_decompose"),
         ("angry", ("furious", "angry", "mad at", "pissed", "resent", "betrayed", "took credit"), "fairness, recognition, and constructive boundary-setting", "deescalate_and_perspective"),
         ("hurt", ("hurt", "left out", "ignored", "dismissed", "unappreciated", "disappointed"), "acknowledgment, respect, and honest dialogue", "empathize_and_reframe"),
-        ("anxious", ("anxious", "worried", "nervous", "afraid", "scared", "panic", "uncertain"), "safety, predictability, and a concrete fallback plan", "reassure_and_ground"),
+        ("anxious", ("anxious", "worried", "nervous", "afraid", "scared", "panic"), "safety, predictability, and a concrete fallback plan", "reassure_and_ground"),
         ("frustrated", ("frustrated", "stuck", "annoyed", "fed up", "nothing works"), "unblocking friction and regaining agency", "acknowledge_and_unblock"),
         ("excited", ("excited", "thrilled", "proud", "happy", "pumped"), "shared celebration and momentum", "celebrate_and_build"),
     )
@@ -62,16 +62,18 @@ class SocialEmotionalEngine:
 
     def analyze_emotion(self, text: str) -> EmotionalAssessment:
         low = (text or "").lower()
-        for emo, keys, need, strat in self._EMOTION_RULES:
-            hits = sum(1 for k in keys if k in low)
-            if hits > 0:
-                intensity = "high" if (hits >= 2 or any(w in low for w in ("furious", "exhausted", "burnout", "burned out", "overwhelmed", "always", "never"))) else "moderate"
-                return EmotionalAssessment(
-                    primary_emotion=emo,
-                    intensity=intensity,
-                    underlying_need=need,
-                    response_strategy=strat,
-                )
+        has_personal_cue = bool(re.search(r"\b(?:i|i'm|i am|my|me|we|feeling|feel|stressed|anxious|worried|burnout|burned out|overwhelmed|furious|hurt)\b", low))
+        if has_personal_cue:
+            for emo, keys, need, strat in self._EMOTION_RULES:
+                hits = sum(1 for k in keys if re.search(rf"\b{re.escape(k)}\b", low))
+                if hits > 0:
+                    intensity = "high" if (hits >= 2 or any(w in low for w in ("furious", "exhausted", "burnout", "burned out", "overwhelmed", "always", "never"))) else "moderate"
+                    return EmotionalAssessment(
+                        primary_emotion=emo,
+                        intensity=intensity,
+                        underlying_need=need,
+                        response_strategy=strat,
+                    )
         return EmotionalAssessment(
             primary_emotion="neutral",
             intensity="low",

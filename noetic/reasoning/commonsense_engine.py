@@ -33,7 +33,7 @@ class CommonSenseWorldReasoner:
     def is_commonsense_query(lower: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of)\b",
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common)\b",
                 lower,
             )
             or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
@@ -290,6 +290,61 @@ class CommonSenseWorldReasoner:
             if opp:
                 self.recent_context = []
                 return f"The opposite of **{word}** is **{opp}**."
+
+        # Abstract vs concrete comparison ("What is more abstract: honesty or table?")
+        m_abs = re.search(
+            r"\b(?:what|which)\s+is\s+more\s+abstract\s*:\s*[\"']?([a-z][a-z0-9 _-]{1,25})[\"']?\s+or\s+[\"']?([a-z][a-z0-9 _-]{1,25})[\"']?",
+            blob,
+        )
+        if m_abs:
+            w1, w2 = m_abs.group(1).strip(), m_abs.group(2).strip()
+            try:
+                from nltk.corpus import wordnet as wn
+                def _abs_score(w: str) -> Tuple[int, str]:
+                    syns = wn.synsets(w.replace(" ", "_"), pos=wn.NOUN) or wn.synsets(w.replace(" ", "_"))
+                    if not syns:
+                        return (0, "")
+                    paths = syns[0].hypernym_paths()
+                    names = {h.name().split(".")[0] for p in paths for h in p}
+                    if "abstraction" in names and "physical_entity" not in names:
+                        return (2, "an abstract concept/quality (not a physical object)")
+                    if "physical_entity" in names:
+                        return (-1, "a tangible physical object")
+                    return (1, "a non-physical concept")
+                s1, d1 = _abs_score(w1)
+                s2, d2 = _abs_score(w2)
+                if s1 != s2:
+                    winner, loser = (w1, w2) if s1 > s2 else (w2, w1)
+                    wd, ld = (d1, d2) if s1 > s2 else (d2, d1)
+                    self.recent_context = []
+                    return f"**\"{winner}\"** is more abstract — **{winner}** is {wd}, whereas **{loser}** is {ld}."
+            except Exception:
+                pass
+
+        # Commonality between two concepts ("What do a map and a GPS have in common?")
+        m_com = re.search(
+            r"\bwhat\s+do\s+(?:a|an|the)?\s*([a-z][a-z0-9 _-]{1,25}?)\s+and\s+(?:a|an|the)?\s*([a-z][a-z0-9 _-]{1,25}?)\s+have\s+in\s+common\?",
+            blob,
+        )
+        if m_com:
+            c1, c2 = m_com.group(1).strip(), m_com.group(2).strip()
+            try:
+                from nltk.corpus import wordnet as wn
+                s1 = wn.synsets(c1.replace(" ", "_"), pos=wn.NOUN)
+                s2 = wn.synsets(c2.replace(" ", "_"), pos=wn.NOUN)
+                if s1 and s2:
+                    lchs = s1[0].lowest_common_hypernyms(s2[0])
+                    if lchs:
+                        cat = lchs[0].name().split(".")[0].replace("_", " ")
+                        d1 = s1[0].definition()
+                        d2 = s2[0].definition()
+                        self.recent_context = []
+                        return (
+                            f"Both **{c1}** and **{c2}** are types of **{cat}** "
+                            f"(**{c1}**: {d1}; **{c2}**: {d2})."
+                        )
+            except Exception:
+                pass
 
         return None
 

@@ -1558,6 +1558,55 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(m.hybrid_core.last_synthesis.get("hierarchy_preserved"))
         self.assertEqual(m.hybrid_core.last_synthesis.get("authority_tier"), "VERIFIED_FACT")
 
+    def test_general_puzzles_fallacies_uncertainty_and_wordnet(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Numeric comparison
+        r_cmp = m.converse("Which is larger: 0.04 or 0.4?")
+        self.assertIn("0.4", r_cmp, r_cmp)
+
+        # 2. Disjunctive epistemic uncertainty (must NOT trigger anxiety template)
+        r_unc = m.converse("A locked chest holds either a gold coin or a silver key. You cannot see inside. What can you know with certainty, and what remains uncertain?")
+        self.assertNotIn("anxious", r_unc.lower(), r_unc)
+        self.assertIn("gold coin", r_unc.lower(), r_unc)
+        self.assertIn("silver key", r_unc.lower(), r_unc)
+
+        # 3. Affirming the consequent fallacy
+        r_aff = m.converse("All musicians are creative. Maya is creative. Therefore Maya is a musician. Is this reasoning valid?")
+        self.assertIn("invalid", r_aff.lower(), r_aff)
+
+        # 4. Bare plural taxonomy chain with bullets
+        r_pl = m.converse("A student learns: - Oaks are trees. - Trees are plants. What should it conclude about oaks?")
+        self.assertIn("plant", r_pl.lower(), r_pl)
+
+        # 5. Interval fencepost in reverse order & implicit "every minute"
+        r_iv = m.converse("You ring one bell every minute. You have five bells. How long until all bells are rung?")
+        self.assertIn("4 minute", r_iv.lower(), r_iv)
+
+        # 6. Parallel work rate without "If"
+        r_pw = m.converse("Eight bakers bake eight loaves in eight hours. How long would 40 bakers take to bake 40 loaves?")
+        self.assertIn("8 hours", r_pw.lower(), r_pw)
+
+        # 7. Abstract vs concrete & WordNet commonality
+        r_abs = m.converse("What is more abstract: courage or hammer?")
+        self.assertIn("courage", r_abs.lower(), r_abs)
+
+        r_com = m.converse("What do a violin and a flute have in common?")
+        self.assertNotIn("bottlenecks", r_com.lower(), r_com)
+        self.assertIn("instrument", r_com.lower(), r_com)
+
+        # 8. Concept combiner on belief-evidence contradiction
+        r_rat = m.converse("If new evidence repeatedly contradicts a belief, what should a rational agent do?")
+        self.assertIn("evidence", r_rat.lower(), r_rat)
+
+        # 9. Take-away perspective trick
+        r_ta = m.converse("A jar has 15 marbles. You take away 4 marbles. How many marbles do you have?")
+        self.assertIn("4 marbles", r_ta.lower(), r_ta)
+
+        # 10. "Why do people ..." must not trigger life-coach template
+        r_why = m.converse("Why do people collect stamps?")
+        self.assertNotIn("thinking practically", r_why.lower(), r_why)
+
 
 if __name__ == "__main__":
     unittest.main()

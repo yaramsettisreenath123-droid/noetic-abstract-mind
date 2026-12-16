@@ -214,7 +214,7 @@ class HumanLanguageVerbalizer:
         if m_think:
             return None
 
-        if re.match(r"^(?:how\s+(?:do|can)\s+i\s+(?:stay|focus|deal|handle|cope|manage|improve|stop|overcome|learn|get\s+better)|any\s+advice\s+on|why\s+do\s+people)\b", low):
+        if re.match(r"^(?:how\s+(?:do|can)\s+i\s+(?:stay|focus|deal|handle|cope|manage|improve|stop|overcome|learn|get\s+better)|any\s+advice\s+on)\b", low):
             clean_q = raw.rstrip("?!. ")
             if "procrastinat" in low:
                 return (

@@ -343,16 +343,28 @@ class RelationalLogicEngine:
 
         # 2. Universal Syllogism ("Every Marn is a Drel. Every Drel can fly. Can a Marn fly?")
         _np = r"[A-Za-z][A-Za-z0-9_'-]*(?:\s+[A-Za-z0-9_'-]+){0,3}?"
+        _clean_syl = re.sub(r"(?:^|\s)-\s+", " ", raw)
         isa_map: Dict[str, str] = {}
         prop_map: Dict[str, str] = {}
         for m in re.finditer(
             rf"\b(?:every|all|each|any)\s+({_np})\s+(?:is\s+(?:a|an)\s+|are\s+)({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
-            raw,
+            _clean_syl,
             flags=re.IGNORECASE,
         ):
             a = self._singularize(m.group(1)).lower()
             b = self._singularize(m.group(2)).lower()
             isa_map[a] = b
+        # Bare plural taxonomic rules ("Roses are flowers. Flowers are plants.")
+        if not re.search(r"\bno\s+", _clean_syl, re.IGNORECASE):
+            for m in re.finditer(
+                r"(?:^|[.!?;:\-]\s*)([A-Za-z][A-Za-z0-9_'-]*s)\s+are\s+([A-Za-z][A-Za-z0-9_'-]*s)(?=\s*[.!?,;]|\s|$)",
+                _clean_syl,
+                flags=re.IGNORECASE,
+            ):
+                a = self._singularize(m.group(1)).lower()
+                b = self._singularize(m.group(2)).lower()
+                if a not in ("this", "these", "those", "all", "some", "no", "are", "were") and a not in isa_map:
+                    isa_map[a] = b
         # Instance membership ("Felix is a cat", "A sparrow is a bird").  The
         # pass above only records universals, so without this link the walk
         # from an individual to its category never starts and a question about
@@ -620,9 +632,53 @@ class RelationalLogicEngine:
                         "answer": f"**{inst.title()} {pr}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} {pr}).",
                     }
 
+        # Disjunctive epistemic uncertainty ("either A or B ... cannot see ... what can you know with certainty / what remains uncertain?")
+        m_disj = re.search(
+            r"\beither\s+(?:a|an|the)?\s*([a-z0-9 _-]{2,35}?)\s+or\s+(?:a|an|the)?\s*([a-z0-9 _-]{2,35}?)(?=[.,;!?\n]|$)",
+            low,
+        )
+        if m_disj and ("certainty" in low or "uncertain" in low):
+            opt_a = m_disj.group(1).strip()
+            opt_b = m_disj.group(2).strip()
+            self.solved_count += 1
+            return {
+                "kind": "epistemic_uncertainty",
+                "answer": (
+                    f"**With certainty:** it is either **{opt_a}** or **{opt_b}** (one of the two stated possibilities). "
+                    f"**Uncertain:** which specific one it actually is (**{opt_a}** vs **{opt_b}**) without observing inside."
+                ),
+            }
+
+        # Affirming the consequent fallacy ("All A are B. X is B. Therefore X is A. Is this reasoning valid?")
+        m_aff = re.search(
+            r"\b(?:all|every)\s+([a-z][a-z0-9 _-]{1,30}?)\s+(?:are|is)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{1,30}?)[.;,\s]+"
+            r"([A-Za-z][A-Za-z0-9_-]{1,30})\s+is\s+(?:(?:a|an)\s+)?\2[.;,\s]+"
+            r"(?:therefore|thus|so),?\s+\3\s+is\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{1,30}?)[.;,\s]+"
+            r"(?:is\s+this\s+(?:reasoning|argument|conclusion)\s+valid|is\s+that\s+valid)",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_aff and self._singularize(m_aff.group(1)).lower() == self._singularize(m_aff.group(4)).lower():
+            cls_a = m_aff.group(1).strip().lower()
+            prop_b = m_aff.group(2).strip().lower()
+            subj_x = m_aff.group(3).strip()
+            self.solved_count += 1
+            return {
+                "kind": "affirming_the_consequent",
+                "answer": (
+                    f"**No — this reasoning is invalid** (affirming the consequent). "
+                    f"Knowing that all {cls_a} are {prop_b} and {subj_x} is {prop_b} does not prove {subj_x} is {_article(self._singularize(cls_a))} {self._singularize(cls_a)}, "
+                    f"because non-{cls_a} can also be {prop_b}."
+                ),
+            }
+
         # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?" or "Tiko is a Zorp... What is Tiko?")
         q_what = re.search(
             rf"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?({_np})\?",
+            raw,
+            flags=re.IGNORECASE,
+        ) or re.search(
+            rf"\bwhat\s+should\s+(?:it|we|one|they)\s+conclude\s+about\s+({_np})\?",
             raw,
             flags=re.IGNORECASE,
         )

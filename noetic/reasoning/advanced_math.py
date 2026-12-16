@@ -50,6 +50,8 @@ class AdvancedMathEngine:
 
         for handler in (
             self._solve_sequence,
+            self._solve_numeric_comparison,
+            self._solve_take_away_trick,
             self._solve_time_duration,
             self._solve_interval_fencepost,
             self._solve_parallel_work_rate,
@@ -250,6 +252,40 @@ class AdvancedMathEngine:
         return None
 
     # ------------------------------------------------------------------
+    # 2b. Numeric Comparison & Take-Away Perspective Puzzles
+    # ------------------------------------------------------------------
+    def _solve_numeric_comparison(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        m = re.search(
+            r"\bwhich\s+(?:is|number\s+is)\s+(larger|bigger|greater|smaller|less)\s*:\s*(-?\d+(?:\.\d+)?)\s+or\s+(-?\d+(?:\.\d+)?)\??",
+            low,
+        )
+        if not m:
+            return None
+        comp, a_s, b_s = m.group(1), m.group(2), m.group(3)
+        a, b = Fraction(a_s), Fraction(b_s)
+        want_smaller = comp in {"smaller", "less"}
+        winner = (a_s if a < b else b_s) if want_smaller else (a_s if a > b else b_s)
+        if a == b:
+            return {"kind": "numeric_comparison", "answer": f"**They are equal** (`{a_s} = {b_s}`)."}
+        op = "<" if want_smaller else ">"
+        other = b_s if winner == a_s else a_s
+        return {"kind": "numeric_comparison", "answer": f"**{winner}** is {comp} (`{winner} {op} {other}`)."}
+
+    def _solve_take_away_trick(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        norm_l = self._normalize_number_words(low)
+        m = re.search(
+            r"\bhas\s+\d+(?:\.\d+)?\s+([a-z]+)\b.*?\byou\s+take\s+(?:away\s+)?(\d+(?:\.\d+)?)\s+\1\b.*?\bhow\s+many\s+\1\s+do\s+you\s+have\?",
+            norm_l,
+        )
+        if not m:
+            return None
+        taken, item = m.group(2), m.group(1)
+        return {
+            "kind": "take_away_possession",
+            "answer": f"**{taken} {item}** — you took {taken} {item}, so you have {taken}.",
+        }
+
+    # ------------------------------------------------------------------
     # 3. Time Duration & Clock Arithmetic
     # ------------------------------------------------------------------
     def _solve_time_duration(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
@@ -284,24 +320,21 @@ class AdvancedMathEngine:
     # ------------------------------------------------------------------
     def _solve_interval_fencepost(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         norm_l = self._normalize_number_words(low)
-        m_iv = re.search(
-            r"\b(\d+)\s+(?:pills?|tablets?|doses?|posts?|trees?|chimes?|bells?|steps?)\b"
-            r".*?\bevery\s+(\d+(?:\.\d+)?)\s+(minutes?|hours?|seconds?|meters?|feet)\b"
-            r".*?\bhow\s+long\b",
-            norm_l,
-        )
-        if not m_iv:
+        counts = [int(c) for c, _ in re.findall(r"\b(\d+)\s+(pills?|tablets?|doses?|posts?|trees?|chimes?|bells?|steps?)\b", norm_l)]
+        m_every = re.search(r"\bevery\s+(?:(\d+(?:\.\d+)?)\s+)?(minutes?|hours?|seconds?|meters?|feet)\b", norm_l)
+        if not (counts and m_every and re.search(r"\bhow\s+long\b", norm_l)):
             return None
-        n = int(m_iv.group(1))
-        step = Fraction(m_iv.group(2))
-        unit = m_iv.group(3)
+        n = max(counts)
+        step_str = m_every.group(1) or "1"
+        step = Fraction(step_str)
+        unit = m_every.group(2)
         if n < 2:
             return None
         total = (n - 1) * step
         total_str = str(total.numerator) if total.denominator == 1 else _fmt_num(float(total))
         return {
             "kind": "interval_fencepost",
-            "answer": f"**{total_str} {unit}** — {n} items have {n - 1} intervals of {m_iv.group(2)} {unit} between the first and the last.",
+            "answer": f"**{total_str} {unit}** — {n} items have {n - 1} intervals of {step_str} {unit} between the first and the last.",
         }
 
     def _solve_proportional_scaling(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
@@ -346,22 +379,23 @@ class AdvancedMathEngine:
     def _solve_parallel_work_rate(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         norm_l = self._normalize_number_words(low)
         m_pw = re.search(
-            r"\bif\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+(?:make|makes|produce|produces|print|prints|build|builds|assemble|assembles|paint|paints)\s+"
+            r"(?:\bif\s+)?\b(\d+(?:\.\d+)?)\s+([a-z]+)\s+([a-z]{3,16})\s+"
             r"(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+(\d+(?:\.\d+)?)\s+(minutes?|hours?|seconds?|days?)\b"
-            r".*?\bhow\s+long\s+(?:would|will|does|do)\s+(\d+(?:\.\d+)?)\s+\2\s+take\s+to\s+(?:make|produce|print|build|assemble|paint)\s+(\d+(?:\.\d+)?)\s+\4\?",
+            r".*?\bhow\s+long\s+(?:would|will|does|do)\s+(\d+(?:\.\d+)?)\s+\2\s+take\s+to\s+[a-z]{3,16}\s+(\d+(?:\.\d+)?)\s+\5\?",
             norm_l,
         )
         if not m_pw:
             return None
-        n1, _ag, k1, _item, t1, unit, n2, k2 = (
+        n1, _ag, _v, k1, _item, t1, unit, n2, k2 = (
             Fraction(m_pw.group(1)),
             m_pw.group(2),
-            Fraction(m_pw.group(3)),
-            m_pw.group(4),
-            Fraction(m_pw.group(5)),
-            m_pw.group(6),
-            Fraction(m_pw.group(7)),
+            m_pw.group(3),
+            Fraction(m_pw.group(4)),
+            m_pw.group(5),
+            Fraction(m_pw.group(6)),
+            m_pw.group(7),
             Fraction(m_pw.group(8)),
+            Fraction(m_pw.group(9)),
         )
         if k1 == 0 or n2 == 0:
             return None
