@@ -32,6 +32,7 @@ class PipelineTrace:
     used_retrieval: bool = False
     critic_verdict: str = "ACCEPT"
     elapsed_ms: float = 0.0
+    question_type: str = "GENERAL"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -40,6 +41,7 @@ class PipelineTrace:
             "selected_subsystem": self.selected_subsystem,
             "task_type": self.task_type,
             "frame_type": self.frame_type,
+            "question_type": self.question_type,
             "stages_executed": list(self.stages_executed),
             "used_retrieval": self.used_retrieval,
             "critic_verdict": self.critic_verdict,
@@ -98,6 +100,12 @@ class PromptFirstPipeline:
         mind.last_reasoning_trace = []
         mind.last_confidence = None
         mind.last_abstract_trace = None
+        qtype_res = (
+            mind.question_type_detector.detect(text)
+            if getattr(mind, "question_type_detector", None) is not None
+            else None
+        )
+        mind.last_question_type = qtype_res
         mind.last_simulation_trace = None
         mind.last_decision_trace = None
         mind._last_core_source = ""
@@ -597,6 +605,7 @@ class PromptFirstPipeline:
             used_retrieval=used_retrieval,
             critic_verdict=eval_res.verdict,
             elapsed_ms=elapsed,
+            question_type=getattr(qtype_res, "question_type", "GENERAL"),
         )
         self.runs_count += 1
         return final_out

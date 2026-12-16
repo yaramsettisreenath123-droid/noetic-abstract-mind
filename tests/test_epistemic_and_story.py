@@ -1607,6 +1607,28 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_why = m.converse("Why do people collect stamps?")
         self.assertNotIn("thinking practically", r_why.lower(), r_why)
 
+    def test_question_type_detector_all_nine_classes(self):
+        m = NoeticMind(test_mode=True)
+        samples = [
+            ("Which is larger: 0.03 or 0.3?", "ARITHMETIC"),
+            ("Complete the sequence: 4, 8, 16, 32, ?", "SEQUENCE"),
+            ("All metals conduct heat. Copper is a metal. Is copper a conductor?", "DEDUCTION"),
+            ("Neha puts the ring in a box and leaves. Kabir moves it to a pouch. Where will Neha look?", "BELIEF_REASONING"),
+            ("Ravi puts the key on the desk. Then he moves it to the tray. Where is the key?", "OBJECT_TRACKING"),
+            ("Which is heavier: 2 kg of wood or 2 kg of feathers?", "COMMONSENSE"),
+            ("What is more abstract: freedom or brick?", "ABSTRACTION"),
+            ("Design a plan for launching a community library.", "PLANNING"),
+            ("A sealed pouch holds either a red gem or a blue gem. You cannot see inside. What remains uncertain?", "EPISTEMIC_UNCERTAINTY"),
+        ]
+        for q, expected in samples:
+            det = m.question_type_detector.detect(q)
+            self.assertEqual(det.question_type, expected, f"Query={q} got={det}")
+
+        # End-to-end converse() surfaces question_type on PipelineTrace & CognitiveArchitecture
+        m.converse("Complete the sequence: 2, 6, 18, 54, ?")
+        self.assertEqual(m.pipeline_trace().get("question_type"), "SEQUENCE")
+        self.assertEqual(m.cognitive_architecture.last_cycle_report.get("question_type"), "SEQUENCE")
+
 
 if __name__ == "__main__":
     unittest.main()

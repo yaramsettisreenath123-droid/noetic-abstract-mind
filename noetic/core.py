@@ -202,6 +202,7 @@ class NoeticMind:
         from .reasoning.neuro_symbolic_core import NeuroSymbolicHybridCore
         from .reasoning.hypothetical_hybrid_core import HypotheticalHybridCore
         from .cognitive_architecture import CognitiveArchitecture
+        from .language.question_type_detector import QuestionTypeDetector
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -232,6 +233,8 @@ class NoeticMind:
         self.formal_verifier = FormalStateVerifier(self)
         self.neuro_symbolic_core = NeuroSymbolicHybridCore(self)
         self.hybrid_core = HypotheticalHybridCore(self)
+        self.question_type_detector = QuestionTypeDetector()
+        self.last_question_type: Any = None
         self.cognitive_architecture = CognitiveArchitecture(self)
         self.concept_facts: Dict[str, List[str]] = self._load_concept_facts()
         self.abstract_thinking = {
@@ -4736,7 +4739,7 @@ class NoeticMind:
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
             "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
-            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core", "cognitive_architecture",
+            "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core", "cognitive_architecture", "question_type_detector",
             "beliefs", "working_context", "metacognition", "tribrid", "solver", "ingestion", "ast_layer", "neuro_symbolic", "ppmi", "bayesian", "rag_index", "qa_index", "thought_pipeline", "autonomous_understanding", "application_builder", "action_dispatcher", "sandbox", "project_worker", "internet_retriever", "data_api", "dataset_hub", "self_awareness",
         )
         return {name: getattr(self, name, None) is not None for name in required}

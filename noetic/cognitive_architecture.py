@@ -24,7 +24,7 @@ COGNITIVE_FLOW_STAGES: tuple = (
 COGNITIVE_LAYERS: Dict[str, tuple] = {
     "1_perception_and_language": (
         "language", "nlu", "input_understanding", "frame_extractor",
-        "prompt_decomposer", "task_interpreter", "ast_layer", "ppmi", "intent_registry",
+        "prompt_decomposer", "task_interpreter", "ast_layer", "ppmi", "intent_registry", "question_type_detector",
     ),
     "2_memory_and_knowledge": (
         "memory", "beliefs", "working_context", "knowledge_store", "world_state",
@@ -289,6 +289,7 @@ class CognitiveArchitecture:
         ]
         self.last_cycle_report = {
             "cycle": self.cycles_completed,
+            "question_type": getattr(getattr(c, "last_question_type", None), "question_type", "GENERAL"),
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "stage_flow": self.last_flow_trace,
             "layers_count": len(COGNITIVE_LAYERS),
