@@ -1486,6 +1486,17 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("facts", r_conc.lower(), r_conc)
         self.assertIn("opinions", r_conc.lower(), r_conc)
 
+        # 8. Multi-question batch with an unknown question + concept question must NOT overwrite the batch
+        r_batch = m.converse(
+            "1. Kiran is taller than Maya. Maya is taller than Dev. Who is tallest? "
+            "2. Why did the ancient clocktower chime at noon? "
+            "3. What is the difference between facts and opinions?"
+        )
+        self.assertIn("kiran", r_batch.lower(), r_batch)
+        self.assertIn("1.", r_batch)
+        self.assertIn("2.", r_batch)
+        self.assertIn("3.", r_batch)
+
 
 if __name__ == "__main__":
     unittest.main()

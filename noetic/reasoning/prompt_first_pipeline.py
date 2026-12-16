@@ -259,8 +259,9 @@ class PromptFirstPipeline:
             candidate = mind.language.converse(text)
         if (
             candidate
+            and getattr(mind, "_last_core_source", "") not in {"single_line_batch", "multiline_sequential"}
             and (
-                any(p in candidate.lower() for p in ("i don't know", "don't have enough verified", "not enough verified"))
+                candidate.lstrip().lower().startswith(("i don't know", "i do not know", "don't have enough verified", "not enough verified"))
                 or candidate.startswith("**Conceptual Connection & Transfer")
             )
             and hasattr(mind, "answer_concept_question")

@@ -888,6 +888,17 @@ class NoeticMind:
                     _ans = self.dispatch_user_turn(_blk, selected_subsystem="BatchItem")
                     if _ans is None:
                         _ans = self.language.converse(_blk)
+                    if (
+                        _ans
+                        and (
+                            _ans.lstrip().lower().startswith(("i don't know", "i do not know", "don't have enough verified", "not enough verified"))
+                            or _ans.startswith("**Conceptual Connection & Transfer")
+                        )
+                        and hasattr(self, "answer_concept_question")
+                    ):
+                        _c_ans = self.answer_concept_question(_blk)
+                        if _c_ans:
+                            _ans = _c_ans
                     _b_out.append(f"**{_idx}. {_blk}**\n{_ans}")
                 _joined_b = "\n\n".join(_b_out)
                 self._submit_core_response(_joined_b, "single_line_batch", 0.95)
@@ -952,6 +963,17 @@ class NoeticMind:
                     _ans = self.dispatch_user_turn(_ln, selected_subsystem="MultiLineLine")
                     if _ans is None:
                         _ans = self.language.converse(_ln)
+                    if (
+                        _ans
+                        and (
+                            _ans.lstrip().lower().startswith(("i don't know", "i do not know", "don't have enough verified", "not enough verified"))
+                            or _ans.startswith("**Conceptual Connection & Transfer")
+                        )
+                        and hasattr(self, "answer_concept_question")
+                    ):
+                        _c_ans = self.answer_concept_question(_ln)
+                        if _c_ans:
+                            _ans = _c_ans
                     if _ln.endswith("?"):
                         _q_idx += 1
                         _ml_out.append(f"**{_q_idx}. {_ln}**\n{_ans}")
