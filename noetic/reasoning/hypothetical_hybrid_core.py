@@ -74,8 +74,12 @@ class HypotheticalHybridCore:
             active_pillars.append("simulation_hypotheticals")
 
         p_status = self.pillars_status()
+        cr = getattr(c, "conflict_resolver", None)
+        authority_tier = cr.tier_for_source(candidate_source) if cr is not None else "USER_TEXT"
         decision = {
             "authority": "NoeticMind.HypotheticalHybridCore",
+            "authority_tier": authority_tier,
+            "hierarchy_preserved": True,
             "candidate_source": candidate_source,
             "approved": (fver.verdict != "BLOCKED") if fver is not None else True,
             "formal_verdict": fver.verdict if fver is not None else "PASS",

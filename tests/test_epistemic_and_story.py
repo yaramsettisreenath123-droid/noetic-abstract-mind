@@ -1538,6 +1538,22 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("2.", r_ml)
         self.assertIn("80", r_ml)
 
+    def test_reasoning_hierarchy_preserves_higher_tier_outputs(self):
+        m = NoeticMind(test_mode=True)
+        # Lower tiers must never override higher-tier reasoning outputs
+        self.assertFalse(m.conflict_resolver.can_override("advanced_math_engine", "CoreRelevanceGuard"))
+        self.assertFalse(m.conflict_resolver.can_override("neuro_symbolic_core", "ExecutiveController"))
+        self.assertFalse(m.conflict_resolver.can_override("false_belief_story", "ThoughtToAnswerPipeline"))
+        # Safety/security always outranks lower tiers
+        self.assertTrue(m.conflict_resolver.can_override("advanced_math_engine", "security_gate"))
+        self.assertTrue(m.conflict_resolver.can_override("ThoughtToAnswerPipeline", "neuro_symbolic_core"))
+
+        # End-to-end turn preserves authority_tier and hierarchy_preserved in HypotheticalHybridCore
+        out = m.converse("If 6 machines make 6 widgets in 6 minutes, how long would 60 machines take to make 60 widgets?")
+        self.assertIn("6 minutes", out.lower(), out)
+        self.assertTrue(m.hybrid_core.last_synthesis.get("hierarchy_preserved"))
+        self.assertEqual(m.hybrid_core.last_synthesis.get("authority_tier"), "VERIFIED_FACT")
+
 
 if __name__ == "__main__":
     unittest.main()

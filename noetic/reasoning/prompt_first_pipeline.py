@@ -310,9 +310,16 @@ class PromptFirstPipeline:
             "SingleLineBatch",
             "MultiLineLine",
         })
+        primary_source = getattr(mind, "_last_core_source", "") or selected_sub
+        primary_tier = (
+            mind.conflict_resolver.tier_for_source(primary_source)
+            if hasattr(mind, "conflict_resolver")
+            else "USER_TEXT"
+        )
         is_dedicated_reasoning = (
             sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
             or selected_sub in _DEDICATED_SUBSYSTEMS
+            or primary_tier in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE", "VERIFIED_FACT")
             or (candidate or "").startswith(("**Code Debug Analysis:**", "**Constraint-Based Reasoning", "**Explaining ", "**Passage Inference", "**Causal Explanation", "**Realistic Plan", "**Practical Survival Uses", "**Creative Invention", "**Futuristic Design", "**Three Creative Uses", "**Imaginative ", "**My Decision:**", "Which one do you mean:", "Who do you mean?"))
             or (candidate or "").lstrip().startswith(("1. ", "**1. "))
         )
@@ -335,7 +342,13 @@ class PromptFirstPipeline:
         # Stage 6b: Executive consistency override.  A superseded belief may never
         # survive in the final answer just because an older retrieval path won.
         verification = mind.executive.verify_response(text, final_out)
-        if verification.corrected_reply is not None:
+        if (
+            verification.corrected_reply is not None
+            and (
+                not hasattr(mind, "conflict_resolver")
+                or mind.conflict_resolver.can_override(primary_source, "ExecutiveController")
+            )
+        ):
             final_out = verification.corrected_reply
             eval_res.verdict = "REVISED"
             eval_res.revised_answer = final_out

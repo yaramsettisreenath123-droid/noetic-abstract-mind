@@ -81,6 +81,87 @@ class ConflictResolutionHierarchy:
         key = (tier or "USER_TEXT").upper().strip()
         return _TIER_RANK.get(key, _TIER_RANK["USER_TEXT"])
 
+    _SOURCE_TIERS: Dict[str, str] = {
+        "security_gate": "SAFETY_SECURITY",
+        "ControlFlowSecurityGate": "SAFETY_SECURITY",
+        "formal_verifier_block": "SAFETY_SECURITY",
+        "neuro_symbolic_core": "PROTECTED_CORE",
+        "NeuroSymbolicHybridCore": "PROTECTED_CORE",
+        "formal_verifier_gate": "PROTECTED_CORE",
+        "structured_user_facts": "PROTECTED_CORE",
+        "single_line_batch": "EXECUTIVE_DIRECTIVE",
+        "SingleLineBatch": "EXECUTIVE_DIRECTIVE",
+        "multiline_sequential": "EXECUTIVE_DIRECTIVE",
+        "MultiLineLine": "EXECUTIVE_DIRECTIVE",
+        "prompt_decomposition": "EXECUTIVE_DIRECTIVE",
+        "PromptDecomposer": "EXECUTIVE_DIRECTIVE",
+        "style_adaptation": "EXECUTIVE_DIRECTIVE",
+        "core_permissions": "EXECUTIVE_DIRECTIVE",
+        "advanced_math_engine": "VERIFIED_FACT",
+        "AdvancedMathEngine": "VERIFIED_FACT",
+        "calculator": "VERIFIED_FACT",
+        "OfflineCalculator": "VERIFIED_FACT",
+        "relational_logic": "VERIFIED_FACT",
+        "RelationalLogicEngine": "VERIFIED_FACT",
+        "ProbabilisticFOLEngine": "VERIFIED_FACT",
+        "SymbolicRuleChainer": "VERIFIED_FACT",
+        "common_sense_word_problem": "VERIFIED_FACT",
+        "commonsense_world_reasoner": "VERIFIED_FACT",
+        "CommonSenseWorldReasoner": "VERIFIED_FACT",
+        "SituationReasoner": "VERIFIED_FACT",
+        "false_belief_story": "VERIFIED_FACT",
+        "FalseBeliefSolver": "VERIFIED_FACT",
+        "ownership_transfer": "VERIFIED_FACT",
+        "nested_theory_of_mind": "VERIFIED_FACT",
+        "multi_step_planning": "VERIFIED_FACT",
+        "MultiStepPlanningPipeline": "VERIFIED_FACT",
+        "object_world_simulation": "VERIFIED_FACT",
+        "CausalReasoningEngine": "VERIFIED_FACT",
+        "CausalReasoning": "VERIFIED_FACT",
+        "ConstraintDesignEngine": "VERIFIED_FACT",
+        "ConstraintDesign": "VERIFIED_FACT",
+        "ast_code_understanding": "VERIFIED_FACT",
+        "mechanism_synthesis": "VERIFIED_FACT",
+        "hypothetical_simulation": "CRITIC_AND_SIMULATION",
+        "dream_consolidation": "CRITIC_AND_SIMULATION",
+        "cognitive_critic": "CRITIC_AND_SIMULATION",
+        "ExecutiveController": "CRITIC_AND_SIMULATION",
+        "concept_knowledge_combiner": "INTENT_HANDLER",
+        "ConceptKnowledgeCombiner": "INTENT_HANDLER",
+        "subjective_opinion_handler": "INTENT_HANDLER",
+        "analogy_engine": "INTENT_HANDLER",
+        "AbstractReasoner": "INTENT_HANDLER",
+        "AbstractReasoning": "INTENT_HANDLER",
+        "TribridReasoningCore": "INTENT_HANDLER",
+        "Tribrid": "INTENT_HANDLER",
+        "system_clock": "INTENT_HANDLER",
+        "ThoughtToAnswerPipeline": "ASSOCIATIVE_RETRIEVAL",
+        "CoreRelevanceGuard": "GUESS",
+    }
+
+    @classmethod
+    def tier_for_source(cls, source: str) -> str:
+        s = (source or "").strip()
+        if s in cls._SOURCE_TIERS:
+            return cls._SOURCE_TIERS[s]
+        if s.startswith("tool_"):
+            return "INTENT_HANDLER"
+        return "USER_TEXT"
+
+    def can_override(self, current_source: str, challenger_source: str) -> bool:
+        """Return True only if challenger_source strictly outranks current_source in PRIORITY_ORDER."""
+        cur_tier = self.tier_for_source(current_source)
+        chal_tier = self.tier_for_source(challenger_source)
+        cur_rank = self.rank_for_tier(cur_tier)
+        chal_rank = self.rank_for_tier(chal_tier)
+        if chal_rank < cur_rank:
+            return True
+        self.resolve(
+            ConflictCandidate(label=current_source or "primary", tier=cur_tier, confidence=0.90),
+            ConflictCandidate(label=challenger_source or "challenger", tier=chal_tier, confidence=0.50),
+        )
+        return False
+
     def resolve(
         self,
         left: ConflictCandidate,
