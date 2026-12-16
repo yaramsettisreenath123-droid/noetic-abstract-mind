@@ -1413,6 +1413,14 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         )
         self.assertGreater(m.cognitive_architecture.mesh_events_handled, before_events)
 
+        # End-to-end converse() flows through CognitiveArchitecture.run_cognitive_cycle()
+        cycles_before = m.cognitive_architecture.cycles_completed
+        events_before = m.cognitive_architecture.mesh_events_handled
+        m.converse("All pines are trees. All trees are plants. Are pines plants?")
+        self.assertEqual(m.cognitive_architecture.cycles_completed, cycles_before + 1)
+        self.assertGreater(m.cognitive_architecture.mesh_events_handled, events_before)
+        self.assertEqual(m.cognitive_architecture.last_cycle_report.get("layers_count"), 8)
+
     def test_multiword_superlative_why_prove_name_and_concepts(self):
         m = NoeticMind(test_mode=True)
 

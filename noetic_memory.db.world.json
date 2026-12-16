@@ -41640,21 +41640,21 @@
       "claim_id": "claim_bf85ebd35062e748d4f0",
       "evidence_id": "evidence_1608e3a38039e0658436",
       "supports_claim": true
+    },
+    "a_thermostat_and_a_government_both_make_decision": {
+      "claim": "A thermostat and a government both make decisions based on feedback.",
+      "epistemic_type": "FACT",
+      "source": "user_statement",
+      "date": "2026-12-15",
+      "confidence": 0.92,
+      "last_verification": "2026-12-15 07:34 UTC",
+      "domain": "world_knowledge",
+      "claim_id": "claim_eadcb38de9562826a861",
+      "evidence_id": "evidence_81d21b3543cf1f1a784e",
+      "supports_claim": true
     }
   },
   "epistemic_log": [
-    {
-      "claim": "which is a colonies of cells stuc",
-      "epistemic_type": "FACT",
-      "source": "curated:openstax",
-      "date": "2026-12-09",
-      "confidence": 0.9,
-      "last_verification": "2026-12-09 03:21 UTC",
-      "domain": "science",
-      "claim_id": "claim_2bab3750d438744bf7ad",
-      "evidence_id": "evidence_57eba8dbce5265883d96",
-      "supports_claim": true
-    },
     {
       "claim": "Protozoa causes STI called trichomoniasis",
       "epistemic_type": "FACT",
@@ -47641,6 +47641,18 @@
       "domain": "user_claims",
       "claim_id": "claim_bf85ebd35062e748d4f0",
       "evidence_id": "evidence_1608e3a38039e0658436",
+      "supports_claim": true
+    },
+    {
+      "claim": "A thermostat and a government both make decisions based on feedback.",
+      "epistemic_type": "FACT",
+      "source": "user_statement",
+      "date": "2026-12-15",
+      "confidence": 0.92,
+      "last_verification": "2026-12-15 07:34 UTC",
+      "domain": "world_knowledge",
+      "claim_id": "claim_eadcb38de9562826a861",
+      "evidence_id": "evidence_81d21b3543cf1f1a784e",
       "supports_claim": true
     }
   ],
@@ -110461,7 +110473,25 @@
         "evidence_1608e3a38039e0658436"
       ],
       "last_updated": "2026-12-12 14:09 UTC"
+    },
+    "claim_eadcb38de9562826a861": {
+      "claim_id": "claim_eadcb38de9562826a861",
+      "claim": "A thermostat and a government both make decisions based on feedback.",
+      "confidence": 0.92,
+      "status": "supported",
+      "supporting_evidence": [
+        "evidence_81d21b3543cf1f1a784e"
+      ],
+      "contradicting_evidence": [],
+      "supporting_sources": [
+        "user_statement"
+      ],
+      "contradicting_sources": [],
+      "evidence_ids": [
+        "evidence_81d21b3543cf1f1a784e"
+      ],
+      "last_updated": "2026-12-15 07:34 UTC"
     }
   },
-  "last_claim_id": "claim_bf85ebd35062e748d4f0"
+  "last_claim_id": "claim_eadcb38de9562826a861"
 }

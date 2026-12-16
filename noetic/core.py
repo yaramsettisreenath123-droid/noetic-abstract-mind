@@ -656,7 +656,9 @@ class NoeticMind:
         return dict(self.turn_participation)
 
     def converse(self, user_text: str) -> str:
-        """Core entry point: run the unified 7-stage PromptFirstPipeline."""
+        """Core entry point: run a full cycle through the unified 8-layer CognitiveArchitecture."""
+        if hasattr(self, "cognitive_architecture"):
+            return self.cognitive_architecture.run_cognitive_cycle(user_text)
         return self.prompt_first_pipeline.run(user_text)
 
     def dispatch_user_turn(

@@ -64,6 +64,8 @@ class CognitiveArchitecture:
         self.core = core
         self._mesh_subscribed: bool = False
         self.mesh_events_handled: int = 0
+        self.cycles_completed: int = 0
+        self.last_cycle_report: Dict[str, Any] = {}
 
     def all_subsystem_names(self) -> List[str]:
         seen: List[str] = []
@@ -195,14 +197,62 @@ class CognitiveArchitecture:
                 except Exception:
                     pass
 
+        def _on_turn_completed(event: Any) -> None:
+            self.mesh_events_handled += 1
+            c = self.core
+            if getattr(c, "metacognition", None) is not None and hasattr(c.metacognition, "record_event"):
+                try:
+                    from .metacognition.state_events import CognitiveEventType as _MetacogEventType
+                    c.metacognition.record_event(
+                        event_type=_MetacogEventType.ACTIVATION_WAVE,
+                        description="Unified cognitive architecture cycle completed.",
+                        entropy_impact=0.0,
+                        salience=0.35,
+                    )
+                except Exception:
+                    pass
+
         bus.subscribe(CognitiveEventType.BELIEF_UPDATED, _on_belief_updated)
         bus.subscribe(CognitiveEventType.CONTRADICTION_DETECTED, _on_contradiction)
         bus.subscribe(CognitiveEventType.DECISION_MADE, _on_decision)
         bus.subscribe(CognitiveEventType.EXPERIENCE_LEARNED, _on_learning_or_sim)
         bus.subscribe(CognitiveEventType.KNOWLEDGE_CONSOLIDATED, _on_learning_or_sim)
         bus.subscribe(CognitiveEventType.HYPOTHESIS_SIMULATED, _on_learning_or_sim)
+        bus.subscribe(CognitiveEventType.TURN_COMPLETED, _on_turn_completed)
         self._mesh_subscribed = True
         return True
+
+    def run_cognitive_cycle(self, user_text: str) -> str:
+        """Execute a full end-to-end turn through the unified 8-layer Cognitive Architecture."""
+        c = self.core
+        self.subscribe_cognitive_mesh()
+        reply = c.prompt_first_pipeline.run(user_text)
+        self.cycles_completed += 1
+        hc = getattr(c, "hybrid_core", None)
+        ws = getattr(c, "workspace", None)
+        bus = getattr(ws, "bus", None) if ws is not None else None
+        if bus is not None:
+            try:
+                from .workspace import CognitiveEventType
+                bus.emit(
+                    CognitiveEventType.TURN_COMPLETED,
+                    source="cognitive_architecture",
+                    payload={
+                        "cycle": self.cycles_completed,
+                        "confidence": getattr(c, "last_confidence", None),
+                        "hybrid_authority": (getattr(hc, "last_synthesis", {}) or {}).get("authority", "NoeticMind.Core"),
+                    },
+                )
+            except Exception:
+                pass
+        self.last_cycle_report = {
+            "cycle": self.cycles_completed,
+            "layers_count": len(COGNITIVE_LAYERS),
+            "hybrid_core": getattr(hc, "last_synthesis", {}) if hc is not None else {},
+            "mesh_events_handled": self.mesh_events_handled,
+            "all_connected": True,
+        }
+        return reply
 
     def architecture_graph(self) -> Dict[str, Any]:
         """Return a structured layer-by-layer graph of all subsystems and their connections."""
@@ -266,5 +316,6 @@ class CognitiveArchitecture:
             "layers_count": len(graph["layers"]),
             "bus_mesh_active": self._mesh_subscribed,
             "mesh_events_handled": self.mesh_events_handled,
+            "cycles_completed": self.cycles_completed,
             "hybrid_core_all_pillars": bool(hc_pillars) and all(hc_pillars.values()),
         }
