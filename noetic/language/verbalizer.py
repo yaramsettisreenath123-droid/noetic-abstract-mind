@@ -245,13 +245,15 @@ class HumanLanguageVerbalizer:
 
     @staticmethod
     def clean_final_output(reply: str) -> str:
-        """Strip leaked internal debug/UI labels before returning to the user."""
+        """Strip leaked internal debug/UI labels and internal state traces before returning to the user."""
         if not reply:
             return reply
         lines = [ln for ln in str(reply).splitlines()]
         cleaned: List[str] = []
         _leak_re = re.compile(
-            r"^\s*(?:Ingest\s+Data|Parse\s+Code|Available\s+Modules\s*:|Debug\s+State\s*:|Internal\s+Sources\s*:|Reasoning\s+Trace\s*:)(?:\s|$)",
+            r"^\s*(?:(?:Ingest\s+Data|Parse\s+Code|Available\s+Modules\s*:|Debug\s+State\s*:|"
+            r"Internal\s+Sources\s*:|Internal\s+Trace\s*:|Reasoning\s+Trace\s*:|State\d+\s*:|Event\d+\s*:)(?:\s|$)"
+            r"|(?:Analogy|Solve|Help|Reasoning|SymPy|Z3)(?:\s*:|\s*$))",
             re.IGNORECASE,
         )
         for ln in lines:

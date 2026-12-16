@@ -172,6 +172,35 @@ class StateTransitionEngine:
         for raw_sent in sents:
             sent = re.sub(r"^(?:then|later|next|afterwards|subsequently|now)\s*,?\s+", "", raw_sent.strip(), flags=re.IGNORECASE)
             s_low = sent.lower().strip()
+
+            # FUTURE / HYPOTHETICAL / PLAN: "If <Agent> buys/gives away/spends <N> [<item>]" (may share a sentence with "how many ...?")
+            m_fut = re.search(
+                rf"^(?:if|suppose|what\s+if)\s+{ag_tok}\s+(buys?|bought|gets?|finds?|gives?\s+away|spends?|loses?)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_fut:
+                ag = (m_fut.group(1) or last_agent or "agent").strip().lower()
+                if ag in ("he", "she", "they", "it") and last_agent:
+                    ag = last_agent
+                act = m_fut.group(2).lower()
+                raw_n = m_fut.group(3)
+                qty = self._to_num(raw_n)
+                it_raw = m_fut.group(4) or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    delta = -qty if any(w in act for w in ("give", "donate", "spend", "lose")) else qty
+                    planned_deltas[(ag, it)] = planned_deltas.get((ag, it), 0.0) + delta
+                    if raw_n.startswith("$"):
+                        currency_used[(ag, it)] = "$"
+                    last_agent, last_item = ag, it
+                    if m_fut.group(4):
+                        last_item_plural = m_fut.group(4).lower()
+                    step_idx += 1
+                    events.append({"type": "FUTURE_SIM", "agent": ag, "action": act, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: FUTURE_SIM({ag}, {act}, {_fmt_q(qty)} {it}) -> ProjectedState{step_idx}")
+                    continue
+
             if s_low.endswith("?") or s_low == "?":
                 continue
 
@@ -428,6 +457,17 @@ class StateTransitionEngine:
 
         return None
 
+    def simulate_future_state(
+        self,
+        current_quantities: Dict[tuple, float],
+        future_deltas: Dict[tuple, float],
+    ) -> Dict[tuple, float]:
+        """Isolated future-state projection: clone current state and apply future/planned deltas."""
+        projected = dict(current_quantities)
+        for k, delta in future_deltas.items():
+            projected[k] = projected.get(k, 0.0) + delta
+        return projected
+
     def step(self, user_text: str, question_type: str = "GENERAL") -> Dict[str, Any]:
         c = self._mind
         beliefs_snap = c.beliefs.snapshot(limit=5) if getattr(c, "beliefs", None) is not None else []
@@ -491,7 +531,51 @@ class MetaCognitionLayer:
                 "reason": "Candidate returned a refusal; check StateTransitionEngine / operators.",
                 "retry_mode": "state_transition",
             }
+        if not (candidate_reply or "").strip():
+            return {
+                "accepted": False,
+                "reason": "Candidate reply is empty.",
+                "retry_mode": "state_transition",
+            }
         return {"accepted": True, "reason": "ok", "retry_mode": None}
+
+    def retry_loop(
+        self,
+        user_text: str,
+        initial_candidate: str,
+        max_retries: int = 2,
+    ) -> Dict[str, Any]:
+        """Bounded Meta Reasoner retry loop before Critic."""
+        c = self._mind
+        candidate = initial_candidate or ""
+        chk = self.meta_check(user_text, candidate)
+        if chk.get("accepted", True):
+            return {"candidate": candidate, "retried": False, "attempts": 0}
+
+        strategies = ("state_transition", "specialist_operator", "concept_rule")
+        for attempt, strat in enumerate(strategies[:max_retries], 1):
+            alt: Optional[str] = None
+            if strat == "state_transition" and getattr(c, "state_transition_engine", None) is not None:
+                ste_r = c.state_transition_engine.execute_transitions(user_text)
+                if ste_r and ste_r.get("answer"):
+                    alt = ste_r["answer"]
+            elif strat == "specialist_operator" and getattr(c, "question_type_detector", None) is not None:
+                qt = c.question_type_detector.detect(user_text)
+                if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(c, "advanced_math", None) is not None:
+                    r = c.advanced_math.solve(user_text)
+                    alt = r.get("answer") if r else None
+                elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(c, "commonsense", None) is not None:
+                    alt = c.commonsense.reason(user_text)
+                elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(c, "relational_logic", None) is not None:
+                    r = c.relational_logic.solve(user_text)
+                    alt = r.get("answer") if r else None
+            elif strat == "concept_rule" and hasattr(c, "answer_concept_question"):
+                alt = c.answer_concept_question(user_text)
+
+            if alt and self.meta_check(user_text, alt).get("accepted", False):
+                return {"candidate": alt, "retried": True, "attempts": attempt, "strategy": strat}
+
+        return {"candidate": candidate, "retried": False, "attempts": min(max_retries, len(strategies))}
 
     def evaluate(
         self,

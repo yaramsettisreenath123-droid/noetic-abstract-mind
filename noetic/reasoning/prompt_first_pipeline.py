@@ -305,31 +305,17 @@ class PromptFirstPipeline:
             )
         stages.append("prompt_first_reasoning_or_fallback")
 
-        # Stage 5b: Meta Reasoner pre-Critic check (Did I answer? Definition vs Action? Refusal?)
+        # Stage 5b: Meta Reasoner pre-Critic retry loop (Did I answer? Definition vs Action? Refusal?)
         if (
             getattr(mind, "meta_cognition_layer", None) is not None
-            and hasattr(mind.meta_cognition_layer, "meta_check")
+            and hasattr(mind.meta_cognition_layer, "retry_loop")
             and getattr(mind, "_last_core_source", "") not in {"single_line_batch", "multiline_sequential"}
         ):
-            meta_chk = mind.meta_cognition_layer.meta_check(text, candidate or "")
-            if not meta_chk.get("accepted", True):
-                retry_mode = meta_chk.get("retry_mode")
-                retried = None
-                if retry_mode == "state_transition" and getattr(mind, "state_transition_engine", None) is not None:
-                    ste_r = mind.state_transition_engine.execute_transitions(text)
-                    if ste_r and ste_r.get("answer"):
-                        retried = ste_r["answer"]
-                elif retry_mode == "action_rule":
-                    if getattr(mind, "state_transition_engine", None) is not None:
-                        ste_r = mind.state_transition_engine.execute_transitions(text)
-                        if ste_r and ste_r.get("answer"):
-                            retried = ste_r["answer"]
-                    if retried is None and hasattr(mind, "answer_concept_question"):
-                        retried = mind.answer_concept_question(text)
-                if retried:
-                    candidate = retried
-                    selected_sub = "StateTransitionEngine"
-                    stages.append("meta_reasoner_retry")
+            loop_res = mind.meta_cognition_layer.retry_loop(text, candidate or "", max_retries=2)
+            if loop_res.get("retried") and loop_res.get("candidate"):
+                candidate = loop_res["candidate"]
+                selected_sub = "MetaReasonerRetry"
+                stages.append("meta_reasoner_retry")
 
         # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
         _DEDICATED_SUBSYSTEMS = frozenset({
@@ -354,6 +340,7 @@ class PromptFirstPipeline:
             "SingleLineBatch",
             "MultiLineLine",
             "StateTransitionEngine",
+            "MetaReasonerRetry",
         })
         primary_source = getattr(mind, "_last_core_source", "") or selected_sub
         primary_tier = (

@@ -1761,6 +1761,29 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("coat", r_batch7.lower(), r_batch7)
         self.assertIn("11", r_batch7, r_batch7)
 
+    def test_future_state_sim_meta_retry_loop_and_output_cleanup(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Future State Simulation ("If <Agent> ..." keeps current vs projected isolated)
+        r_fut = m.converse("Arjun has 8 cards. If Arjun buys 5 cards, how many cards will he have?")
+        self.assertIn("8", r_fut, r_fut)
+        self.assertIn("13", r_fut, r_fut)
+        proj = m.state_transition_engine.simulate_future_state({("arjun", "card"): 8.0}, {("arjun", "card"): 5.0})
+        self.assertEqual(proj[("arjun", "card")], 13.0)
+
+        # 2. Meta Reasoner Retry Loop recovers from a bad definition dump on an action question
+        retry_res = m.meta_cognition_layer.retry_loop(
+            "Belief: lamp=on. Observation: lamp!=on. What should happen to the belief?",
+            "A belief is an internal state held by an agent.",
+            max_retries=2,
+        )
+        self.assertTrue(retry_res["retried"], retry_res)
+        self.assertTrue("revise" in retry_res["candidate"].lower() or "update" in retry_res["candidate"].lower())
+
+        # 3. Output Leakage Cleanup removes standalone UI/debug/trace lines
+        dirty = "Ingest Data\nParse Code\nSymPy\nZ3\nState0: empty\nDebug State: x=1\n**13** — final answer."
+        self.assertEqual(m.verbalizer.clean_final_output(dirty), "**13** — final answer.")
+
 
 if __name__ == "__main__":
     unittest.main()
