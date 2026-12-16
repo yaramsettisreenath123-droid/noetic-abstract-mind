@@ -20,6 +20,7 @@ COGNITIVE_FLOW_STAGES: tuple = (
     "STATE_TRANSITION_ENGINE",
     "REASONING_OPERATORS",
     "CRITIC",
+    "META_COGNITION",
     "OUTPUT",
 )
 
@@ -70,7 +71,7 @@ COGNITIVE_LAYERS: Dict[str, tuple] = {
         "metacognition", "self_awareness", "cognitive_critic", "judge",
         "answer_critic", "self_healer", "security_gate",
     ),
-    "8_executive_and_action": (
+        "8_executive_and_action": (
         "executive", "resource_allocator", "decision_engine", "decision_layer",
         "learning_system", "retriever", "tools", "goal_planner",
         "planning_pipeline", "story_pipeline", "prompt_first_pipeline",
@@ -78,9 +79,94 @@ COGNITIVE_LAYERS: Dict[str, tuple] = {
         "code_engine", "application_builder", "action_dispatcher",
         "sandbox", "project_worker", "internet_retriever", "data_api",
         "verbalizer", "response_generator", "workspace", "hybrid_core",
-        "cognitive_architecture",
+        "cognitive_architecture", "state_transition_engine", "meta_cognition_layer",
     ),
 }
+
+
+class StateTransitionEngine:
+    """Core State Transition Engine tracking WorldState, BeliefState, and Simulation transitions."""
+
+    def __init__(self, core: Any) -> None:
+        self._mind = core
+        self.transitions_count: int = 0
+        self.last_transition: Dict[str, Any] = {}
+
+    def step(self, user_text: str, question_type: str = "GENERAL") -> Dict[str, Any]:
+        c = self._mind
+        beliefs_snap = c.beliefs.snapshot(limit=5) if getattr(c, "beliefs", None) is not None else []
+        world_claims = len(getattr(getattr(c, "world_state", None), "claims", []) or [])
+        self.transitions_count += 1
+        self.last_transition = {
+            "transition_id": self.transitions_count,
+            "question_type": question_type,
+            "active_beliefs_count": len(beliefs_snap),
+            "world_claims_count": world_claims,
+            "simulation_connected": getattr(c, "simulation", None) is not None,
+            "causal_connected": getattr(c, "causal_engine", None) is not None,
+        }
+        return self.last_transition
+
+    def stats(self) -> Dict[str, Any]:
+        return {
+            "transitions_count": self.transitions_count,
+            "last_transition": dict(self.last_transition),
+            "connected_to_core": self._mind is not None,
+        }
+
+
+class MetaCognitionLayer:
+    """Core Meta-Cognition Layer unifying MetacognitiveMonitor, SelfAwareness, and Routing Introspection."""
+
+    def __init__(self, core: Any) -> None:
+        self._mind = core
+        self.evaluations_count: int = 0
+        self.last_evaluation: Dict[str, Any] = {}
+
+    def evaluate(
+        self,
+        *,
+        user_text: str,
+        reply: str,
+        question_type: str,
+        operator: str,
+        confidence: float,
+    ) -> Dict[str, Any]:
+        c = self._mind
+        self.evaluations_count += 1
+        meta_snap: Dict[str, Any] = {}
+        if getattr(c, "metacognition", None) is not None and hasattr(c.metacognition, "introspect"):
+            try:
+                st = c.metacognition.introspect()
+                meta_snap = {
+                    "cognitive_load": round(float(getattr(st, "cognitive_load", 0.0)), 3),
+                    "internal_entropy": round(float(getattr(st, "internal_entropy", 0.0)), 3),
+                    "dissonance_level": round(float(getattr(st, "dissonance_level", 0.0)), 3),
+                }
+            except Exception:
+                pass
+        sa_snap = (
+            c.self_awareness.inspect_self()
+            if getattr(c, "self_awareness", None) is not None and hasattr(c.self_awareness, "inspect_self")
+            else {}
+        )
+        self.last_evaluation = {
+            "evaluation_id": self.evaluations_count,
+            "question_type": question_type,
+            "operator": operator,
+            "confidence": round(float(confidence), 3),
+            "metacognition": meta_snap,
+            "self_awareness_connected": bool(sa_snap),
+            "reply_length": len(reply or ""),
+        }
+        return self.last_evaluation
+
+    def stats(self) -> Dict[str, Any]:
+        return {
+            "evaluations_count": self.evaluations_count,
+            "last_evaluation": dict(self.last_evaluation),
+            "connected_to_core": self._mind is not None,
+        }
 
 
 class CognitiveArchitecture:
@@ -250,12 +336,29 @@ class CognitiveArchitecture:
         return True
 
     def run_cognitive_cycle(self, user_text: str) -> str:
-        """Execute a full end-to-end turn through the unified 8-layer Cognitive Architecture."""
+        """Execute a full end-to-end turn through the unified 9-stage Cognitive Architecture."""
         c = self.core
         self.subscribe_cognitive_mesh()
         reply = c.prompt_first_pipeline.run(user_text)
         self.cycles_completed += 1
         hc = getattr(c, "hybrid_core", None)
+        qt = getattr(c, "last_question_type", None)
+        q_name = getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL"
+        active_op = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
+        ste = getattr(c, "state_transition_engine", None)
+        ste_res = ste.step(user_text, question_type=q_name) if ste is not None else {}
+        mcl = getattr(c, "meta_cognition_layer", None)
+        mcl_res = (
+            mcl.evaluate(
+                user_text=user_text,
+                reply=reply,
+                question_type=q_name,
+                operator=active_op,
+                confidence=float(getattr(c, "last_confidence", None) or 0.75),
+            )
+            if mcl is not None
+            else {}
+        )
         ws = getattr(c, "workspace", None)
         bus = getattr(ws, "bus", None) if ws is not None else None
         if bus is not None:
@@ -272,8 +375,6 @@ class CognitiveArchitecture:
                 )
             except Exception:
                 pass
-        qt = getattr(c, "last_question_type", None)
-        active_op = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
         self.last_flow_trace = [
             {
                 "stage": "INPUT",
@@ -298,7 +399,8 @@ class CognitiveArchitecture:
             },
             {
                 "stage": "STATE_TRANSITION_ENGINE",
-                "components": ["SimulationWorld", "FalseBeliefSolver", "CausalReasoningEngine"],
+                "transition": ste_res,
+                "components": ["StateTransitionEngine", "SimulationWorld", "FalseBeliefSolver", "CausalReasoningEngine"],
                 "active": True,
             },
             {
@@ -314,6 +416,12 @@ class CognitiveArchitecture:
                 "active": True,
             },
             {
+                "stage": "META_COGNITION",
+                "evaluation": mcl_res,
+                "components": ["MetaCognitionLayer", "MetacognitiveMonitor", "SelfAwarenessEngine"],
+                "active": True,
+            },
+            {
                 "stage": "OUTPUT",
                 "components": ["HumanLanguageVerbalizer", "clean_final_output", "LearningSystem", "CognitiveBus"],
                 "active": True,
@@ -321,10 +429,12 @@ class CognitiveArchitecture:
         ]
         self.last_cycle_report = {
             "cycle": self.cycles_completed,
-            "question_type": getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL",
+            "question_type": q_name,
             "active_operator": active_op,
             "operators": list(CORE_REASONING_OPERATORS),
             "knowledge_layer": list(KNOWLEDGE_LAYER_COMPONENTS),
+            "state_transition": ste_res,
+            "meta_cognition": mcl_res,
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "stage_flow": self.last_flow_trace,
             "layers_count": len(COGNITIVE_LAYERS),

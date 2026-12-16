@@ -1430,9 +1430,14 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
                 "STATE_TRANSITION_ENGINE",
                 "REASONING_OPERATORS",
                 "CRITIC",
+                "META_COGNITION",
                 "OUTPUT",
             ],
         )
+        self.assertGreaterEqual(m.state_transition_engine.transitions_count, 1)
+        self.assertGreaterEqual(m.meta_cognition_layer.evaluations_count, 1)
+        self.assertIn("state_transition_engine", m.cognitive_architecture_map())
+        self.assertIn("meta_cognition_layer", m.cognitive_architecture_map())
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("knowledge_layer"),
             ["World State", "Belief State", "Concepts", "Entities", "Events"],
