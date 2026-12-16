@@ -243,6 +243,24 @@ class HumanLanguageVerbalizer:
         """Adapt response length/tone to the user's preferred style."""
         return NaturalVerbalizer.adapt_to_user_style(reply, style=style)
 
+    @staticmethod
+    def clean_final_output(reply: str) -> str:
+        """Strip leaked internal debug/UI labels before returning to the user."""
+        if not reply:
+            return reply
+        lines = [ln for ln in str(reply).splitlines()]
+        cleaned: List[str] = []
+        _leak_re = re.compile(
+            r"^\s*(?:Ingest\s+Data|Parse\s+Code|Available\s+Modules\s*:|Debug\s+State\s*:|Internal\s+Sources\s*:|Reasoning\s+Trace\s*:)(?:\s|$)",
+            re.IGNORECASE,
+        )
+        for ln in lines:
+            if _leak_re.match(ln):
+                continue
+            cleaned.append(ln)
+        out = "\n".join(cleaned).strip()
+        return out or reply
+
 
 class NaturalVerbalizer:
     """Voice/UI layer helper: detects user tone, verbalizes structured specs, composes creative replies, and splits metadata."""

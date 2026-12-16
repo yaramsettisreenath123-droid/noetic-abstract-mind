@@ -33,7 +33,7 @@ class CommonSenseWorldReasoner:
     def is_commonsense_query(lower: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+(?:a|the)\s+(?:most\s+)?likely\s+(?:outcome|explanation)|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|why\s+(?:do|might|is\s+it)\s+(?:people|someone|easier))\b",
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+(?:a|the)\s+(?:most\s+)?likely\s+(?:outcome|explanation)|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|why\s+(?:do|might|would|is\s+it)\s+(?:people|someone|a\s+person|cyclists|easier|carry|wear|use))\b",
                 lower,
             )
             or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
@@ -297,10 +297,22 @@ class CommonSenseWorldReasoner:
             blob,
         )
         if m_abs:
-            w1, w2 = m_abs.group(1).strip(), m_abs.group(2).strip()
+            w1, w2 = m_abs.group(1).strip().lower(), m_abs.group(2).strip().lower()
+            c_props = getattr(getattr(self, "_mind", None), "concept_properties", {}) or {}
+            def _abs_prop_score(w: str) -> Optional[Tuple[int, str]]:
+                p = c_props.get(w)
+                if p:
+                    if p.get("abstract"):
+                        return (2, "an abstract concept/quality (not a physical object)")
+                    if p.get("physical"):
+                        return (-1, "a tangible physical object")
+                return None
             try:
                 from nltk.corpus import wordnet as wn
                 def _abs_score(w: str) -> Tuple[int, str]:
+                    known = _abs_prop_score(w)
+                    if known is not None:
+                        return known
                     syns = (wn.synsets(w.replace(" ", "_"), pos=wn.NOUN) or wn.synsets(w.replace(" ", "_")))[:3]
                     if not syns:
                         return (0, "")
@@ -323,7 +335,7 @@ class CommonSenseWorldReasoner:
                     winner, loser = (w1, w2) if s1 > s2 else (w2, w1)
                     wd, ld = (d1, d2) if s1 > s2 else (d2, d1)
                     self.recent_context = []
-                    return f"**\"{winner}\"** is more abstract — **{winner}** is {wd}, whereas **{loser}** is {ld}."
+                    return f"**{winner.title()}** is abstract ({wd}); **{loser.title()}** is concrete ({ld})."
             except Exception:
                 pass
 
@@ -371,7 +383,7 @@ class CommonSenseWorldReasoner:
             except Exception:
                 pass
 
-        # Odd-one-out / taxonomic outlier ("Which does not belong: Dog, Cat, Car, Horse?")
+        # Odd-one-out / taxonomic outlier ("Which does not belong: Bicycle, Bus, Train, Banana?")
         m_odd = re.search(
             r"\b(?:which\s+(?:one\s+)?does\s+not\s+belong|odd\s+one\s+out)\s*:\s*([a-z0-9 ,_-]+)\??",
             blob,
@@ -379,6 +391,19 @@ class CommonSenseWorldReasoner:
         if m_odd:
             items = [x.strip() for x in m_odd.group(1).split(",") if x.strip()]
             if len(items) >= 3:
+                sem_cats = getattr(getattr(self, "_mind", None), "semantic_categories", {}) or {}
+                item_cats = [sem_cats.get(it.lower()) for it in items]
+                if all(item_cats) and len(set(item_cats)) == 2:
+                    counts: Dict[str, int] = {}
+                    for c_k in item_cats:
+                        counts[c_k] = counts.get(c_k, 0) + 1
+                    rare = [c_k for c_k, cnt in counts.items() if cnt == 1]
+                    if rare:
+                        out_cat = rare[0]
+                        out_idx = item_cats.index(out_cat)
+                        grp_cat = next(c_k for c_k in counts if c_k != out_cat)
+                        self.recent_context = []
+                        return f"**{items[out_idx]}** does not belong — it is **{out_cat}**, whereas the others are **{grp_cat}**."
                 try:
                     from nltk.corpus import wordnet as wn
                     syn_list = [wn.synsets(it.replace(" ", "_"), pos=wn.NOUN)[:1] for it in items]
@@ -431,6 +456,20 @@ class CommonSenseWorldReasoner:
         if re.search(r"\bwhy\b", blob) and re.search(r"\b(?:sleep|sleeping)\b", blob) and re.search(r"\bnight\b", blob):
             self.recent_context = []
             return "**Because human circadian rhythms align rest with nighttime darkness**, when lower light and reduced daytime activity support physical and cognitive recovery."
+
+        # General knowledge-layer lookup from concept_facts.json ("concept_functions")
+        c_funcs = getattr(getattr(self, "_mind", None), "concept_functions", {}) or {}
+        if re.search(r"\bwhy\b", blob) and c_funcs:
+            for term, func_desc in c_funcs.items():
+                if re.search(rf"\b{re.escape(term)}\b", blob):
+                    if term == "sunglasses" and "indoor" in blob:
+                        self.recent_context = []
+                        return (
+                            f"**Normally sunglasses are meant to {func_desc} outdoors**, so wearing them indoors is unusual "
+                            "unless someone has light sensitivity, dilated eyes, or wears them for style."
+                        )
+                    self.recent_context = []
+                    return f"**To {func_desc}** — that is the primary purpose of {term}."
 
         return None
 

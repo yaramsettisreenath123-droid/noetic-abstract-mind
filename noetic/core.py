@@ -236,6 +236,9 @@ class NoeticMind:
         self.question_type_detector = QuestionTypeDetector()
         self.last_question_type: Any = None
         self.cognitive_architecture = CognitiveArchitecture(self)
+        self.semantic_categories: Dict[str, str] = {}
+        self.concept_functions: Dict[str, str] = {}
+        self.concept_properties: Dict[str, Dict[str, Any]] = {}
         self.concept_facts: Dict[str, List[str]] = self._load_concept_facts()
         self.abstract_thinking = {
             "analogy": self.analogy,
@@ -281,7 +284,7 @@ class NoeticMind:
         self._train_ppmi_space()
 
     def _load_concept_facts(self) -> Dict[str, List[str]]:
-        """Load editable general concept facts from noetic/data/concept_facts.json."""
+        """Load editable general concept facts, categories, functions, and properties."""
         import json
         from pathlib import Path
         path = Path(__file__).resolve().parent / "data" / "concept_facts.json"
@@ -290,13 +293,30 @@ class NoeticMind:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                if isinstance(data.get("semantic_categories"), dict):
+                    self.semantic_categories = {str(k).lower(): str(v).lower() for k, v in data["semantic_categories"].items()}
+                if isinstance(data.get("concept_functions"), dict):
+                    self.concept_functions = {str(k).lower(): str(v) for k, v in data["concept_functions"].items()}
+                if isinstance(data.get("concept_properties"), dict):
+                    self.concept_properties = {str(k).lower(): dict(v) for k, v in data["concept_properties"].items() if isinstance(v, dict)}
                 return {str(k).lower(): [str(x) for x in v if str(x).strip()] for k, v in data.items() if isinstance(v, list)}
         except Exception:
             pass
         return {}
 
+    def format_debug_routing(self) -> str:
+        """Return visible Question Type, Subsystem, and Confidence for debug inspection."""
+        qt = getattr(self, "last_question_type", None)
+        q_name = getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL"
+        tr = self.prompt_first_pipeline.last_trace if hasattr(self, "prompt_first_pipeline") else None
+        sub = getattr(tr, "selected_subsystem", None) or (getattr(qt, "recommended_subsystem", "NaturalLanguageCortex") if qt is not None else "NaturalLanguageCortex")
+        conf = getattr(self, "last_confidence", None)
+        if conf is None:
+            conf = getattr(qt, "confidence", 0.5) if qt is not None else 0.5
+        return f"Question Type: {q_name}\nSubsystem: {sub}\nConfidence: {float(conf):.2f}"
+
     def answer_concept_question(self, query: str) -> Optional[str]:
-        """Combine stored concept facts from concept_facts.json to answer general concept questions."""
+        """Combine stored concept facts and apply rules to answer concept questions."""
         if not getattr(self, "concept_facts", None):
             return None
         q = (query or "").strip()
@@ -306,7 +326,6 @@ class NoeticMind:
             low,
         ):
             return None
-        # Only engage when the question explicitly references at least one concept domain
         domain_aliases = {
             "models": ("model", "models"),
             "beliefs": ("belief", "beliefs"),
@@ -321,6 +340,18 @@ class NoeticMind:
         ]
         if not matched_cats:
             return None
+
+        # Concept -> Rule Application -> Action Answer (instead of raw definition dump)
+        if re.search(r"\b(?:what\s+should|ought\s+to)\b", low) and re.search(r"\b(?:contradict|conflict|disprove|refute)\b", low):
+            if "evidence" in matched_cats and ("beliefs" in matched_cats or "models" in matched_cats):
+                target_obj = "model" if "models" in matched_cats and "beliefs" not in matched_cats else "belief"
+                self._last_core_source = "concept_knowledge_combiner"
+                self.last_reasoning_trace = [f"concept_rule_application:{','.join(matched_cats)}"]
+                return (
+                    f"**Revise or update the {target_obj}** to align with the stronger evidence — "
+                    f"rational agents update unverified {target_obj}s rather than ignoring repeated contradicting evidence."
+                )
+
         q_words = {
             w for w in re.findall(r"[a-z]{4,}", low)
             if w not in {"what", "when", "where", "which", "that", "this", "with", "from", "about", "between", "difference", "explain", "compare", "does"}

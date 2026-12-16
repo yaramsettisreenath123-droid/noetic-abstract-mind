@@ -1659,6 +1659,34 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_prot = m.converse("Why do cyclists wear helmets?")
         self.assertIn("safety", r_prot.lower(), r_prot)
 
+    def test_knowledge_layer_concept_rule_cleanup_and_debug_visibility(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Concept-to-Answer rule application ("Revise or update")
+        r_rev = m.converse("If new evidence repeatedly contradicts a model, what should a rational agent do?")
+        self.assertTrue("revise" in r_rev.lower() or "update" in r_rev.lower(), r_rev)
+
+        # 2. Semantic categories from editable concept_facts.json
+        r_cat = m.converse("Which does not belong: Car, Truck, Bread, Bus?")
+        self.assertIn("bread", r_cat.lower(), r_cat)
+
+        # 3. Concept properties (abstract vs physical)
+        r_prop = m.converse("What is more abstract: justice or cup?")
+        self.assertIn("justice", r_prop.lower(), r_prop)
+        self.assertIn("abstract", r_prop.lower(), r_prop)
+
+        # 4. Concept functions from concept_facts.json + debug visibility
+        r_fn = m.converse("Why do people use locks?")
+        self.assertIn("unauthorized", r_fn.lower(), r_fn)
+        dbg = m.format_debug_routing()
+        self.assertIn("Question Type:", dbg)
+        self.assertIn("Subsystem:", dbg)
+        self.assertIn("Confidence:", dbg)
+
+        # 5. Output cleanup strips leaked internal UI/debug lines
+        cleaned = m.verbalizer.clean_final_output("Ingest Data\nParse Code\nReasoning Trace: internal\n**Yes** — valid.")
+        self.assertEqual(cleaned, "**Yes** — valid.")
+
 
 if __name__ == "__main__":
     unittest.main()

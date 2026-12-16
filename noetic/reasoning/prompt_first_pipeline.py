@@ -408,11 +408,18 @@ class PromptFirstPipeline:
                 )
             )
         )
+        is_prompt_derived = bool(
+            qtype_res is not None
+            and qtype_res.question_type != "GENERAL"
+            and selected_sub != "ThoughtToAnswerPipeline"
+            and not final_out.lstrip().lower().startswith(("i don't know", "don't have enough verified"))
+        )
         if (
             sec.lane != "CODE_OR_SANDBOX"
             and not is_grounded_followup
             and not is_dedicated_reasoning
             and not is_reasoned_answer
+            and not is_prompt_derived
             and getattr(mind, "_last_core_source", "") not in {
                 "structured_user_facts",
                 "system_clock",
@@ -598,6 +605,8 @@ class PromptFirstPipeline:
         if hasattr(mind, "response_generator") and hasattr(mind.response_generator, "adapt_to_user_style"):
             u_style = (getattr(getattr(mind, "language", None), "dialogue_state", {}) or {}).get("user_style", "balanced")
             final_out = mind.response_generator.adapt_to_user_style(final_out, style=u_style)
+        if hasattr(mind, "verbalizer") and hasattr(mind.verbalizer, "clean_final_output"):
+            final_out = mind.verbalizer.clean_final_output(final_out)
         if getattr(mind, "task_context_path", None):
             mind.save_active_context(mind.task_context_path)
 
