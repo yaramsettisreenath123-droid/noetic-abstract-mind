@@ -13,23 +13,32 @@ from typing import Any, Dict, List
 
 
 COGNITIVE_FLOW_STAGES: tuple = (
-    "INPUT",
     "UNDERSTANDING",
     "FACT_EXTRACTION",
-    "STATE_CONSTRUCTION",
-    "STATE_TRANSITION_ENGINE",
-    "REASONING_OPERATORS",
+    "KNOWLEDGE_LAYER",
+    "TRANSITION_RULE_ENGINE",
+    "STATE_UPDATE",
+    "CORE_REASONING_LOOP",
+    "META_REASONER",
     "CRITIC",
-    "META_COGNITION",
     "OUTPUT",
 )
 
 KNOWLEDGE_LAYER_COMPONENTS: tuple = (
-    "World State",
-    "Belief State",
-    "Concepts",
     "Entities",
+    "Concepts",
+    "Beliefs",
     "Events",
+)
+
+TRANSITION_RULES: tuple = (
+    "MOVE",
+    "ACQUIRE",
+    "LOSE",
+    "SPEND",
+    "OBSERVE",
+    "TRANSFER",
+    "BELIEF_UPDATE",
 )
 
 CORE_REASONING_OPERATORS: tuple = (
@@ -184,7 +193,8 @@ class StateTransitionEngine:
                     beliefs[k]["confidence"] = 0.1
                     beliefs[k]["status"] = "revised_needed"
                     contradictions.append({"key": k, "belief": v, "observation": f"!={v}", "action": "update belief"})
-                trace.append(f"Event{step_idx}: OBSERVE({k}!={v}) -> State{step_idx}: {_snap_state()}")
+                    events.append({"type": "BELIEF_UPDATE", "key": k, "confidence": 0.1, "status": "revised_needed"})
+                trace.append(f"Event{step_idx}: OBSERVE({k}!={v}) -> BELIEF_UPDATE({k}, conf=0.1) -> State{step_idx}: {_snap_state()}")
                 continue
 
             # PLAN: "<Agent> plans to give away/buy <N> [<item>]"
@@ -256,9 +266,9 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: ACQUIRE({ag}, +{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # LOSE: "[Agent] gives away/loses/spends/eats/uses/drops/sells <N> [<item>]"
+            # SPEND / LOSE: "[Agent] spends/gives away/loses/eats/uses/drops/sells <N> [<item>]"
             m_lose = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?:gives?\s+away|gave\s+away|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             )
@@ -266,17 +276,19 @@ class StateTransitionEngine:
                 ag = (m_lose.group(1) or last_agent or "agent").strip().lower()
                 if ag in ("he", "she", "they") and last_agent:
                     ag = last_agent
-                qty = self._to_num(m_lose.group(2))
-                it_raw = m_lose.group(3) or last_item_plural or last_item or "item"
+                v_low = m_lose.group("verb").lower()
+                ev_type = "SPEND" if v_low.startswith("spend") or v_low == "spent" else "LOSE"
+                qty = self._to_num(m_lose.group(3))
+                it_raw = m_lose.group(4) or last_item_plural or last_item or "item"
                 it = self._norm_item(it_raw)
                 if qty is not None:
                     quantities[(ag, it)] = quantities.get((ag, it), 0.0) - qty
                     last_agent, last_item = ag, it
-                    if m_lose.group(3):
-                        last_item_plural = m_lose.group(3).lower()
+                    if m_lose.group(4):
+                        last_item_plural = m_lose.group(4).lower()
                     step_idx += 1
-                    events.append({"type": "LOSE", "agent": ag, "qty": qty, "item": it})
-                    trace.append(f"Event{step_idx}: LOSE({ag}, -{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    events.append({"type": ev_type, "agent": ag, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: {ev_type}({ag}, -{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
                     continue
 
             # TRANSFER: "<A> gives/passes/hands <N> <item> to <B>"
@@ -678,11 +690,6 @@ class CognitiveArchitecture:
                 pass
         self.last_flow_trace = [
             {
-                "stage": "INPUT",
-                "components": ["ControlFlowSecurityGate", "PromptDecomposer"],
-                "active": True,
-            },
-            {
                 "stage": "UNDERSTANDING",
                 "components": ["QuestionTypeDetector", "SemanticFrameExtractor", "SemanticTaskInterpreter", "NaturalLanguageCortex"],
                 "active": True,
@@ -693,33 +700,39 @@ class CognitiveArchitecture:
                 "active": True,
             },
             {
-                "stage": "STATE_CONSTRUCTION",
+                "stage": "KNOWLEDGE_LAYER",
                 "sub_stores": list(KNOWLEDGE_LAYER_COMPONENTS),
-                "components": ["WorldStateModel", "BeliefStore", "WorkingContext"],
+                "components": ["WorldStateModel", "BeliefStore", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer"],
                 "active": True,
             },
             {
-                "stage": "STATE_TRANSITION_ENGINE",
+                "stage": "TRANSITION_RULE_ENGINE",
+                "rules": list(TRANSITION_RULES),
                 "transition": ste_res,
                 "components": ["StateTransitionEngine", "SimulationWorld", "FalseBeliefSolver", "CausalReasoningEngine"],
                 "active": True,
             },
             {
-                "stage": "REASONING_OPERATORS",
+                "stage": "STATE_UPDATE",
+                "components": ["WorldStateModel", "BeliefStore", "WorkingContext"],
+                "active": True,
+            },
+            {
+                "stage": "CORE_REASONING_LOOP",
                 "active_operator": active_op,
                 "operators": list(CORE_REASONING_OPERATORS),
                 "components": ["ExecutiveController", "HypotheticalHybridCore", "ConflictResolutionHierarchy"],
                 "active": True,
             },
             {
-                "stage": "CRITIC",
-                "components": ["AnswerCritic", "CognitiveCritic", "FormalStateVerifier", "SelfAwarenessEngine"],
+                "stage": "META_REASONER",
+                "evaluation": mcl_res,
+                "components": ["MetaCognitionLayer", "MetacognitiveMonitor", "SelfAwarenessEngine"],
                 "active": True,
             },
             {
-                "stage": "META_COGNITION",
-                "evaluation": mcl_res,
-                "components": ["MetaCognitionLayer", "MetacognitiveMonitor", "SelfAwarenessEngine"],
+                "stage": "CRITIC",
+                "components": ["AnswerCritic", "CognitiveCritic", "FormalStateVerifier"],
                 "active": True,
             },
             {
@@ -734,6 +747,7 @@ class CognitiveArchitecture:
             "active_operator": active_op,
             "operators": list(CORE_REASONING_OPERATORS),
             "knowledge_layer": list(KNOWLEDGE_LAYER_COMPONENTS),
+            "transition_rules": list(TRANSITION_RULES),
             "state_transition": ste_res,
             "meta_cognition": mcl_res,
             "flow_stages": list(COGNITIVE_FLOW_STAGES),

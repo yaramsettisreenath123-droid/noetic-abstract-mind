@@ -1423,14 +1423,14 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("flow_stages"),
             [
-                "INPUT",
                 "UNDERSTANDING",
                 "FACT_EXTRACTION",
-                "STATE_CONSTRUCTION",
-                "STATE_TRANSITION_ENGINE",
-                "REASONING_OPERATORS",
+                "KNOWLEDGE_LAYER",
+                "TRANSITION_RULE_ENGINE",
+                "STATE_UPDATE",
+                "CORE_REASONING_LOOP",
+                "META_REASONER",
                 "CRITIC",
-                "META_COGNITION",
                 "OUTPUT",
             ],
         )
@@ -1440,7 +1440,11 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("meta_cognition_layer", m.cognitive_architecture_map())
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("knowledge_layer"),
-            ["World State", "Belief State", "Concepts", "Entities", "Events"],
+            ["Entities", "Concepts", "Beliefs", "Events"],
+        )
+        self.assertEqual(
+            m.cognitive_architecture.last_cycle_report.get("transition_rules"),
+            ["MOVE", "ACQUIRE", "LOSE", "SPEND", "OBSERVE", "TRANSFER", "BELIEF_UPDATE"],
         )
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("operators"),
@@ -1739,9 +1743,12 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertFalse(mc["accepted"])
         self.assertEqual(mc["retry_mode"], "action_rule")
 
-        # 5. Typed MOVE event extraction
+        # 5. Typed MOVE and SPEND events
         m.state_transition_engine.execute_transitions("Neha puts ring in PouchA. Neha moves ring to PouchB.")
         self.assertTrue(any("MOVE(object=ring" in ln for ln in m.state_transition_engine.internal_trace))
+        r_sp = m.converse("Rohan has 12 tokens. Rohan spends 5. ?")
+        self.assertIn("7", r_sp, r_sp)
+        self.assertTrue(any("SPEND(" in ln for ln in m.state_transition_engine.internal_trace))
 
 
 if __name__ == "__main__":
