@@ -306,7 +306,11 @@ class PromptFirstPipeline:
         stages.append("prompt_first_reasoning_or_fallback")
 
         # Stage 5b: Meta Reasoner pre-Critic check (Did I answer? Definition vs Action? Refusal?)
-        if getattr(mind, "meta_cognition_layer", None) is not None and hasattr(mind.meta_cognition_layer, "meta_check"):
+        if (
+            getattr(mind, "meta_cognition_layer", None) is not None
+            and hasattr(mind.meta_cognition_layer, "meta_check")
+            and getattr(mind, "_last_core_source", "") not in {"single_line_batch", "multiline_sequential"}
+        ):
             meta_chk = mind.meta_cognition_layer.meta_check(text, candidate or "")
             if not meta_chk.get("accepted", True):
                 retry_mode = meta_chk.get("retry_mode")

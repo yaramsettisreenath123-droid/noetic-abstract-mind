@@ -1750,6 +1750,17 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("7", r_sp, r_sp)
         self.assertTrue(any("SPEND(" in ln for ln in m.state_transition_engine.internal_trace))
 
+        # 6. Currency ($), TRANSFER + "more <item>", NL belief revision, and single-line batch
+        r_batch7 = m.converse(
+            "1. Priya has $30. She spends $8. Then earns $15. How much money does she have?  "
+            "2. I believe my badge is on the shelf. I look and it is not there. I then find it in my coat. What should happen to my belief?  "
+            "3. Kabir has 9 pens. He gives 2 pens to Tara. Then buys 4 more pens. How many pens does Kabir have?"
+        )
+        self.assertIn("$37", r_batch7, r_batch7)
+        self.assertTrue("revise" in r_batch7.lower() or "update" in r_batch7.lower(), r_batch7)
+        self.assertIn("coat", r_batch7.lower(), r_batch7)
+        self.assertIn("11", r_batch7, r_batch7)
+
 
 if __name__ == "__main__":
     unittest.main()

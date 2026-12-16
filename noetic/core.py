@@ -1084,7 +1084,7 @@ class NoeticMind:
             return adv_math_res["answer"]
 
         # State Transition Engine (State + Typed Events -> Updated State + Operator Cooperation)
-        if hasattr(self, "state_transition_engine") and selected_subsystem != "BatchItem":
+        if hasattr(self, "state_transition_engine"):
             ste_out = self.state_transition_engine.execute_transitions(raw)
             if ste_out and ste_out.get("answer"):
                 self._submit_core_response(ste_out["answer"], "state_transition_engine", 0.96)
