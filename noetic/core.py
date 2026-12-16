@@ -241,6 +241,7 @@ class NoeticMind:
         self.semantic_categories: Dict[str, str] = {}
         self.concept_functions: Dict[str, str] = {}
         self.concept_properties: Dict[str, Dict[str, Any]] = {}
+        self.commonsense_goals: List[Dict[str, Any]] = []
         self.concept_facts: Dict[str, List[str]] = self._load_concept_facts()
         self.abstract_thinking = {
             "analogy": self.analogy,
@@ -301,6 +302,8 @@ class NoeticMind:
                     self.concept_functions = {str(k).lower(): str(v) for k, v in data["concept_functions"].items()}
                 if isinstance(data.get("concept_properties"), dict):
                     self.concept_properties = {str(k).lower(): dict(v) for k, v in data["concept_properties"].items() if isinstance(v, dict)}
+                if isinstance(data.get("commonsense_goals"), list):
+                    self.commonsense_goals = [dict(g) for g in data["commonsense_goals"] if isinstance(g, dict)]
                 return {str(k).lower(): [str(x) for x in v if str(x).strip()] for k, v in data.items() if isinstance(v, list)}
         except Exception:
             pass

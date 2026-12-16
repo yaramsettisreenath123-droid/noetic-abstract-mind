@@ -1722,8 +1722,8 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("7", r_qty, r_qty)
         self.assertNotIn("State0:", r_qty)
         self.assertTrue(any(ln.startswith("State0:") for ln in m.state_transition_engine.internal_trace))
-        self.assertTrue(any("ACQUIRE(" in ln for ln in m.state_transition_engine.internal_trace))
-        self.assertTrue(any("LOSE(" in ln for ln in m.state_transition_engine.internal_trace))
+        self.assertTrue(any("ADD(" in ln or "ACQUIRE(" in ln for ln in m.state_transition_engine.internal_trace))
+        self.assertTrue(any("SUBTRACT(" in ln or "LOSE(" in ln for ln in m.state_transition_engine.internal_trace))
 
         # 2. Belief revision + confidence drop on conflict
         r_rev = m.converse("Belief: juice=pantry. Observation: juice!=pantry. What should happen to the belief?")
@@ -1748,7 +1748,7 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(any("MOVE(object=ring" in ln for ln in m.state_transition_engine.internal_trace))
         r_sp = m.converse("Rohan has 12 tokens. Rohan spends 5. ?")
         self.assertIn("7", r_sp, r_sp)
-        self.assertTrue(any("SPEND(" in ln for ln in m.state_transition_engine.internal_trace))
+        self.assertTrue(any("SUBTRACT(" in ln or "SPEND(" in ln for ln in m.state_transition_engine.internal_trace))
 
         # 6. Currency ($), TRANSFER + "more <item>", NL belief revision, and single-line batch
         r_batch7 = m.converse(
@@ -1783,6 +1783,36 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         # 3. Output Leakage Cleanup removes standalone UI/debug/trace lines
         dirty = "Ingest Data\nParse Code\nSymPy\nZ3\nState0: empty\nDebug State: x=1\n**13** — final answer."
         self.assertEqual(m.verbalizer.clean_final_output(dirty), "**13** — final answer.")
+
+    def test_universal_state_belief_agents_meta2_and_goal_layer(self):
+        m = NoeticMind(test_mode=True)
+
+        # Phase 1 & 3: Universal State Update + Non-human Agents (Robot/System) + numbers > 20
+        r_sys = m.converse("The system has 50 points. Loses 15. Gains 30. How many points?")
+        self.assertIn("65", r_sys, r_sys)
+
+        r_sh = m.converse("Maya has 10 notebooks. Gives 4. Buys 3. How many notebooks?")
+        self.assertIn("9", r_sh, r_sh)
+
+        # Phase 2: Universal Belief Revision across shorthand & NL
+        r_bel = m.converse("Wallet in car. Checks car, empty. Found in coat. What should happen to the belief?")
+        self.assertTrue("revise" in r_bel.lower() or "update" in r_bel.lower(), r_bel)
+        self.assertIn("coat", r_bel.lower(), r_bel)
+
+        # Phase 4: Future Simulation with "plan spend"
+        r_sim = m.converse("The robot has 50 dollars. Plan spend 20. How many dollars?")
+        self.assertIn("50", r_sim, r_sim)
+        self.assertIn("30", r_sim, r_sim)
+
+        # Phase 5: Meta-Reasoner 2.0 Rules 1, 2, 3
+        self.assertFalse(m.meta_cognition_layer.meta_check("How many coins left now?", "State0: empty")["accepted"])
+        self.assertFalse(m.meta_cognition_layer.meta_check("How many coins?", "No items remain.")["accepted"])
+
+        # Phase 6: Commonsense Goal Layer
+        self.assertIn("protection", m.converse("Why do animals seek shelter?").lower())
+        self.assertIn("preparation", m.converse("Why do students study?").lower())
+        self.assertIn("resource management", m.converse("Why do people save money?").lower())
+        self.assertIn("navigation", m.converse("Why do maps help travelers?").lower())
 
 
 if __name__ == "__main__":

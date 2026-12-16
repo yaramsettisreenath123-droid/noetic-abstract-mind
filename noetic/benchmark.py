@@ -156,3 +156,92 @@ class ProceduralBenchmarkSuite:
             "per_category": per_category,
             "failures": failures,
         }
+
+    def run_long_horizon_evaluation(self, mind: Any, seed: int = 42) -> Dict[str, Any]:
+        """Run 200-question Long-Horizon Evaluation (50 State Updates, 50 Belief Updates, 50 Future Sim, 50 Mixed)."""
+        r = random.Random(seed)
+        agents = ["Aarav", "Bhavna", "The robot", "The system", "The truck", "The squirrel"]
+        items = ["apples", "books", "points", "coins", "tokens", "packets", "boxes", "nuts"]
+        locs = ["Room A", "Room B", "Room C", "Drawer", "Locker", "Shelf", "Pouch", "Garage"]
+
+        cases: List[Dict[str, Any]] = []
+        # 50 State Updates
+        for _ in range(50):
+            ag = r.choice(agents)
+            it = r.choice(items)
+            v0 = r.randint(15, 60)
+            v1 = r.randint(2, 12)
+            v2 = r.randint(3, 15)
+            ans = v0 - v1 + v2
+            cases.append({
+                "category": "state_updates",
+                "prompt": f"{ag} has {v0} {it}. Gives {v1}. Buys {v2}. How many {it}?",
+                "expect_any": [str(ans)],
+            })
+        # 50 Belief Updates
+        for _ in range(50):
+            ag = r.choice(["Aarav", "Bhavna", "The robot", "The drone"])
+            obj = r.choice(["wallet", "charger", "badge", "parcel", "key"])
+            l1, l2 = r.sample(locs, 2)
+            cases.append({
+                "category": "belief_updates",
+                "prompt": f"{ag} believes the {obj} is in {l1}. Checks {l1} and it is not there. Finds it in {l2}. What should happen to the belief?",
+                "expect_any": [l2.lower(), "revise", "update"],
+            })
+        # 50 Planning / Future Simulation
+        for _ in range(50):
+            ag = r.choice(agents)
+            v0 = r.randint(30, 90)
+            v1 = r.randint(5, 25)
+            ans = v0 - v1
+            cases.append({
+                "category": "future_simulation",
+                "prompt": f"{ag} has {v0} dollars. Plan spend {v1}. How many dollars?",
+                "expect_any": [str(ans)],
+            })
+        # 50 Mixed Multi-Step Reasoning (Transfer + Acquire + Goal)
+        for i in range(50):
+            if i % 2 == 0:
+                a1, a2 = r.sample(self._NAMES, 2)
+                it = r.choice(items)
+                v0 = r.randint(10, 30)
+                v1 = r.randint(2, 8)
+                v2 = r.randint(2, 9)
+                ans = v0 - v1 + v2
+                cases.append({
+                    "category": "mixed_multi_step",
+                    "prompt": f"{a1} has {v0} {it}. Gives {v1} {it} to {a2}. Buys {v2} more {it}. How many {it} does {a1} have?",
+                    "expect_any": [str(ans)],
+                })
+            else:
+                q_goal, exp = r.choice([
+                    ("Why do animals seek shelter?", "protection"),
+                    ("Why do students study?", "preparation"),
+                    ("Why do people save money?", "resource management"),
+                    ("Why do maps help travelers?", "navigation"),
+                ])
+                cases.append({"category": "mixed_multi_step", "prompt": q_goal, "expect_any": [exp]})
+
+        passed = 0
+        per_cat: Dict[str, Dict[str, Any]] = {}
+        failures: List[Dict[str, Any]] = []
+        for c in cases:
+            cat = c["category"]
+            per_cat.setdefault(cat, {"passed": 0, "total": 0})
+            per_cat[cat]["total"] += 1
+            out = str(mind.converse(c["prompt"]) or "")
+            low = out.lower()
+            if any(tok in low for tok in c["expect_any"]):
+                passed += 1
+                per_cat[cat]["passed"] += 1
+            else:
+                failures.append({"category": cat, "prompt": c["prompt"], "output": out[:180]})
+        for cat, st in per_cat.items():
+            st["accuracy_pct"] = round(100.0 * st["passed"] / st["total"], 1)
+        return {
+            "total": len(cases),
+            "passed": passed,
+            "accuracy_pct": round(100.0 * passed / len(cases), 1),
+            "per_category": per_cat,
+            "failures": failures[:10],
+        }

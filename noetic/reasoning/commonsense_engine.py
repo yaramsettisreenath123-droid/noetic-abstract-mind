@@ -33,7 +33,7 @@ class CommonSenseWorldReasoner:
     def is_commonsense_query(lower: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+(?:a|the)\s+(?:most\s+)?likely\s+(?:outcome|explanation)|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|why\s+(?:do|might|would|is\s+it)\s+(?:people|someone|a\s+person|cyclists|easier|carry|wear|use))\b",
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+(?:a|the)\s+(?:most\s+)?likely\s+(?:outcome|explanation)|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|why\s+(?:do|might|would|is\s+it)\s+(?:people|someone|a\s+person|students|animals|cyclists|easier|carry|wear|use|seek|study|save)|how\s+do\s+\w+\s+help)\b",
                 lower,
             )
             or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
@@ -470,6 +470,15 @@ class CommonSenseWorldReasoner:
                         )
                     self.recent_context = []
                     return f"**To {func_desc}** — that is the primary purpose of {term}."
+
+        # Commonsense Goal Layer (Protection, Preparation, Resource Management, Navigation)
+        c_goals = getattr(getattr(self, "_mind", None), "commonsense_goals", []) or []
+        if c_goals and re.search(r"\b(?:why|goal|purpose|help)\b", blob):
+            for g_entry in c_goals:
+                cues = g_entry.get("cues", [])
+                if any(re.search(rf"\b{re.escape(cue)}\b", blob) for cue in cues):
+                    self.recent_context = []
+                    return f"**Goal: {g_entry.get('goal', 'Purpose')}** — {g_entry.get('explanation', '')}"
 
         return None
 

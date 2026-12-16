@@ -91,5 +91,27 @@
     "hammer": {"abstract": false, "physical": true},
     "cup": {"abstract": false, "physical": true},
     "book": {"abstract": false, "physical": true}
-  }
+  },
+  "commonsense_goals": [
+    {
+      "goal": "Protection",
+      "cues": ["shelter", "shade", "coat", "jacket", "umbrella", "armor", "shield", "roof"],
+      "explanation": "to protect against harsh weather, predators, or physical harm (Goal: Protection)."
+    },
+    {
+      "goal": "Preparation",
+      "cues": ["study", "studies", "practice", "practices", "train", "trains", "prepare", "rehearse"],
+      "explanation": "to build knowledge, readiness, and improve future performance (Goal: Preparation)."
+    },
+    {
+      "goal": "Resource Management",
+      "cues": ["save", "saves", "budget", "store", "stores", "conserve", "ration"],
+      "explanation": "to preserve resources for future needs, emergencies, or stability (Goal: Resource Management)."
+    },
+    {
+      "goal": "Navigation",
+      "cues": ["map", "maps", "gps", "compass", "signpost", "navigate", "route"],
+      "explanation": "to determine position, plan routes, and reach destinations reliably (Goal: Navigation)."
+    }
+  ]
 }

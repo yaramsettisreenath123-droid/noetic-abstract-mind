@@ -9,7 +9,15 @@ Connects every subsystem across 8 formal cognitive layers to:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+
+@dataclass
+class QuantityState:
+    entity: str
+    property: str
+    value: float
 
 
 COGNITIVE_FLOW_STAGES: tuple = (
@@ -104,7 +112,10 @@ class StateTransitionEngine:
     _NUM_WORDS: Dict[str, int] = {
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-        "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20,
+        "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+        "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+        "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+        "eighty": 80, "ninety": 90, "hundred": 100,
     }
 
     def __init__(self, core: Any) -> None:
@@ -164,32 +175,46 @@ class StateTransitionEngine:
 
         trace.append(f"State0: {_snap_state()}")
 
-        num_tok = r"(?:\$?\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
-        ag_tok = r"(?!(?:Then|Later|Next|Afterwards|Now)\b)([A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey|[Ii]t|I)"
+        num_tok = r"(?:\$?\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
+        # Generalized Agent: Human, Robot, Software/System, Vehicle, Character, Animal, or Pronouns
+        _gen_ag = (
+            r"(?:(?:[Tt]he|[Aa]n?)\s+(?:robot|system|server|program|agent|drone|vehicle|car|truck|bus|ship|"
+            r"character|hero|player|student|worker|person|animal|dog|cat|bird|squirrel)|"
+            r"[A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey|[Ii]t|I)"
+        )
+        ag_tok = rf"(?!(?:Then|Later|Next|Afterwards|Now|If|Suppose|Plan)\b)({_gen_ag})"
         currency_used: Dict[tuple, str] = {}
         new_findings: List[str] = []
+
+        def _norm_ag(raw_ag: Optional[str]) -> str:
+            a = re.sub(r"^(?:the|a|an)\s+", "", (raw_ag or last_agent or "agent").strip(), flags=re.IGNORECASE).lower()
+            if a in ("he", "she", "they", "it") and last_agent:
+                return last_agent
+            return a or "agent"
 
         for raw_sent in sents:
             sent = re.sub(r"^(?:then|later|next|afterwards|subsequently|now)\s*,?\s+", "", raw_sent.strip(), flags=re.IGNORECASE)
             s_low = sent.lower().strip()
 
-            # FUTURE / HYPOTHETICAL / PLAN: "If <Agent> buys/gives away/spends <N> [<item>]" (may share a sentence with "how many ...?")
+            # FUTURE / HYPOTHETICAL / PLAN: "If <Agent> ..." or "plan spend 20" or "<Agent> plans to ..."
             m_fut = re.search(
-                rf"^(?:if|suppose|what\s+if)\s+{ag_tok}\s+(buys?|bought|gets?|finds?|gives?\s+away|spends?|loses?)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"^(?:if|suppose|what\s+if)\s+{ag_tok}\s+(buys?|bought|gets?|finds?|gives?\s+away|gives?|spends?|loses?|uses?|allocates?|adds?|earns?)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            ) or re.search(
+                rf"\b(?:{ag_tok}\s+)?plans?(?:\s+to)?\s+(give\s+away|give|donate|spend|lose|buy|get|acquire|earn|add|use)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             )
             if m_fut:
-                ag = (m_fut.group(1) or last_agent or "agent").strip().lower()
-                if ag in ("he", "she", "they", "it") and last_agent:
-                    ag = last_agent
+                ag = _norm_ag(m_fut.group(1))
                 act = m_fut.group(2).lower()
                 raw_n = m_fut.group(3)
                 qty = self._to_num(raw_n)
                 it_raw = m_fut.group(4) or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
                 it = self._norm_item(it_raw)
                 if qty is not None:
-                    delta = -qty if any(w in act for w in ("give", "donate", "spend", "lose")) else qty
+                    delta = -qty if any(w in act for w in ("give", "donate", "spend", "lose", "use")) else qty
                     planned_deltas[(ag, it)] = planned_deltas.get((ag, it), 0.0) + delta
                     if raw_n.startswith("$"):
                         currency_used[(ag, it)] = "$"
@@ -229,23 +254,27 @@ class StateTransitionEngine:
                 trace.append(f"Event{step_idx}: OBSERVE({k}!={v}) -> BELIEF_UPDATE({k}, conf=0.1) -> State{step_idx}: {_snap_state()}")
                 continue
 
-            # Natural-language BELIEVE: "I believe my keys are on the desk." / "A robot believes the station is in Room A."
+            # Universal BELIEF: "<Agent> believes/thinks/assumes ..." OR shorthand "<Obj> in/on/at <Loc>"
             m_nl_bel = re.match(
-                r"^(?:i|a\s+[a-z]+|the\s+[a-z]+|[A-Z][a-z]+)\s+(?:believe|believes|think|thinks|assume|assumes)\s+(?:that\s+)?(.+?)[.!]*$",
+                rf"^{_gen_ag}\s+(?:believe|believes|think|thinks|assume|assumes|thought)\s+(?:that\s+)?(.+?)[.!]*$",
+                sent,
+                re.IGNORECASE,
+            ) or re.match(
+                r"^(?:the\s+|my\s+|a\s+)?([a-z0-9 _-]{2,25}?)\s+(?:is\s+)?(?:in|on|at)\s+(?:the\s+|a\s+|my\s+)?([A-Za-z0-9 _-]{1,25})[.!]*$",
                 sent,
                 re.IGNORECASE,
             )
-            if m_nl_bel:
-                claim_txt = m_nl_bel.group(1).strip()
+            if m_nl_bel and not re.search(r"\b(?:not\s+there|isn'?t|aren'?t|empty|locked|closed|found)\b", s_low):
+                claim_txt = m_nl_bel.group(1).strip() if len(m_nl_bel.groups()) == 1 else f"{m_nl_bel.group(1).strip()} in {m_nl_bel.group(2).strip()}"
                 beliefs["nl_belief"] = {"value": claim_txt, "confidence": 0.7, "status": "active"}
                 step_idx += 1
                 events.append({"type": "BELIEVE", "key": "nl_belief", "value": claim_txt})
                 trace.append(f"Event{step_idx}: BELIEVE({claim_txt}) -> State{step_idx}: {_snap_state()}")
                 continue
 
-            # Natural-language contradicting OBSERVE or new FIND: "I look and they are not there." / "The doors are locked." / "finds it in Room C."
+            # Universal CONTRADICTORY OBSERVATION -> UPDATE BELIEF
             if "nl_belief" in beliefs:
-                if re.search(r"\b(?:not\s+there|isn'?t\s+there|aren'?t\s+there|empty|locked|closed|shut)\b", s_low):
+                if re.search(r"\b(?:not\s+there|isn'?t\s+there|aren'?t\s+there|not\s+in|missing|empty|locked|closed|shut)\b", s_low):
                     b_val = beliefs["nl_belief"]["value"]
                     beliefs["nl_belief"]["confidence"] = 0.1
                     beliefs["nl_belief"]["status"] = "revised_needed"
@@ -255,82 +284,56 @@ class StateTransitionEngine:
                     events.append({"type": "BELIEF_UPDATE", "key": "nl_belief", "confidence": 0.1, "status": "revised_needed"})
                     trace.append(f"Event{step_idx}: OBSERVE({sent.rstrip('.!')}) -> BELIEF_UPDATE(conf=0.1) -> State{step_idx}: {_snap_state()}")
                     continue
-                m_find = re.search(r"\bfinds?\s+(?:it|them|the\s+[a-z0-9 _-]+?)\s+(?:in|at|on|inside)\s+(?:my\s+|the\s+|a\s+)?([A-Za-z0-9 _-]+?)[.!]*$", sent, re.IGNORECASE)
+                m_find = re.search(r"\bf(?:ound|inds?)\s+(?:(?:it|them|the\s+[a-z0-9 _-]+?)\s+)?(?:in|at|on|inside)\s+(?:my\s+|the\s+|a\s+)?([A-Za-z0-9 _-]+?)[.!]*$", sent, re.IGNORECASE)
                 if m_find:
                     new_loc = m_find.group(1).strip()
                     new_findings.append(new_loc)
+                    if not contradictions:
+                        contradictions.append({"key": "belief", "belief": beliefs["nl_belief"]["value"], "observation": f"found in {new_loc}", "action": "update belief"})
+                    beliefs["nl_belief"]["value"] = new_loc
+                    beliefs["nl_belief"]["confidence"] = 0.95
+                    beliefs["nl_belief"]["status"] = "updated"
                     step_idx += 1
                     events.append({"type": "OBSERVE", "found_at": new_loc})
-                    trace.append(f"Event{step_idx}: OBSERVE(found_at={new_loc}) -> State{step_idx}: {_snap_state()}")
+                    events.append({"type": "BELIEF_UPDATE", "key": "nl_belief", "value": new_loc, "confidence": 0.95})
+                    trace.append(f"Event{step_idx}: OBSERVE(found_at={new_loc}) -> BELIEF_UPDATE({new_loc}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # PLAN: "<Agent> plans to give away/buy <N> [<item>]"
-            m_plan = re.search(
-                rf"\b(?:{ag_tok}\s+)?plans?\s+to\s+(give\s+away|donate|spend|lose|buy|get|acquire)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
-                sent,
-                re.IGNORECASE,
-            )
-            if m_plan:
-                ag = (m_plan.group(1) or last_agent or "agent").strip().lower()
-                if ag in ("he", "she", "they", "it") and last_agent:
-                    ag = last_agent
-                act = m_plan.group(2).lower()
-                raw_n = m_plan.group(3)
-                qty = self._to_num(raw_n)
-                it_raw = m_plan.group(4) or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
-                it = self._norm_item(it_raw)
-                if qty is not None:
-                    delta = -qty if any(w in act for w in ("give", "donate", "spend", "lose")) else qty
-                    planned_deltas[(ag, it)] = planned_deltas.get((ag, it), 0.0) + delta
-                    if raw_n.startswith("$"):
-                        currency_used[(ag, it)] = "$"
-                    last_agent, last_item = ag, it
-                    if m_plan.group(4):
-                        last_item_plural = m_plan.group(4).lower()
-                    step_idx += 1
-                    events.append({"type": "PLAN", "agent": ag, "action": act, "qty": qty, "item": it})
-                    trace.append(f"Event{step_idx}: PLAN({ag}, {act}, {_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
-                    continue
-
-            # Initial possession: "<Agent> has/had <N> [<item>]"
+            # Initial possession: "<Agent> has/had/stores/allocates/carries <N> [<item>]"
             m_init = re.search(
-                rf"\b{ag_tok}\s+(?:has|had|owns|holds|starts?\s+with)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b{ag_tok}\s+(?:has|had|owns|holds|starts?\s+with|stores?|carries?|allocates?)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             )
             if m_init and (m_init.group(3) or m_init.group(2).startswith("$")):
-                ag = m_init.group(1).strip().lower()
-                if ag in ("he", "she", "they", "it") and last_agent:
-                    ag = last_agent
+                ag = _norm_ag(m_init.group(1))
                 raw_n = m_init.group(2)
                 qty = self._to_num(raw_n)
                 it_raw = m_init.group(3).lower() if m_init.group(3) else "dollars"
                 it = self._norm_item(it_raw)
                 if qty is not None:
-                    quantities[(ag, it)] = qty
+                    qs = QuantityState(entity=ag, property=it, value=qty)
+                    quantities[(qs.entity, qs.property)] = qs.value
                     if raw_n.startswith("$"):
                         currency_used[(ag, it)] = "$"
                     last_agent, last_item, last_item_plural = ag, it, it_raw
                     step_idx += 1
-                    events.append({"type": "ACQUIRE", "agent": ag, "qty": qty, "item": it, "initial": True})
+                    events.append({"type": "ADD", "agent": ag, "qty": qty, "item": it, "initial": True})
                     trace.append(f"Event{step_idx}: INIT({ag}.{it}={_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # TRANSFER: "<A> gives/passes/hands <N> <item> to <B>" (check BEFORE LOSE!)
+            # TRANSFER: "<A> gives/passes/hands/transfers <N> <item> to <B>"
             m_tr = re.search(
-                rf"\b{ag_tok}\s+(?:gives?|gave|passes?|passed|hands?|handed|sends?|sent)\s+({num_tok})\s+(?:more\s+)?([a-z][a-z0-9_-]*)\s+to\s+([A-Z][a-z]+)",
+                rf"\b{ag_tok}\s+(?:gives?|gave|passes?|passed|hands?|handed|sends?|sent|transfers?|transferred)\s+({num_tok})\s+(?:more\s+)?([a-z][a-z0-9_-]*)\s+to\s+{ag_tok}",
                 sent,
                 re.IGNORECASE,
             )
             if m_tr:
-                ag1 = m_tr.group(1).lower()
-                if ag1 in ("he", "she", "they", "it") and last_agent:
-                    ag1 = last_agent
-                raw_n = m_tr.group(2)
-                qty = self._to_num(raw_n)
+                ag1 = _norm_ag(m_tr.group(1))
+                qty = self._to_num(m_tr.group(2))
                 it_raw = m_tr.group(3).lower()
                 it = self._norm_item(it_raw)
-                ag2 = m_tr.group(4).lower()
+                ag2 = _norm_ag(m_tr.group(4))
                 if qty is not None:
                     quantities[(ag1, it)] = quantities.get((ag1, it), 0.0) - qty
                     quantities[(ag2, it)] = quantities.get((ag2, it), 0.0) + qty
@@ -340,58 +343,60 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: TRANSFER({ag1}->{ag2}, {_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # ACQUIRE: "[Agent] buys/gets/finds/receives/earns/picks up <N> [more] [<item>]"
+            # ADD: "[Agent] buys/gets/finds/receives/earns/adds/gains <N> [more] [<item>]" or "+N"
             m_acq = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?:buys?|bought|gets?|got|finds?|found|receives?|received|earns?|earned|picks?\s+up|adds?|added)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?:buys?|bought|gets?|got|finds?|found|receives?|received|earns?|earned|picks?\s+up|adds?|added|gains?|gained)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
-            )
+            ) or re.match(rf"^\+\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
             if m_acq:
-                ag = (m_acq.group(1) or last_agent or "agent").strip().lower()
-                if ag in ("he", "she", "they", "it") and last_agent:
-                    ag = last_agent
-                raw_n = m_acq.group(2)
+                if len(m_acq.groups()) == 2:
+                    ag = _norm_ag(None)
+                    raw_n, g_item = m_acq.group(1), m_acq.group(2)
+                else:
+                    ag = _norm_ag(m_acq.group(1))
+                    raw_n, g_item = m_acq.group(2), m_acq.group(3)
                 qty = self._to_num(raw_n)
-                it_raw = m_acq.group(3) or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
+                it_raw = g_item or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
                 it = self._norm_item(it_raw)
                 if qty is not None:
                     quantities[(ag, it)] = quantities.get((ag, it), 0.0) + qty
                     if raw_n.startswith("$"):
                         currency_used[(ag, it)] = "$"
                     last_agent, last_item = ag, it
-                    if m_acq.group(3):
-                        last_item_plural = m_acq.group(3).lower()
+                    if g_item:
+                        last_item_plural = g_item.lower()
                     step_idx += 1
-                    events.append({"type": "ACQUIRE", "agent": ag, "qty": qty, "item": it})
-                    trace.append(f"Event{step_idx}: ACQUIRE({ag}, +{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    events.append({"type": "ADD", "agent": ag, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: ADD({ag}, +{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # SPEND / LOSE: "[Agent] spends/gives away/loses/eats/uses/drops/sells <N> [more] [<item>]"
+            # SUBTRACT: "[Agent] gives [away]/loses/spends/eats/uses/drops/sells/removes <N> [more] [<item>]" or "-N"
             m_lose = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
-            )
+            ) or re.match(rf"^-\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
             if m_lose:
-                ag = (m_lose.group(1) or last_agent or "agent").strip().lower()
-                if ag in ("he", "she", "they", "it") and last_agent:
-                    ag = last_agent
-                v_low = m_lose.group("verb").lower()
-                ev_type = "SPEND" if v_low.startswith("spend") or v_low == "spent" else "LOSE"
-                raw_n = m_lose.group(3)
+                if len(m_lose.groups()) == 2:
+                    ag = _norm_ag(None)
+                    raw_n, g_item = m_lose.group(1), m_lose.group(2)
+                else:
+                    ag = _norm_ag(m_lose.group(1))
+                    raw_n, g_item = m_lose.group(3), m_lose.group(4)
                 qty = self._to_num(raw_n)
-                it_raw = m_lose.group(4) or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
+                it_raw = g_item or ("dollars" if raw_n.startswith("$") else None) or last_item_plural or last_item or "item"
                 it = self._norm_item(it_raw)
                 if qty is not None:
                     quantities[(ag, it)] = quantities.get((ag, it), 0.0) - qty
                     if raw_n.startswith("$"):
                         currency_used[(ag, it)] = "$"
                     last_agent, last_item = ag, it
-                    if m_lose.group(4):
-                        last_item_plural = m_lose.group(4).lower()
+                    if g_item:
+                        last_item_plural = g_item.lower()
                     step_idx += 1
-                    events.append({"type": ev_type, "agent": ag, "qty": qty, "item": it})
-                    trace.append(f"Event{step_idx}: {ev_type}({ag}, -{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
+                    events.append({"type": "SUBTRACT", "agent": ag, "qty": qty, "item": it})
+                    trace.append(f"Event{step_idx}: SUBTRACT({ag}, -{_fmt_q(qty)} {it}) -> State{step_idx}: {_snap_state()}")
                     continue
 
             # MOVE: "<Agent> moves/puts/places <obj> to/in/into/on <loc>"
@@ -508,12 +513,19 @@ class MetaCognitionLayer:
         q_low = (user_text or "").lower()
         r_low = (candidate_reply or "").lower()
 
+        # Rule 1: Question asks for ACTION, but candidate returned a DEFINITION -> REJECT
         asks_for_action = bool(re.search(r"\b(?:what\s+should|what\s+ought|what\s+must|how\s+should)\b", q_low))
         is_definition_dump = bool(
             re.match(r"^(?:a|an)\s+(?:belief|model|fact|opinion|analogy|evidence)\s+is\b", r_low.strip())
             and "revise" not in r_low
             and "update" not in r_low
         )
+        # Rule 2: Question asks for FINAL STATE, but answer leaks intermediate state -> REJECT
+        asks_final_state = bool(re.search(r"\b(?:how\s+many|how\s+much)\b.*\b(?:now|left|remain|final)\b|\bwhere\s+is\b.*\bnow\b", q_low))
+        shows_intermediate = bool(re.search(r"\bstate0\s*:", r_low))
+        # Rule 3: Question asks QUANTITY, but answer contains no quantity -> REJECT
+        asks_quantity = bool(re.search(r"\b(?:how\s+many|how\s+much)\b", q_low))
+        has_quantity = bool(re.search(r"\d", r_low))
         is_refusal = r_low.lstrip().startswith(
             ("i don't know", "i do not know", "don't have enough verified", "not enough verified")
         )
@@ -522,8 +534,22 @@ class MetaCognitionLayer:
             self.rejections_count += 1
             return {
                 "accepted": False,
-                "reason": "Question asks for ACTION, but candidate returned a DEFINITION.",
+                "reason": "Rule 1: Question asks for ACTION, but candidate returned a DEFINITION.",
                 "retry_mode": "action_rule",
+            }
+        if asks_final_state and shows_intermediate:
+            self.rejections_count += 1
+            return {
+                "accepted": False,
+                "reason": "Rule 2: Question asks for final state, but candidate showed intermediate state.",
+                "retry_mode": "state_transition",
+            }
+        if asks_quantity and not has_quantity:
+            self.rejections_count += 1
+            return {
+                "accepted": False,
+                "reason": "Rule 3: Question asks for a quantity, but candidate contains no quantity.",
+                "retry_mode": "state_transition",
             }
         if is_refusal:
             return {
