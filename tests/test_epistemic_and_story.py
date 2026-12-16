@@ -1424,12 +1424,15 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             m.cognitive_architecture.last_cycle_report.get("flow_stages"),
             [
                 "UNDERSTANDING_LAYER",
-                "UNIFIED_WORLD_MODEL",
-                "UNIFIED_BELIEF_MODEL",
+                "KNOWLEDGE_LAYER",
                 "CORE_REASONING_LOOP",
                 "CRITIC",
                 "OUTPUT",
             ],
+        )
+        self.assertEqual(
+            m.cognitive_architecture.last_cycle_report.get("knowledge_layer"),
+            ["World State", "Belief State", "Concepts", "Entities", "Events"],
         )
         self.assertEqual(
             m.cognitive_architecture.last_cycle_report.get("operators"),

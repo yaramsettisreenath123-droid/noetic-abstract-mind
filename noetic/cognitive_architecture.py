@@ -14,11 +14,18 @@ from typing import Any, Dict, List
 
 COGNITIVE_FLOW_STAGES: tuple = (
     "UNDERSTANDING_LAYER",
-    "UNIFIED_WORLD_MODEL",
-    "UNIFIED_BELIEF_MODEL",
+    "KNOWLEDGE_LAYER",
     "CORE_REASONING_LOOP",
     "CRITIC",
     "OUTPUT",
+)
+
+KNOWLEDGE_LAYER_COMPONENTS: tuple = (
+    "World State",
+    "Belief State",
+    "Concepts",
+    "Entities",
+    "Events",
 )
 
 CORE_REASONING_OPERATORS: tuple = (
@@ -271,13 +278,9 @@ class CognitiveArchitecture:
                 "active": True,
             },
             {
-                "stage": "UNIFIED_WORLD_MODEL",
-                "components": ["WorldStateModel", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer"],
-                "active": True,
-            },
-            {
-                "stage": "UNIFIED_BELIEF_MODEL",
-                "components": ["BeliefStore", "WorkingContext", "TrueUncertaintyModel"],
+                "stage": "KNOWLEDGE_LAYER",
+                "sub_stores": list(KNOWLEDGE_LAYER_COMPONENTS),
+                "components": ["WorldStateModel", "BeliefStore", "AssociativeMemoryNetwork", "ConceptKnowledgeLayer", "WorkingContext"],
                 "active": True,
             },
             {
@@ -303,6 +306,7 @@ class CognitiveArchitecture:
             "question_type": getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL",
             "active_operator": active_op,
             "operators": list(CORE_REASONING_OPERATORS),
+            "knowledge_layer": list(KNOWLEDGE_LAYER_COMPONENTS),
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "stage_flow": self.last_flow_trace,
             "layers_count": len(COGNITIVE_LAYERS),
