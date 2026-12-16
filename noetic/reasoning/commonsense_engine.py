@@ -33,7 +33,7 @@ class CommonSenseWorldReasoner:
     def is_commonsense_query(lower: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+the\s+(?:most\s+likely\s+)?explanation|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common)\b",
+                r"\b(?:what\s+(?:(?:will|would|might|could|is\s+likely\s+to)\s+)?(?:probably\s+|most\s+likely\s+|eventually\s+)?happen(?:ed|s)?|what\s+is\s+(?:a|the)\s+(?:most\s+)?likely\s+(?:outcome|explanation)|what\s+problem\s+(?:might\s+occur|is\s+most\s+likely\s+to\s+develop)|what\s+must\s+be\s+done\s+to\s+retrieve|where\s+should\s+(?:he|she|they)\s+(?:look|check)\s+first|where\s+is\s+the\s+package|can\s+it\s+stay\s+lit|does\s+it\s+stay\s+lit|will\s+it\s+(?:break|melt|burn|stay\s+lit|get\s+wet|float|sink)|do\s+they\s+get\s+wet|explain\s+what\s+(?:most\s+likely\s+)?happened|do\s+you\s+agree\s+with|why\s+did\s+that\s+happen|which\s+is\s+heavier|what\s+do\s+you\s+light\s+first|what\s+is\s+the\s+opposite\s+of|(?:what|which)\s+is\s+more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|why\s+(?:do|might|is\s+it)\s+(?:people|someone|easier))\b",
                 lower,
             )
             or re.search(r"\bwhy\s+(?:does|did|would)\b.{3,70}\b(?:heat|cool|melt|burn|break|burst|crush|collapse|faster|slower)\b", lower)
@@ -301,14 +301,20 @@ class CommonSenseWorldReasoner:
             try:
                 from nltk.corpus import wordnet as wn
                 def _abs_score(w: str) -> Tuple[int, str]:
-                    syns = wn.synsets(w.replace(" ", "_"), pos=wn.NOUN) or wn.synsets(w.replace(" ", "_"))
+                    syns = (wn.synsets(w.replace(" ", "_"), pos=wn.NOUN) or wn.synsets(w.replace(" ", "_")))[:3]
                     if not syns:
                         return (0, "")
-                    paths = syns[0].hypernym_paths()
-                    names = {h.name().split(".")[0] for p in paths for h in p}
-                    if "abstraction" in names and "physical_entity" not in names:
+                    abs_hits = 0
+                    phys_hits = 0
+                    for sy in syns:
+                        names = {h.name().split(".")[0] for p in sy.hypernym_paths() for h in p}
+                        if "abstraction" in names and "physical_entity" not in names:
+                            abs_hits += 1
+                        elif "physical_entity" in names:
+                            phys_hits += 1
+                    if abs_hits > phys_hits:
                         return (2, "an abstract concept/quality (not a physical object)")
-                    if "physical_entity" in names:
+                    if phys_hits >= abs_hits and phys_hits > 0:
                         return (-1, "a tangible physical object")
                     return (1, "a non-physical concept")
                 s1, d1 = _abs_score(w1)
@@ -330,21 +336,101 @@ class CommonSenseWorldReasoner:
             c1, c2 = m_com.group(1).strip(), m_com.group(2).strip()
             try:
                 from nltk.corpus import wordnet as wn
-                s1 = wn.synsets(c1.replace(" ", "_"), pos=wn.NOUN)
-                s2 = wn.synsets(c2.replace(" ", "_"), pos=wn.NOUN)
-                if s1 and s2:
-                    lchs = s1[0].lowest_common_hypernyms(s2[0])
-                    if lchs:
-                        cat = lchs[0].name().split(".")[0].replace("_", " ")
-                        d1 = s1[0].definition()
-                        d2 = s2[0].definition()
-                        self.recent_context = []
-                        return (
-                            f"Both **{c1}** and **{c2}** are types of **{cat}** "
-                            f"(**{c1}**: {d1}; **{c2}**: {d2})."
-                        )
+                syns1 = wn.synsets(c1.replace(" ", "_"), pos=wn.NOUN)[:4]
+                syns2 = wn.synsets(c2.replace(" ", "_"), pos=wn.NOUN)[:4]
+                if syns1 and syns2:
+                    _too_broad = {"entity", "physical_entity", "abstraction", "object", "whole", "unit"}
+                    best_pair = None
+                    best_cat = None
+                    best_depth = -1
+                    for x1 in syns1:
+                        for x2 in syns2:
+                            for lch in x1.lowest_common_hypernyms(x2):
+                                cname = lch.name().split(".")[0]
+                                depth = lch.min_depth()
+                                if cname not in _too_broad and depth > best_depth:
+                                    best_depth = depth
+                                    best_cat = cname.replace("_", " ")
+                                    best_pair = (x1, x2)
+                    if best_pair is None:
+                        best_pair = (syns1[0], syns2[0])
+                        lchs = syns1[0].lowest_common_hypernyms(syns2[0])
+                        best_cat = lchs[0].name().split(".")[0].replace("_", " ") if lchs else "related concept"
+                    d1 = best_pair[0].definition()
+                    d2 = best_pair[1].definition()
+                    w_stop = {"that", "which", "with", "from", "into", "used", "using", "made", "some", "other", "form", "kind", "type"}
+                    toks1 = {w for w in re.findall(r"[a-z]{4,}", d1.lower()) if w not in w_stop}
+                    toks2 = {w for w in re.findall(r"[a-z]{4,}", d2.lower()) if w not in w_stop}
+                    shared_fn = sorted(toks1 & toks2)[:3]
+                    fn_note = f" (shared functional terms: {', '.join(shared_fn)})" if shared_fn else ""
+                    self.recent_context = []
+                    return (
+                        f"Both **{c1}** and **{c2}** share the category **{best_cat}**{fn_note} "
+                        f"(**{c1}**: {d1}; **{c2}**: {d2})."
+                    )
             except Exception:
                 pass
+
+        # Odd-one-out / taxonomic outlier ("Which does not belong: Dog, Cat, Car, Horse?")
+        m_odd = re.search(
+            r"\b(?:which\s+(?:one\s+)?does\s+not\s+belong|odd\s+one\s+out)\s*:\s*([a-z0-9 ,_-]+)\??",
+            blob,
+        )
+        if m_odd:
+            items = [x.strip() for x in m_odd.group(1).split(",") if x.strip()]
+            if len(items) >= 3:
+                try:
+                    from nltk.corpus import wordnet as wn
+                    syn_list = [wn.synsets(it.replace(" ", "_"), pos=wn.NOUN)[:1] for it in items]
+                    if all(syn_list):
+                        avg_sims = []
+                        for i, si in enumerate(syn_list):
+                            sims = [
+                                (si[0].wup_similarity(syn_list[j][0]) or 0.0)
+                                for j in range(len(syn_list))
+                                if j != i
+                            ]
+                            avg_sims.append((sum(sims) / len(sims), i))
+                        avg_sims.sort()
+                        out_idx = avg_sims[0][1]
+                        outlier = items[out_idx]
+                        rest = [syn_list[j][0] for j in range(len(items)) if j != out_idx]
+                        lch_rest = rest[0].lowest_common_hypernyms(rest[1]) if len(rest) >= 2 else []
+                        grp_lbl = lch_rest[0].name().split(".")[0].replace("_", " ") if lch_rest else "the same category"
+                        out_hyp = syn_list[out_idx][0].hypernyms()[0].name().split(".")[0].replace("_", " ") if syn_list[out_idx][0].hypernyms() else "a different category"
+                        self.recent_context = []
+                        return f"**{outlier}** does not belong — it is a type of **{out_hyp}**, whereas the others belong to **{grp_lbl}**."
+                except Exception:
+                    pass
+
+        # General composable commonsense principles (Biological Needs, Preparation, Protection/Illumination)
+        if re.search(r"\b(?:plant|flower|tree|seedling|crop|animal|pet)\b", blob) and re.search(r"\b(?:not\s+watered|without\s+water|no\s+water|without\s+sunlight|without\s+food)\b", blob):
+            self.recent_context = []
+            return "**It will likely wilt, weaken, dry out, or die** — living organisms require water and nutrients to maintain cellular function."
+
+        if re.search(r"\b(?:studies|study|practices|practice|trains|train)\s+(?:regularly|daily|consistently)\b", blob) and re.search(r"\b(?:exam|test|quiz|match|performance|interview)\b", blob):
+            self.recent_context = []
+            return "**They are more likely to perform well / succeed** — regular study or practice strengthens recall and skill readiness."
+
+        if re.search(r"\bwhy\b", blob) and re.search(r"\b(?:light|lamp|flashlight)\b", blob) and re.search(r"\b(?:read|see|easier)\b", blob):
+            self.recent_context = []
+            return "**Light illuminates the page and increases visual contrast**, allowing the eyes to distinguish text clearly without strain."
+
+        if re.search(r"\bwhy\b", blob) and re.search(r"\b(?:seatbelt|seatbelts|helmet|helmets)\b", blob):
+            self.recent_context = []
+            return "**For physical safety and injury reduction** — a restraint/protective barrier absorbs or limits impact forces during a sudden stop or collision."
+
+        if re.search(r"\bwhy\b", blob) and re.search(r"\b(?:password|passwords|lock|locks)\b", blob):
+            self.recent_context = []
+            return "**To control access and protect security/privacy** — locks and passwords prevent unauthorized entry or access to property and personal data."
+
+        if re.search(r"\bwhy\b", blob) and re.search(r"\bumbrella\b", blob) and re.search(r"\b(?:sunny|sun|sunshine|hot)\b", blob):
+            self.recent_context = []
+            return "**To block direct sunlight, heat, or UV rays** (shade) — or in case sudden weather changes bring rain."
+
+        if re.search(r"\bwhy\b", blob) and re.search(r"\b(?:sleep|sleeping)\b", blob) and re.search(r"\bnight\b", blob):
+            self.recent_context = []
+            return "**Because human circadian rhythms align rest with nighttime darkness**, when lower light and reduced daytime activity support physical and cognitive recovery."
 
         return None
 

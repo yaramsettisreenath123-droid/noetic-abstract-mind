@@ -39,7 +39,7 @@ _RECOMMENDED_SUBSYSTEM: Dict[str, str] = {
     "BELIEF_REASONING": "FalseBeliefSolver",
     "OBJECT_TRACKING": "FalseBeliefSolver",
     "COMMONSENSE": "CommonSenseWorldReasoner",
-    "ABSTRACTION": "AbstractReasoner",
+    "ABSTRACTION": "CommonSenseWorldReasoner",
     "PLANNING": "MultiStepPlanningPipeline",
     "EPISTEMIC_UNCERTAINTY": "RelationalLogicEngine",
     "GENERAL": "NaturalLanguageCortex",
@@ -125,7 +125,7 @@ class QuestionTypeDetector:
 
         # 8. ABSTRACTION
         if re.search(
-            r"\b(?:more\s+abstract|have\s+in\s+common|analogy|metaphor|common\s+principle|difference\s+between)\b",
+            r"\b(?:more\s+abstract|have\s+in\s+common|does\s+not\s+belong|odd\s+one\s+out|analogy|metaphor|common\s+principle|difference\s+between)\b",
             low,
         ):
             _hit("ABSTRACTION", 0.88, "abstraction_cue")

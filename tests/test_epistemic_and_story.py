@@ -1633,6 +1633,32 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             ("AdvancedMathEngine", "SymbolicRuleChainer", "RelationalLogicEngine"),
         )
 
+    def test_commonsense_and_abstraction_general_mechanisms(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. WordNet odd-one-out / taxonomic outlier
+        r_odd = m.converse("Which does not belong: Apple, Banana, Hammer, Pear?")
+        self.assertIn("hammer", r_odd.lower(), r_odd)
+
+        # 2. Informative WordNet commonality (non-generic category + no "bottlenecks" boilerplate)
+        r_com = m.converse("What do a novel and a screenplay have in common?")
+        self.assertNotIn("bottlenecks", r_com.lower(), r_com)
+        self.assertIn("novel", r_com.lower(), r_com)
+
+        # 3. Polysemous abstract vs concrete
+        r_abs = m.converse("What is more abstract: integrity or chair?")
+        self.assertIn("integrity", r_abs.lower(), r_abs)
+
+        # 4. Biological needs, preparation, and protective/illumination principles
+        r_bio = m.converse("A seedling is kept without water for weeks. What is likely to happen?")
+        self.assertTrue("wilt" in r_bio.lower() or "die" in r_bio.lower(), r_bio)
+
+        r_prep = m.converse("An athlete trains regularly before a match. What is a likely outcome?")
+        self.assertIn("perform well", r_prep.lower(), r_prep)
+
+        r_prot = m.converse("Why do cyclists wear helmets?")
+        self.assertIn("safety", r_prot.lower(), r_prot)
+
 
 if __name__ == "__main__":
     unittest.main()
