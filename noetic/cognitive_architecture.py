@@ -345,6 +345,10 @@ class StateTransitionEngine:
         self.transitions_count: int = 0
         self.last_transition: Dict[str, Any] = {}
         self.internal_trace: List[str] = []
+        # Strict per-instance isolation so learned rules never leak across sessions.
+        self.learned_action_roles: Dict[str, str] = {}
+        self.learned_role_stats: Dict[str, Dict[str, Any]] = {}
+        self.learned_principles: Dict[str, Dict[str, Any]] = {}
 
     @classmethod
     def _to_num(cls, tok: str) -> Optional[float]:
@@ -847,11 +851,17 @@ class StateTransitionEngine:
         except Exception:
             return False
 
+    _PROTECTED_CORE_VERBS = frozenset({
+        "add", "subtract", "buy", "sell", "spend", "give", "receive", "earn", "lose",
+        "move", "put", "place", "remove", "transfer", "believe", "assume", "observe",
+        "find", "check", "delete", "create", "destroy", "ignore", "override", "disable",
+    })
+
     def learn_action_role(self, verb_lemma: str, role: str, source: str = "feedback") -> Dict[str, Any]:
         """Learn or revise a reusable semantic verb-role mapping with evidence tracking.
 
-        Protects proven rules against unverified bad feedback, and revises
-        rules when verified outcome evidence contradicts them.
+        Protects core built-in verbs and proven rules against hijacking/bad feedback,
+        and revises rules when verified outcome evidence contradicts them.
         """
         lm = (verb_lemma or "").lower().strip()
         if len(lm) > 3 and lm.endswith("s") and not lm.endswith("ss"):
@@ -863,6 +873,14 @@ class StateTransitionEngine:
             return {"accepted": False, "reason": "invalid_lemma_or_role"}
         norm_role = {"ADD": "ACQUIRE", "SUBTRACT": "LOSE"}.get(rl, rl)
         is_verified = source in ("verified_outcome", "independent_verifier", "user_correction")
+        if lm_key in self._PROTECTED_CORE_VERBS:
+            return {
+                "accepted": False,
+                "action": "rejected_protected_core_verb",
+                "lemma": lm_key,
+                "kept_role": "CORE_BUILTIN",
+                "rejected_role": norm_role,
+            }
 
         cur = self.learned_role_stats.get(lm_key)
         if cur is None:

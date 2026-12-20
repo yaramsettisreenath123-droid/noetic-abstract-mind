@@ -189,18 +189,20 @@ class RelationalLogicEngine:
                 flags=re.IGNORECASE,
             )
 
-            # Prevent stale persisted ordering_history from contaminating unrelated
-            # prose questions that contain words like "shortest path" or "taller".
-            has_prompt_comp = bool(re.search(gen_comp + r"\s+than\b", low))
+            # Prevent stale or unrelated ordering premises from hijacking a
+            # completely different question (e.g. "How should it decide?").
+            q_tail_rl = re.split(r"(?<=[.!])\s+", raw.strip())[-1].lower()
+            has_comp_in_q = bool(re.search(gen_comp + r"\s+than\b", q_tail_rl))
             is_ordering_question = bool(
                 q_pair
+                or has_comp_in_q
                 or re.search(
                     r"\b(?:who|which(?:\s+(?:one|person|student|runner|item))?)\s+(?:is|was|scored|ran|finished)\s+(?:the\s+)?"
                     r"(?:tallest|shortest|oldest|youngest|fastest|slowest|largest|smallest|heaviest|lightest|highest|lowest|strongest|weakest|steadiest|calmest|bravest|farthest|furthest|most|least)\b",
-                    low,
+                    q_tail_rl,
                 )
             )
-            if not has_prompt_comp and not is_ordering_question:
+            if not is_ordering_question:
                 return None
 
             selected_fam: Optional[Tuple[str, str]] = None
