@@ -331,7 +331,7 @@ class SelfHealingMonitor:
             except Exception:
                 pass
 
-        # 3. Independent state-transition verification for belief updates & semantic frames
+        # 3. Independent state-transition verification for belief updates & object locations
         ste = getattr(self.mind, "state_transition_engine", None)
         if ste is not None and re.search(r"\b(?:belief|observation|found\s+in|spotted|discovered)\b", u_low):
             try:
@@ -344,6 +344,19 @@ class SelfHealingMonitor:
                         "likely_source": "belief_module",
                         "detail": f"Candidate omitted the observed updated belief location '{m_upd.group(1).strip()}'.",
                     }
+            except Exception:
+                pass
+        if ste is not None and re.search(r"\bwhere\s+(?:is|are|was|were)\b", u_low):
+            try:
+                st_res = ste.execute_transitions(raw)
+                locs = (st_res or {}).get("locations") or {}
+                for obj, loc in locs.items():
+                    if re.search(rf"\b{re.escape(obj)}\b", u_low) and loc not in c_low and "i don't know" not in c_low:
+                        return {
+                            "failure_type": "location_mismatch",
+                            "likely_source": "world_model",
+                            "detail": f"Candidate did not match tracked object location '{obj} -> {loc}'.",
+                        }
             except Exception:
                 pass
         return None

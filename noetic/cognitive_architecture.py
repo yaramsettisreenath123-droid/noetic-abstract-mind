@@ -479,10 +479,17 @@ class StateTransitionEngine:
                     for a in path:
                         ancestors.add(a.name().split(".")[0])
                 gloss = (syn.definition() or "").lower()
-                if (ancestors & _hyp_lose) or any(w in gloss for w in ("remove", "reduce", "decrease", "spend", "use up", "consume", "deplete", "subtract", "deduct")):
+                is_lose = bool(ancestors & _hyp_lose) or any(w in gloss for w in ("remove", "reduce", "decrease", "spend", "use up", "consume", "deplete", "subtract", "deduct"))
+                is_acq = bool(ancestors & _hyp_acq) or any(w in gloss for w in ("acquire", "obtain", "receive", "increase", "add", "collect", "accumulate", "replenish", "restock", "refund"))
+                if is_lose and is_acq:
+                    # Bidirectional transfer (e.g. "refund" = "pay back") is genuinely
+                    # direction-ambiguous without knowing giver vs receiver.
+                    role = "AMBIGUOUS"
+                    break
+                if is_lose:
                     role = "LOSE"
                     break
-                if (ancestors & _hyp_acq) or any(w in gloss for w in ("acquire", "obtain", "receive", "increase", "add", "collect", "accumulate", "replenish", "restock", "refund")):
+                if is_acq:
                     role = "ACQUIRE"
                     break
                 if (ancestors & _hyp_move) or any(w in gloss for w in ("change position", "put", "place", "store", "relocate")):
@@ -1022,14 +1029,27 @@ class StateTransitionEngine:
                 value_ops = ["Math Operator"]
             trace.append(f"Answer[value]: {value_ans}")
 
-        # Compositional synthesis: when both belief-revision and value/state
-        # reasoning succeed on the same prompt, compose both conclusions.
-        if belief_ans and value_ans:
-            composed = f"{belief_ans}\n\n{value_ans}"
-            all_ops = list(dict.fromkeys(belief_ops + value_ops))
+        loc_ans: Optional[str] = None
+        loc_ops: List[str] = []
+        if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low):
+            q_tail = sents[-1].lower()
+            matched_objs = [k for k in locations if re.search(rf"\b{re.escape(k)}\b", q_tail)]
+            target_obj = matched_objs[-1] if matched_objs else None
+            if target_obj is not None:
+                loc_ans = f"**The {target_obj} is in the {locations[target_obj]}**."
+                loc_ops = ["Commonsense Operator"]
+                trace.append(f"Answer[location]: {loc_ans}")
+
+        # Compositional synthesis: when multiple reasoning dimensions succeed
+        # on the same prompt (belief, value/planning, location), compose them all.
+        parts_ans = [p for p in (belief_ans, loc_ans, value_ans) if p]
+        if len(parts_ans) >= 2:
+            composed = "\n\n".join(parts_ans)
+            all_ops = list(dict.fromkeys(belief_ops + loc_ops + value_ops))
             self.last_transition = {
                 "events": events,
                 "contradictions": contradictions,
+                "locations": dict(locations),
                 "val_states": {str(k): v.value for k, v in val_states.items()},
                 "answer": composed,
                 "compositional": True,
@@ -1038,12 +1058,16 @@ class StateTransitionEngine:
                 "answer": composed,
                 "events": events,
                 "contradictions": contradictions,
+                "locations": dict(locations),
                 "operators": all_ops,
                 "compositional": True,
             }
         if belief_ans:
             self.last_transition = {"events": events, "contradictions": contradictions, "answer": belief_ans}
             return {"answer": belief_ans, "events": events, "contradictions": contradictions, "operators": belief_ops}
+        if loc_ans:
+            self.last_transition = {"events": events, "locations": dict(locations), "answer": loc_ans}
+            return {"answer": loc_ans, "events": events, "locations": dict(locations), "operators": loc_ops}
         if value_ans:
             ans = value_ans
             ops = value_ops
