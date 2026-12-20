@@ -99,10 +99,20 @@ class AdvancedMathEngine:
     def _solve_route_time_comparison(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         if not re.search(r"\b(?:route|option|trip)\s+[a-z]\b", low) or not re.search(r"\b(?:which|faster|shorter|less\s+time)\b", low):
             return None
-        routes = re.findall(r"\b(?:route|option|trip)\s+([a-z])\D{0,30}?(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b", low)
+        routes = re.findall(r"\b(?:route|option|trip)\s+([a-z])\D{0,30}?(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b([^.;!?]*)", low)
         if len(routes) < 2:
             return None
-        values = [(label.upper(), float(value) * (60 if unit.startswith(("hour", "hr")) else 1)) for label, value, unit in routes]
+        _blocked_re = re.compile(r"\b(?:restricted|blocked|unsafe|forbidden|closed|prohibited|violates?)\b")
+        safe_routes = [r for r in routes if not _blocked_re.search(r[3] or "")]
+        if safe_routes and len(safe_routes) < len(routes):
+            values = [(label.upper(), float(value) * (60 if unit.startswith(("hour", "hr")) else 1)) for label, value, unit, _ in safe_routes]
+            winner, best = min(values, key=lambda item: item[1])
+            excluded = ", ".join(r[0].upper() for r in routes if _blocked_re.search(r[3] or ""))
+            return {
+                "kind": "route_time_comparison",
+                "answer": f"**Route {winner}** ({_fmt_num(best)} minutes) — Route {excluded} was excluded because it violates a safety/access constraint.",
+            }
+        values = [(label.upper(), float(value) * (60 if unit.startswith(("hour", "hr")) else 1)) for label, value, unit, _ in routes]
         winner, best = min(values, key=lambda item: item[1])
         details = ", ".join(f"{label}: {_fmt_num(minutes)} minutes" for label, minutes in values)
         return {"kind": "route_time_comparison", "answer": f"**Route {winner}** is fastest at {_fmt_num(best)} minutes ({details})."}
@@ -125,7 +135,7 @@ class AdvancedMathEngine:
 
     def _solve_ordered_balance(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         """Apply explicit quantity changes in their stated order."""
-        if not re.search(r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remain|now|have|final|current|balance|quantity|result|total|usable)\b", low):
+        if not re.search(r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|now|have|final|current|balance|quantity|result|total|usable)\b", low):
             return None
         # Leave hypothetical/future-projection clauses to StateTransitionEngine so
         # initial vs projected states remain isolated.
@@ -152,7 +162,8 @@ class AdvancedMathEngine:
         words = {"one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5), "half": Fraction(1,2), "one-half": Fraction(1,2), "one half": Fraction(1,2), "quarter": Fraction(1,4), "one-quarter": Fraction(1,4), "one quarter": Fraction(1,4), "a quarter": Fraction(1,4), "third": Fraction(1,3), "one-third": Fraction(1,3), "one third": Fraction(1,3), "a third": Fraction(1,3)}
         for op in operations:
             verb, fraction_word, amount_s, noun = op.groups()
-            if noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units"} and noun.rstrip("s") != item:
+            is_pct = bool((amount_s and amount_s.strip().endswith("%")) or (noun and noun == "percent"))
+            if not is_pct and noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units", "through"} and noun.rstrip("s") != item:
                 continue
             if fraction_word:
                 amount = words[fraction_word]
