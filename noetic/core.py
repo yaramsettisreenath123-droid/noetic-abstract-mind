@@ -747,6 +747,10 @@ class NoeticMind:
             if learn_reply:
                 self._submit_core_response(learn_reply, "state_transition_engine", 0.94)
                 return learn_reply
+            compiled_reply = self.state_transition_engine.compile_and_solve_clauses(raw)
+            if compiled_reply:
+                self._submit_core_response(compiled_reply, "state_transition_engine", 0.93)
+                return compiled_reply
 
         if re.match(r"^(?:be\s+concise|keep\s+answers?\s+short|concise\s+style)[.!]*$", lower):
             self.learning_system.improve_responses("concise")

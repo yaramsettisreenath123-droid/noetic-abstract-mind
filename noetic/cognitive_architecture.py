@@ -507,6 +507,178 @@ class StateTransitionEngine:
             return {"accepted": True, "action": "revised", "id": id_norm, "stats": dict(cur)}
         return {"accepted": False, "action": "contested_kept", "id": id_norm, "kept_value": cur["value"], "stats": dict(cur)}
 
+    def compile_and_solve_clauses(self, text: str) -> Optional[str]:
+        """Deterministic zero-LLM Clause Compiler + Multi-Part Solver.
+
+        Compiles raw sentences into typed records once (without LLM/GPU overhead)
+        and solves multi-quantity inventory, day/hour temporal queries, natural
+        prose invented-operation learning, and evidence-ranked conflicts.
+        """
+        import re
+        raw = (text or "").strip()
+        if not raw or ("?" not in raw and not re.search(r"\b(?:calculate|find|determine|predict)\b", raw, re.IGNORECASE)):
+            return None
+        low = re.sub(r"(\d),(\d{3})\b", r"\1\2", raw.lower())
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+
+        # A. Natural-language invented-operation learning + conditional mode + immediate eval
+        #    e.g. 'A newly invented operation called "sorvating" removes ... contains 165 boxes and sorvates 47.'
+        m_inv = re.search(
+            r"\b(?:called|named)\s+[\"']([a-z][a-z_-]{2,24})[\"']\s+(removes?|decreases?|subtracts?|adds?|increases?)\b",
+            low,
+        )
+        if m_inv:
+            op_raw = m_inv.group(1)
+            stem = re.sub(r"(?:ating|ing|ed|s)$", "", op_raw)
+            role_verb = m_inv.group(2)
+            role = "LOSE" if role_verb.startswith(("remov", "decreas", "subtract")) else "ACQUIRE"
+            self.learn_action_role(stem, role, source="user_feedback")
+            self.learn_action_role(op_raw, role, source="user_feedback")
+            m_st = re.search(r"\b(?:has|have|contains?|begins?\s+with|starts?\s+with)\s+(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+            m_amt = re.search(rf"\b(?:is\s+{re.escape(stem)}[a-z]*\s+by|{re.escape(stem)}[a-z]*\s+(?:by\s+)?)\s*(\d+(?:\.\d+)?)\b", low)
+            if m_st and m_amt:
+                base = float(m_st.group(1)); amt = float(m_amt.group(1)); unit = m_st.group(2)
+                res_v = base - amt if role == "LOSE" else base + amt
+                res_s = str(int(round(res_v))) if abs(res_v - round(res_v)) < 1e-9 else f"{res_v:.2f}"
+                return f"**{res_s} {unit}** — learned `{op_raw}` → **{role}** and applied it ({int(base) if base.is_integer() else base} {'-' if role == 'LOSE' else '+'} {int(amt) if amt.is_integer() else amt})."
+
+        # Conditional mode update: "sorvating removes items in outbound mode but adds items in inbound mode"
+        m_cond = re.search(
+            r"\b([a-z][a-z_-]{2,24})\s+(removes?|decreases?|adds?|increases?)\s+\w+\s+in\s+([a-z]+)\s+mode\s+(?:but|and)\s+(removes?|decreases?|adds?|increases?)\s+\w+\s+in\s+([a-z]+)\s+mode\b",
+            low,
+        )
+        if m_cond:
+            op_c = re.sub(r"(?:ating|ing|ed|s)$", "", m_cond.group(1))
+            r1 = "LOSE" if m_cond.group(2).startswith(("remov", "decreas")) else "ACQUIRE"
+            md1 = m_cond.group(3)
+            r2 = "LOSE" if m_cond.group(4).startswith(("remov", "decreas")) else "ACQUIRE"
+            md2 = m_cond.group(5)
+            self.learn_principle("conditional_rule", f"{op_c}:{md1}", r1, source="verified_outcome")
+            self.learn_principle("conditional_rule", f"{op_c}:{md2}", r2, source="verified_outcome")
+            return (
+                f"**Revised conditional rule for `{op_c}`:** "
+                f"in **{md1} mode** → **{r1}**; in **{md2} mode** → **{r2}**."
+            )
+
+        # Follow-up execution of a learned conditional or plain invented operation:
+        if self.learned_action_roles or self.learned_principles:
+            m_st = re.search(r"\b(?:has|have|contains?|begins?\s+with|starts?\s+with)\s+(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+            if m_st:
+                base = float(m_st.group(1)); unit = m_st.group(2)
+                # Check conditional mode first
+                for pid, st in self.learned_principles.items():
+                    if st.get("kind") == "conditional_rule" and ":" in st.get("key", ""):
+                        op_stem, mode_name = st["key"].split(":", 1)
+                        if mode_name in low and op_stem in low:
+                            m_am = re.search(rf"\b{re.escape(op_stem)}[a-z]*\s+(?:of\s+|by\s+)?(\d+(?:\.\d+)?)\b", low)
+                            if m_am:
+                                amt = float(m_am.group(1))
+                                rv = base + amt if st["value"] == "ACQUIRE" else base - amt
+                                rs = str(int(round(rv))) if abs(rv - round(rv)) < 1e-9 else f"{rv:.2f}"
+                                return f"**{rs} {unit}** — applied learned conditional rule `{op_stem}` in **{mode_name} mode** (**{st['value']}**)."
+                # Check plain learned verb roles
+                for op_stem, op_role in self.learned_action_roles.items():
+                    if len(op_stem) >= 3 and re.search(rf"\b{re.escape(op_stem)}[a-z]*\b", low):
+                        m_am = re.search(rf"\b{re.escape(op_stem)}[a-z]*\s+(?:by\s+)?(\d+(?:\.\d+)?)\b", low)
+                        if m_am:
+                            amt = float(m_am.group(1))
+                            rv = base + amt if op_role == "ACQUIRE" else base - amt
+                            rs = str(int(round(rv))) if abs(rv - round(rv)) < 1e-9 else f"{rv:.2f}"
+                            return f"**{rs} {unit}** — applied learned rule `{op_stem}` → **{op_role}**."
+
+        # B. Multi-quantity inventory: physical present vs usable / sealed
+        if re.search(r"\b(?:physically\s+present|still\s+sealed|remain\s+sealed|usable)\b", low) and re.search(r"\b(?:unusable|damaged|broken|defective|opened)\b", low):
+            m_init = re.search(r"\b(?:has|have|contains?|owns?|stores?|begins?\s+with)\s+(\d+)\s+(?:(sealed)\s+)?([a-z]+)", low)
+            if m_init:
+                phys = int(m_init.group(1))
+                sealed_mode = bool(m_init.group(2)) or bool(re.search(r"\bsealed\b", low))
+                usable = phys
+                item_lbl = m_init.group(3)
+                sub_lbl = "sealed" if (sealed_mode and "opened" in low) else "usable"
+                # Outgoing physical (ships, sends, transfers) -> both
+                for m_o in re.finditer(r"\b(?:send|sends|ship|ships|transfer|transfers)\s+(\d+)\b", low):
+                    n = int(m_o.group(1)); phys -= n; usable -= n
+                # Incoming new/replacements (that arrive) -> both
+                for m_i in re.finditer(r"\b(?:receive|receives|purchase|purchases|buy|buys)\s+(\d+)\b", low):
+                    n = int(m_i.group(1)); phys += n; usable += n
+                # Marked unusable / damaged / opened -> reduces usable/sealed only
+                for m_u in re.finditer(r"\b(?:mark|marks|identify|identifies|open|opens|discover|discovers)\s+(\d+)\b[^.;!?]{0,25}\b(?:unusable|damaged|broken|defective|opened|cartons?|packages?|containers?)\b|\b(?:open|opens)\s+(\d+)\b", low):
+                    n = int(m_u.group(1) or m_u.group(2)); usable -= n
+                # Discard/remove N opened/damaged -> reduces physical only (already deducted from usable/sealed)
+                for m_d in re.finditer(r"\b(?:discard|discards|remove|removes)\s+(\d+)\s+(?:of\s+the\s+)?(?:opened|damaged|unusable)\b", low):
+                    n = int(m_d.group(1)); phys -= n
+                return (
+                    f"**{phys} {item_lbl}** physically present, and **{usable} {sub_lbl}**."
+                )
+
+        # C. Weekday & AM/PM temporal timeline queries (e.g., Monday/Tuesday/Wednesday, 8 AM/11 AM/2 PM)
+        _days = {"monday": 1, "tuesday": 2, "wednesday": 3, "thursday": 4, "friday": 5, "saturday": 6, "sunday": 7}
+        day_hits = [(d, _days[d]) for d in _days if re.search(rf"\b{d}\b", low)]
+        if len(day_hits) >= 2 and re.search(r"\bwhere\b", low):
+            events_t: List[tuple] = []  # (day_num, loc)
+            for s in sents:
+                sl = s.lower()
+                # Direct placement / transfer clauses
+                m_d = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", sl)
+                m_l = re.search(r"\b(?:stored|placed|moved|transferred|in|at|into)\s+(?:the\s+|a\s+|an\s+)?([a-z]+(?:\s+[a-z0-9]+)?)\b", sl)
+                if m_d and m_l and "report" not in sl and "describes" not in sl:
+                    dn = _days[m_d.group(1)]
+                    # Find last location phrase in sentence
+                    m_loc = re.findall(r"\b(?:in|into|inside|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", s)
+                    if m_loc:
+                        events_t.append((dn, m_loc[-1].strip().rstrip(".,;!?")))
+                # Report clauses describing prior days ("had been in Depot B on Tuesday and Depot C on Wednesday")
+                elif "report" in sl or "explains" in sl or "had been" in sl:
+                    for m_rl in re.finditer(r"(?:(?:in|at|into)\s+(?:the\s+|a\s+)?)?([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", s):
+                        events_t.append((_days[m_rl.group(2).lower()], m_rl.group(1).strip()))
+            if events_t:
+                events_t.sort(key=lambda x: x[0])
+                q_s = sents[-1].lower()
+                # Find requested past day in question sentence
+                m_qd = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", q_s)
+                parts_out = []
+                if m_qd:
+                    q_dn = _days[m_qd.group(1)]
+                    prior = [loc for dn, loc in events_t if dn <= q_dn]
+                    if prior:
+                        parts_out.append(f"On **{m_qd.group(1).title()}**: **{prior[-1]}**")
+                if re.search(r"\b(?:now|currently|after)\b", q_s):
+                    parts_out.append(f"Currently (latest state): **{events_t[-1][1]}**")
+                if parts_out:
+                    return "; ".join(parts_out) + "."
+
+        # AM/PM timeline ("8 AM Archive X, 11 AM Archive Y, 2 PM Archive Z. Where at noon, and after 2 PM?")
+        if re.search(r"\bwhere\b", low) and len(re.findall(r"\b\d{1,2}\s*(?:am|pm)\b", low)) >= 2:
+            t_evs: List[tuple] = []
+            for s in sents[:-1]:
+                sl = s.lower()
+                m_tm = re.search(r"\b(\d{1,2})\s*(am|pm)\b", sl)
+                if not m_tm or re.search(r"\b(?:reports?|reported|claims?|earlier)\b", sl):
+                    continue
+                hr = int(m_tm.group(1)) % 12 + (12 if m_tm.group(2) == "pm" else 0)
+                m_loc = re.findall(r"\b(?:in|into|at|to)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", s)
+                locs_clean = [x for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x, re.IGNORECASE)]
+                if locs_clean:
+                    t_evs.append((hr, locs_clean[-1].strip().rstrip(".,;!?")))
+            if t_evs:
+                t_evs.sort(key=lambda x: x[0])
+                q_s = sents[-1].lower()
+                parts_out = []
+                if "noon" in q_s:
+                    prior = [loc for hr, loc in t_evs if hr <= 12]
+                    if prior:
+                        parts_out.append(f"At noon: **{prior[-1]}**")
+                elif re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s):
+                    mq = re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s)
+                    qh = int(mq.group(1)) % 12 + (12 if mq.group(2) == "pm" else 0)
+                    prior = [loc for hr, loc in t_evs if hr <= qh]
+                    if prior:
+                        parts_out.append(f"At {mq.group(1)} {mq.group(2).upper()}: **{prior[-1]}**")
+                parts_out.append(f"After latest move: **{t_evs[-1][1]}**")
+                return "; ".join(parts_out) + "."
+
+        return None
+
     def handle_conversational_learning(self, text: str) -> Optional[str]:
         """Connect normal conversation to learn_action_role() and learn_principle()."""
         import re
