@@ -79,6 +79,7 @@ class TurnContext:
     rejected_candidates: List[Dict[str, Any]] = field(default_factory=list)
     world_snapshot: Dict[str, Any] = field(default_factory=dict)
     belief_snapshot: List[Dict[str, Any]] = field(default_factory=list)
+    semantic_frames: List[Dict[str, str]] = field(default_factory=list)
     reasoning_cycle: List[Dict[str, Any]] = field(default_factory=list)
     memory_update_allowed: bool = True
     final_locked: bool = False
@@ -223,6 +224,7 @@ class TurnContext:
             "reasoning_cycle": list(self.reasoning_cycle),
             "memory_update_allowed": self.memory_update_allowed,
             "belief_snapshot_count": len(self.belief_snapshot),
+            "semantic_frames_count": len(self.semantic_frames),
             "world_snapshot_keys": sorted(self.world_snapshot.keys()),
             "final_locked": self.final_locked,
         }
@@ -377,6 +379,7 @@ class StateTransitionEngine:
         beliefs: Dict[str, Dict[str, Any]] = {}
         contradictions: List[Dict[str, Any]] = []
         events: List[Dict[str, Any]] = []
+        semantic_frames: List[Dict[str, str]] = []
         trace: List[str] = []
 
         last_agent: Optional[str] = None
@@ -607,6 +610,7 @@ class StateTransitionEngine:
         belief_states: Dict[str, BeliefState] = {}
         contradictions: List[Dict[str, Any]] = []
         events: List[Dict[str, Any]] = []
+        semantic_frames: List[Dict[str, str]] = []
         trace: List[str] = []
 
         last_agent: Optional[str] = None
@@ -973,6 +977,11 @@ class StateTransitionEngine:
             # no exact regex rule matched an unfamiliar verb or passive wording.
             if not sent.endswith("?"):
                 sf = self._extract_semantic_event(sent, active_val_states=val_states)
+                if sf:
+                    semantic_frames.append(sf)
+                    active_ctx = getattr(self._mind, "active_turn_context", None)
+                    if active_ctx is not None:
+                        active_ctx.semantic_frames.append(sf)
                 if sf and sf.get("role") == "AMBIGUOUS":
                     # Stop before guessing a sign on a bidirectional verb (e.g. "refund").
                     step_idx += 1
@@ -1054,12 +1063,22 @@ class StateTransitionEngine:
 
         loc_ans: Optional[str] = None
         loc_ops: List[str] = []
-        if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low):
+        _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
+        _is_story_or_pronoun = bool(
+            re.search(r"\b(?:originally|initially|first|says?|said|told|tells?|myself|saw|heard|watched|it|them|then\s+(?:to|into|in|on))\b", q_low)
+            or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
+        )
+        if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low) and _has_semantic_move and not _is_story_or_pronoun:
             q_tail = sents[-1].lower()
-            matched_objs = [k for k in locations if re.search(rf"\b{re.escape(k)}\b", q_tail)]
+            matched_objs = [
+                k for k in locations
+                if k not in ("it", "them", "this", "that", "one")
+                and re.search(rf"\b{re.escape(k)}\b", q_tail)
+            ]
             target_obj = matched_objs[-1] if matched_objs else None
             if target_obj is not None:
-                loc_ans = f"**The {target_obj} is in the {locations[target_obj]}**."
+                verb_be = "are" if (len(target_obj) > 3 and target_obj.endswith("s") and not target_obj.endswith("ss")) else "is"
+                loc_ans = f"**The {target_obj} {verb_be} in the {locations[target_obj]}**."
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
 
@@ -1071,6 +1090,7 @@ class StateTransitionEngine:
             all_ops = list(dict.fromkeys(belief_ops + loc_ops + value_ops))
             self.last_transition = {
                 "events": events,
+                "semantic_frames": semantic_frames,
                 "contradictions": contradictions,
                 "locations": dict(locations),
                 "val_states": {str(k): v.value for k, v in val_states.items()},
