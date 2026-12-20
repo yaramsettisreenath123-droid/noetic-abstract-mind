@@ -629,22 +629,33 @@ class StateTransitionEngine:
                         events_t.append((dn, m_loc[-1].strip().rstrip(".,;!?")))
                 # Report clauses describing prior days ("had been in Depot B on Tuesday and Depot C on Wednesday")
                 elif "report" in sl or "explains" in sl or "had been" in sl:
-                    for m_rl in re.finditer(r"(?:(?:in|at|into)\s+(?:the\s+|a\s+)?)?([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", s):
-                        events_t.append((_days[m_rl.group(2).lower()], m_rl.group(1).strip()))
+                    for m_rl in re.finditer(r"\b(?:in|at|into)\s+(?:the\s+|a\s+)?([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(?i:(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", s):
+                        events_t.append((_days[m_rl.group(2).lower()], m_rl.group(1).strip(), "reported"))
+                    for m_rl2 in re.finditer(r"\band\s+([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(?i:(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", s):
+                        events_t.append((_days[m_rl2.group(2).lower()], m_rl2.group(1).strip(), "reported"))
             if events_t:
-                events_t.sort(key=lambda x: x[0])
+                # Bitemporal sort: event_time first, direct observation preferred over reported on ties.
+                norm_evs = [
+                    (ev[0], ev[1], ev[2] if len(ev) > 2 else "direct")
+                    for ev in events_t
+                ]
+                norm_evs.sort(key=lambda x: (x[0], 0 if x[2] == "reported" else 1))
                 q_s = sents[-1].lower()
-                # Find requested past day in question sentence
                 m_qd = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", q_s)
                 parts_out = []
                 if m_qd:
                     q_dn = _days[m_qd.group(1)]
-                    prior = [loc for dn, loc in events_t if dn <= q_dn]
+                    prior = [loc for dn, loc, _src in norm_evs if dn <= q_dn]
                     if prior:
                         parts_out.append(f"On **{m_qd.group(1).title()}**: **{prior[-1]}**")
                 if re.search(r"\b(?:now|currently|after)\b", q_s):
-                    parts_out.append(f"Currently (latest state): **{events_t[-1][1]}**")
+                    parts_out.append(f"Currently (latest state): **{norm_evs[-1][1]}**")
                 if parts_out:
+                    active_ctx = getattr(self._mind, "active_turn_context", None)
+                    if active_ctx is not None:
+                        active_ctx.stage_outputs["proof_chain"] = [
+                            {"event_time": dn, "location": loc, "source_kind": sk} for dn, loc, sk in norm_evs
+                        ]
                     return "; ".join(parts_out) + "."
 
         # AM/PM timeline ("8 AM Archive X, 11 AM Archive Y, 2 PM Archive Z. Where at noon, and after 2 PM?")
@@ -677,7 +688,50 @@ class StateTransitionEngine:
                 parts_out.append(f"After latest move: **{t_evs[-1][1]}**")
                 return "; ".join(parts_out) + "."
 
+        # Priority 4: Inductive rule learning & validation from positive/negative examples
         return None
+
+    def induce_and_validate_rule(
+        self,
+        rule_name: str,
+        examples: List[Dict[str, float]],
+        source: str = "inductive_learner",
+    ) -> Dict[str, Any]:
+        """Induce a reusable numeric rule (add/subtract/multiply) from examples and validate it."""
+        if len(examples) < 2:
+            return {"accepted": False, "reason": "insufficient_examples"}
+        candidates = []
+        x0, y0 = float(examples[0]["input"]), float(examples[0]["output"])
+        d0 = y0 - x0
+        candidates.append(("ADD_DELTA", d0, lambda x, p=d0: x + p))
+        if abs(x0) > 1e-9:
+            r0 = y0 / x0
+            candidates.append(("MULTIPLY_RATIO", r0, lambda x, p=r0: x * p))
+        best = None
+        for kind, param, fn in candidates:
+            hits = sum(1 for ex in examples if abs(fn(float(ex["input"])) - float(ex["output"])) < 1e-6)
+            acc = hits / len(examples)
+            if best is None or acc > best[0]:
+                best = (acc, kind, param, hits)
+        if best is None or best[0] < 1.0:
+            return {
+                "accepted": False,
+                "reason": "validation_failed",
+                "best_accuracy": round(best[0], 3) if best else 0.0,
+            }
+        acc, kind, param, hits = best
+        p_str = str(int(round(param))) if abs(param - round(param)) < 1e-9 else f"{param:.4f}".rstrip("0").rstrip(".")
+        val = f"{kind}:{p_str}"
+        self.learn_principle("inductive_rule", rule_name, val, source=source)
+        return {
+            "accepted": True,
+            "rule_name": rule_name,
+            "kind": kind,
+            "param": param,
+            "accuracy": acc,
+            "validated_examples": hits,
+            "value": val,
+        }
 
     def handle_conversational_learning(self, text: str) -> Optional[str]:
         """Connect normal conversation to learn_action_role() and learn_principle()."""
@@ -1213,6 +1267,14 @@ class StateTransitionEngine:
                     continue
 
             if s_low.endswith("?") or s_low == "?":
+                continue
+
+            # Negation / non-execution guard: never mutate world or quantity state
+            # when an event explicitly did NOT happen, failed, or was cancelled.
+            if re.search(r"\b(?:did\s+not|didn'?t|does\s+not|doesn'?t|never|failed\s+to|was\s+cancelled|was\s+canceled|is\s+cancelled|is\s+canceled)\b", s_low):
+                step_idx += 1
+                events.append({"type": "NEGATED_EVENT", "text": sent.rstrip(".!")})
+                trace.append(f"Event{step_idx}: NEGATED_OR_CANCELLED({sent.rstrip('.!')}) -> state unchanged")
                 continue
 
             # Explicit Belief / Observation notation

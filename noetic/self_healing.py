@@ -354,6 +354,14 @@ class SelfHealingMonitor:
                         "likely_source": "world_model",
                         "detail": f"Independent chronological scan found last location '{q_obj} -> {last_loc}'.",
                     }
+        # Independent completeness check for multi-part questions
+        if re.search(r"\bphysically\s+present\b", u_low) and re.search(r"\b(?:usable|sealed)\b", u_low):
+            if not (re.search(r"\bphysically\b", c_low) and re.search(r"\b(?:usable|sealed)\b", c_low)):
+                return {
+                    "failure_type": "incomplete_answer",
+                    "likely_source": "answer_synthesis",
+                    "detail": "Multi-part inventory question requires both physical and usable/sealed counts.",
+                }
         return None
 
     def detect_failure(
