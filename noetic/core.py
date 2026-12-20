@@ -742,6 +742,28 @@ class NoeticMind:
             self._submit_core_response(reply, "object_world_simulation", 0.99)
             return reply
 
+        # Same-turn profile/attribute fact + trailing question:
+        # e.g. "My name is Sanjay. What is my name?" / "My favorite color is green. What is my favorite color?"
+        m_my_qa = re.match(
+            r"^\s*my\s+([a-z][a-z\s]{1,25}?)\s+is\s+([A-Za-z0-9][A-Za-z0-9\s'-]{0,30}?)\s*[.!]\s+"
+            r"what(?:'s|\s+is)\s+my\s+\1\s*\?\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_my_qa:
+            attr_k = m_my_qa.group(1).strip().lower()
+            attr_v = m_my_qa.group(2).strip()
+            if attr_k == "name" and hasattr(self, "social_emotional"):
+                try:
+                    self.social_emotional.remember_user_name(attr_v)
+                except Exception:
+                    pass
+            if hasattr(self, "language") and hasattr(self.language, "dialogue_state"):
+                self.language.dialogue_state.setdefault("user_attributes", {})[attr_k] = attr_v
+            reply = f"Your {attr_k} is **{attr_v}**."
+            self._submit_core_response(reply, "structured_user_facts", 0.98)
+            return reply
+
         if getattr(self, "state_transition_engine", None) is not None and hasattr(self.state_transition_engine, "handle_conversational_learning"):
             learn_reply = self.state_transition_engine.handle_conversational_learning(raw)
             if learn_reply:
@@ -1142,13 +1164,25 @@ class NoeticMind:
             and hasattr(self, "neuro_symbolic_core")
         ):
             proof_body = re.sub(r"\b(?:prove|check\s+entailment|smt\s+prove)\s*:?\s*", " ", raw, flags=re.IGNORECASE).strip()
-            p_res = self.neuro_symbolic_core.prove_nl_entailment(raw) or self.neuro_symbolic_core.prove_nl_entailment(proof_body)
+            trailing_q = ""
+            m_tr_q = re.match(r"^(.*?\btherefore\b[^.!?]*[.!])\s+(.+\?)$", proof_body, flags=re.IGNORECASE | re.DOTALL)
+            if m_tr_q:
+                proof_body, trailing_q = m_tr_q.group(1).strip(), m_tr_q.group(2).strip()
+            p_res = self.neuro_symbolic_core.prove_nl_entailment(proof_body) or self.neuro_symbolic_core.prove_nl_entailment(raw)
             if p_res is not None:
                 reply = (
                     f"{p_res.explanation}\n"
                     + (f"**Formal Expressions:** `{' ; '.join(p_res.formal_expressions)}`\n" if p_res.formal_expressions else "")
                     + ("**Executable Steps:** " + " → ".join(p_res.executable_steps) if p_res.executable_steps else "")
                 ).strip()
+                if trailing_q:
+                    tq_ans = None
+                    if re.search(r"\bdivided\s+by\s+0(?:\.0+)?\b|\s/\s*0(?:\.0+)?\b", trailing_q, re.IGNORECASE):
+                        tq_ans = "**Undefined** — division by zero is not allowed in standard arithmetic."
+                    elif hasattr(self, "dispatch_user_turn"):
+                        tq_ans = self.dispatch_user_turn(trailing_q, selected_subsystem="MultiLineLine")
+                    if tq_ans:
+                        reply = f"{reply}\n\n**{trailing_q}**\n{tq_ans}"
                 self._submit_core_response(reply, "neuro_symbolic_core", 0.98 if p_res.status in {"PROVED", "REFUTED"} else 0.75)
                 return reply
             if re.match(r"^(?:prove|check\s+entailment|smt\s+prove)\s*:", lower):

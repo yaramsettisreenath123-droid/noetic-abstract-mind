@@ -233,6 +233,11 @@ def _events(text: str) -> Tuple[
         if part.strip()
     ]
     for index, sentence in enumerate(sentences):
+        # Seed last_object from possession statements ("Kiran has a bike.")
+        # so a following pronoun move ("Kiran carried it to the garage.") resolves cleanly.
+        m_own_obj = re.match(rf"^{_AGENT}\s+(?i:has|have|had|owns?|owned|got|bought|holds?)\s+{_DET}(?P<own_obj>[a-z][a-z0-9_-]{{1,25}})[.!]*$", sentence.strip())
+        if m_own_obj and m_own_obj.group("own_obj").lower() not in _PRONOUN_OBJECTS:
+            last_object = _strip_determiner(m_own_obj.group("own_obj"))
         s_clean_temp = re.sub(
             r"^(?:(?:later|then|now|eventually|afterwards|subsequently|if|actually|maybe|wait(?:\s+no)?)\s*,?\s+)+",
             "",
