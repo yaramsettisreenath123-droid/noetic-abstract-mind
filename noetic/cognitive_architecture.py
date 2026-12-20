@@ -1775,7 +1775,7 @@ class StateTransitionEngine:
         loc_ops: List[str] = []
         _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
         _is_story_or_pronoun = bool(
-            re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|it|them|then\s+(?:to|into|in|on))\b", q_low)
+            re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|them|then\s+(?:to|into|in|on))\b", q_low)
             or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
             or (not _has_semantic_move and re.search(r"\b(?:originally|initially|first)\b", q_low))
         )
@@ -1790,14 +1790,19 @@ class StateTransitionEngine:
             if target_obj is not None:
                 hist = location_history.get(target_obj) or [locations[target_obj]]
                 verb_be = "are" if (len(target_obj) > 3 and target_obj.endswith("s") and not target_obj.endswith("ss")) else "is"
+                loc_parts: List[str] = []
+                if re.search(r"\bwhere\s+(?:is|are)\b", q_tail):
+                    if target_obj in projected_locations:
+                        loc_parts.append(f"**The {target_obj} {verb_be} currently in the {locations[target_obj]}** (planned move: **{projected_locations[target_obj]}**).")
+                    else:
+                        loc_parts.append(f"**The {target_obj} {verb_be} in the {locations[target_obj]}**.")
                 if re.search(r"\b(?:originally|initially|first)\b", q_tail):
-                    loc_ans = f"**The {target_obj} was originally in the {hist[0]}** (now in the {locations[target_obj]})."
+                    loc_parts.append(f"**The {target_obj} was originally in the {hist[0]}** (now in the {locations[target_obj]}).")
                 elif re.search(r"\b(?:previously|before)\b", q_tail) and len(hist) >= 2:
-                    loc_ans = f"**The {target_obj} was previously in the {hist[-2]}** (now in the {locations[target_obj]})."
-                elif target_obj in projected_locations:
-                    loc_ans = f"**The {target_obj} {verb_be} currently in the {locations[target_obj]}** (planned move: **{projected_locations[target_obj]}**)."
-                else:
-                    loc_ans = f"**The {target_obj} {verb_be} in the {locations[target_obj]}**."
+                    loc_parts.append(f"**The {target_obj} was previously in the {hist[-2]}** (now in the {locations[target_obj]}).")
+                if not loc_parts:
+                    loc_parts.append(f"**The {target_obj} {verb_be} in the {locations[target_obj]}**.")
+                loc_ans = " ".join(loc_parts)
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
 

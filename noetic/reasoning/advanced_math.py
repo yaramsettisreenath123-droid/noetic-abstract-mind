@@ -166,7 +166,7 @@ class AdvancedMathEngine:
         # Expand "remove 45 and 30" -> "remove 45, remove 30" (with separator so next verb isn't eaten as noun).
         tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|gives?|adds?|receives?|buys?|consumes?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
         operations = re.finditer(
-            r"\b(sells?|spends?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
+            r"\b(sells?|spends?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?|gains?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
             tail,
         )
         changed = False
