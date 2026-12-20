@@ -543,6 +543,7 @@ class StateTransitionEngine:
             if m_b_kv:
                 k, v = m_b_kv.group(1), m_b_kv.group(2)
                 belief_states[k] = BeliefState(agent="agent", target=k, value=v, confidence=0.7, status="active")
+                belief_states["nl_belief"] = belief_states[k]
                 step_idx += 1
                 events.append({"type": "BELIEVE", "key": k, "value": v})
                 trace.append(f"Event{step_idx}: BELIEVE({k}={v}) -> State{step_idx}: {_snap_state()}")
@@ -804,17 +805,20 @@ class StateTransitionEngine:
         self.transitions_count += 1
 
         q_low = raw.lower()
+        belief_ans: Optional[str] = None
+        belief_ops: List[str] = []
         if contradictions and re.search(r"\b(?:what\s+should\s+happen|how\s+should\s+.{0,25}\bbelief|action|conflict|belief|revise|where)\b", q_low):
             c0 = contradictions[0]
             upd_note = f" and update it to **{new_findings[-1]}**" if new_findings else ""
-            ans = (
+            belief_ans = (
                 f"**Revise / update belief** (`{c0['belief']}`){upd_note} — conflict detected with observation "
                 f"(`{c0['observation']}`), lowering prior confidence to `0.1`."
             )
-            trace.append(f"Answer: {ans}")
-            self.last_transition = {"events": events, "contradictions": contradictions, "answer": ans}
-            return {"answer": ans, "events": events, "contradictions": contradictions, "operators": ["Logic Operator", "Commonsense Operator"]}
+            belief_ops = ["Logic Operator", "Commonsense Operator"]
+            trace.append(f"Answer[belief]: {belief_ans}")
 
+        value_ans: Optional[str] = None
+        value_ops: List[str] = []
         if val_states and (len(events) >= 2 or future_ops) and (
             "?" in raw
             or re.search(r"\b(?:how\s+many|how\s+much|what\s+is\s+the|total|left|remain|now|final)\b", q_low)
@@ -828,20 +832,45 @@ class StateTransitionEngine:
 
             rel_future = [(op, opr) for fk, op, opr in future_ops if fk == target_key]
             if rel_future:
-                # Fix 3: Future Simulation literally clones current ValueState and applies ops
                 proj_state = cur_state.copy()
                 for op, opr in rel_future:
                     proj_state = self._apply_value_op(proj_state, op, opr)
                 proj_disp = self._fmt_val(proj_state)
-                ans = (
+                value_ans = (
                     f"**{cur_disp}** currently (after state transitions), "
                     f"and **{proj_disp}** after the projected action ({ag_disp})."
                 )
-                ops = ["Math Operator", "Planning Operator"]
+                value_ops = ["Math Operator", "Planning Operator"]
             else:
-                ans = f"**{cur_disp}** ({ag_disp} has {cur_disp})."
-                ops = ["Math Operator"]
-            trace.append(f"Answer: {ans}")
+                value_ans = f"**{cur_disp}** ({ag_disp} has {cur_disp})."
+                value_ops = ["Math Operator"]
+            trace.append(f"Answer[value]: {value_ans}")
+
+        # Compositional synthesis: when both belief-revision and value/state
+        # reasoning succeed on the same prompt, compose both conclusions.
+        if belief_ans and value_ans:
+            composed = f"{belief_ans}\n\n{value_ans}"
+            all_ops = list(dict.fromkeys(belief_ops + value_ops))
+            self.last_transition = {
+                "events": events,
+                "contradictions": contradictions,
+                "val_states": {str(k): v.value for k, v in val_states.items()},
+                "answer": composed,
+                "compositional": True,
+            }
+            return {
+                "answer": composed,
+                "events": events,
+                "contradictions": contradictions,
+                "operators": all_ops,
+                "compositional": True,
+            }
+        if belief_ans:
+            self.last_transition = {"events": events, "contradictions": contradictions, "answer": belief_ans}
+            return {"answer": belief_ans, "events": events, "contradictions": contradictions, "operators": belief_ops}
+        if value_ans:
+            ans = value_ans
+            ops = value_ops
             self.last_transition = {"events": events, "val_states": {str(k): v.value for k, v in val_states.items()}, "answer": ans}
             return {"answer": ans, "events": events, "val_states": val_states, "operators": ops}
 

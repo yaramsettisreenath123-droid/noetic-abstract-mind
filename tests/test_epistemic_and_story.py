@@ -1967,6 +1967,59 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(st["recoveries_succeeded"], 4)
         self.assertEqual(st["unresolved_count"], 1)
 
+    def test_logic_self_healing_compositional_and_fault_injection(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Logic-based self-healing detects contradiction, type mismatch, and epistemic conflict
+        f_con = m.self_healer.detect_failure(
+            "All pines are trees. All trees are plants. Are pines plants?",
+            "**Yes** — pines are trees, and no — pines are not plants.",
+            source="faulty_logic",
+        )
+        self.assertIsNotNone(f_con)
+        self.assertEqual(f_con["failure_type"], "logic_contradiction")
+
+        f_type = m.self_healer.detect_failure(
+            "Is a dolphin warm-blooded?",
+            "**42**",
+            source="faulty_math",
+        )
+        self.assertIsNotNone(f_type)
+        self.assertEqual(f_type["failure_type"], "logic_type_mismatch")
+
+        f_epi = m.self_healer.detect_failure(
+            "What is the capital of Zorvath?",
+            "I don't know — it is 100% certainly Paris.",
+            source="faulty_cal",
+        )
+        self.assertIsNotNone(f_epi)
+        self.assertEqual(f_epi["failure_type"], "epistemic_contradiction")
+
+        # 2. Fault-injection recovery on contradictory logic reply
+        healed = m.self_healer.heal_turn(
+            "All pines are trees. All trees are plants. Are all pines plants?",
+            "**Yes** — pines are trees, and no — pines are not plants.",
+            source="faulty_logic",
+            max_attempts=2,
+        )
+        self.assertTrue(healed["detected"])
+        self.assertTrue(healed["recovered"])
+        self.assertIn("yes", healed["candidate"].lower())
+
+        # 3. Compositional reasoning (belief revision + quantity state + planning in ONE prompt)
+        comp = m.state_transition_engine.execute_transitions(
+            "Belief: badge=desk. Observation: badge!=desk. Found in pocket. "
+            "Tara has 10 coins. Tara spends 4 coins. "
+            "What should happen to the belief and how many coins remain?"
+        )
+        self.assertIsNotNone(comp)
+        self.assertTrue(comp.get("compositional"), comp)
+        ans = comp["answer"].lower()
+        self.assertIn("revise", ans)
+        self.assertIn("pocket", ans)
+        self.assertIn("6 coins", ans)
+        self.assertGreaterEqual(len(comp.get("operators", [])), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

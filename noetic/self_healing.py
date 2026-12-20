@@ -294,6 +294,29 @@ class SelfHealingMonitor:
                 "likely_source": source or "verbalizer",
                 "detail": "Candidate leaked internal debug/trace state.",
             }
+        # Deterministic logic-based checks (contradictions, polarity/type mismatch, epistemic conflict)
+        u_low = (user_text or "").strip().lower()
+        if re.search(r"^\*\*yes\b[\s\S]{0,60}\bno\s*[—-]", low) or re.search(r"^\*\*no\b[\s\S]{0,60}\byes\s*[—-]", low):
+            return {
+                "failure_type": "logic_contradiction",
+                "likely_source": source or "reasoning_engine",
+                "detail": "Candidate asserts contradictory yes/no verdicts.",
+            }
+        if (
+            re.match(r"^(?:is|are|does|do|did|can|must|should)\b", u_low)
+            and re.match(r"^\*\*\d+(?:\.\d+)?\*\*", low)
+        ):
+            return {
+                "failure_type": "logic_type_mismatch",
+                "likely_source": source or "reasoning_engine",
+                "detail": "Boolean question received a bare numeric answer.",
+            }
+        if "i don't know" in low and re.search(r"\b(?:100%|certain(?:ly)?|proved|guaranteed)\b", low):
+            return {
+                "failure_type": "epistemic_contradiction",
+                "likely_source": source or "confidence_calibration",
+                "detail": "Candidate combines refusal ('I don't know') with certainty claim.",
+            }
         mcl = getattr(self.mind, "meta_cognition_layer", None)
         if mcl is not None and hasattr(mcl, "meta_check"):
             chk = mcl.meta_check(user_text, text)
