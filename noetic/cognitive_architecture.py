@@ -556,6 +556,8 @@ class StateTransitionEngine:
             actor = ""
             obj = ""
             loc = ""
+            src_ent = ""
+            dst_ent = ""
             obj_tok = None
             for tok in root.children:
                 if tok.dep_ == "nsubj":
@@ -569,28 +571,65 @@ class StateTransitionEngine:
                         actor = pobj.text.lower()
                 elif tok.dep_ == "prep":
                     pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
-                    if pobj is not None and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
-                        loc = pobj.text.lower()
+                    if pobj is not None:
+                        pt = tok.text.lower()
+                        if pt == "from":
+                            src_ent = pobj.text.lower()
+                            if not loc:
+                                loc = pobj.text.lower()
+                        elif pt in ("to", "into"):
+                            dst_ent = pobj.text.lower()
+                            loc = pobj.text.lower()
+                        elif pt in ("inside", "in", "on", "onto", "at", "under"):
+                            loc = pobj.text.lower()
             # Handle PP-attachment ambiguity where spaCy attaches "to/in <loc>"
             # under the direct object ("relocated the compass [to the crate]").
-            if not loc and obj_tok is not None:
+            if (not loc or (not src_ent and not dst_ent)) and obj_tok is not None:
                 for sub in obj_tok.children:
-                    if sub.dep_ == "prep" and sub.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under"):
+                    if sub.dep_ == "prep" and sub.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
                         pobj = next((c for c in sub.children if c.dep_ == "pobj"), None)
                         if pobj is not None:
-                            loc = pobj.text.lower()
+                            pt = sub.text.lower()
+                            if pt == "from":
+                                src_ent = src_ent or pobj.text.lower()
+                            elif pt in ("to", "into"):
+                                dst_ent = dst_ent or pobj.text.lower()
+                            loc = loc or pobj.text.lower()
                             break
-            if not loc:
+            if not loc or (not src_ent and not dst_ent):
                 for tok in doc:
-                    if tok.dep_ == "prep" and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under"):
+                    if tok.dep_ == "prep" and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
                         pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                         if pobj is not None:
-                            loc = pobj.text.lower()
+                            pt = tok.text.lower()
+                            if pt == "from":
+                                src_ent = src_ent or pobj.text.lower()
+                            elif pt in ("to", "into"):
+                                dst_ent = dst_ent or pobj.text.lower()
+                            loc = loc or pobj.text.lower()
+            if not src_ent:
+                import re as _re_sf
+                m_sr = _re_sf.search(r"\bfrom\s+(?:the\s+|a\s+|my\s+)?([a-z][a-z0-9_-]*)\b", text.lower())
+                if m_sr:
+                    src_ent = m_sr.group(1)
+            if not dst_ent:
+                import re as _re_sf
+                m_ds = _re_sf.search(r"\b(?:to|into)\s+(?:the\s+|a\s+|my\s+)?([a-z][a-z0-9_-]*)\b", text.lower())
+                if m_ds and m_ds.group(1) not in ("buy", "sell", "give", "take", "get", "receive", "spend", "send", "be", "have", "do", "make"):
+                    dst_ent = m_ds.group(1)
             lemma = root.lemma_.lower()
             role = self._classify_action_role(lemma, obj=obj, active_val_states=active_val_states)
             if not (actor or obj or loc):
                 return None
-            return {"role": role, "verb_lemma": lemma, "actor": actor, "object": obj, "location": loc}
+            return {
+                "role": role,
+                "verb_lemma": lemma,
+                "actor": actor,
+                "source": src_ent,
+                "destination": dst_ent,
+                "object": obj,
+                "location": loc,
+            }
         except Exception:
             return None
 
@@ -607,6 +646,7 @@ class StateTransitionEngine:
         val_states: Dict[tuple, ValueState] = {}
         future_ops: List[tuple] = []  # (key, op, operand)
         locations: Dict[str, str] = {}
+        location_history: Dict[str, List[str]] = {}
         belief_states: Dict[str, BeliefState] = {}
         contradictions: List[Dict[str, Any]] = []
         events: List[Dict[str, Any]] = []
@@ -983,15 +1023,38 @@ class StateTransitionEngine:
                     if active_ctx is not None:
                         active_ctx.semantic_frames.append(sf)
                 if sf and sf.get("role") == "AMBIGUOUS":
-                    # Stop before guessing a sign on a bidirectional verb (e.g. "refund").
+                    # Direction-aware resolution: check whether the tracked entity is
+                    # explicitly the destination (inflow -> ADD) or source (outflow -> SUBTRACT).
+                    m_qty_amb = re.search(rf"\b({num_tok})\b", sent, re.IGNORECASE)
+                    qty_amb, _ = _parse_num_unit(m_qty_amb.group(1), sf.get("object")) if m_qty_amb else (None, "count")
+                    it_amb = self._norm_item(sf.get("object") or last_item or "item")
+                    matched_amb = [k for k in val_states if k[1] == it_amb]
+                    key_amb = matched_amb[-1] if matched_amb else (next(iter(reversed(list(val_states.keys())))) if val_states else None)
+                    tracked = key_amb[0] if key_amb else ""
+                    if qty_amb is not None and key_amb is not None and sf.get("destination") and tracked and sf["destination"] == tracked:
+                        val_states[key_amb] = self._apply_value_op(val_states[key_amb], "ADD", qty_amb)
+                        step_idx += 1
+                        events.append({"type": "ADD", "source": "semantic_frame_dir", "lemma": sf["verb_lemma"], "direction": "inflow", "agent": key_amb[0], "item": key_amb[1], "amount": qty_amb})
+                        trace.append(f"Event{step_idx}: DIR_TRANSFER(inflow->{tracked}, lemma={sf['verb_lemma']}, +{_fmt_q(qty_amb)}) -> State{step_idx}: {_snap_state()}")
+                        continue
+                    if qty_amb is not None and key_amb is not None and sf.get("source") and tracked and sf["source"] == tracked:
+                        val_states[key_amb] = self._apply_value_op(val_states[key_amb], "SUBTRACT", qty_amb)
+                        step_idx += 1
+                        events.append({"type": "SUBTRACT", "source": "semantic_frame_dir", "lemma": sf["verb_lemma"], "direction": "outflow", "agent": key_amb[0], "item": key_amb[1], "amount": qty_amb})
+                        trace.append(f"Event{step_idx}: DIR_TRANSFER(outflow<-{tracked}, lemma={sf['verb_lemma']}, -{_fmt_q(qty_amb)}) -> State{step_idx}: {_snap_state()}")
+                        continue
+                    # Stop before guessing a sign on a bidirectional verb without source/destination.
                     step_idx += 1
-                    events.append({"type": "AMBIGUOUS_ACTION", "source": "semantic_frame", "lemma": sf["verb_lemma"], "object": sf.get("object", "")})
-                    trace.append(f"Event{step_idx}: SEMANTIC_AMBIGUITY(lemma={sf['verb_lemma']}) -> skipped unverified delta")
+                    events.append({"type": "AMBIGUOUS_ACTION", "source": "semantic_frame", "lemma": sf["verb_lemma"], "object": sf.get("object", ""), "amount": qty_amb, "tracked": tracked})
+                    trace.append(f"Event{step_idx}: SEMANTIC_AMBIGUITY(lemma={sf['verb_lemma']}) -> awaiting direction")
                     continue
                 if sf and sf.get("role") == "MOVE" and sf.get("object") and sf.get("location"):
                     m_obj, m_loc = sf["object"], sf["location"]
                     prev = locations.get(m_obj)
                     locations[m_obj] = m_loc
+                    hist = location_history.setdefault(m_obj, [])
+                    if not hist or hist[-1] != m_loc:
+                        hist.append(m_loc)
                     step_idx += 1
                     events.append({"type": "MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "actor": sf["actor"], "object": m_obj, "from": prev, "to": m_loc})
                     trace.append(f"Event{step_idx}: SEMANTIC_FRAME(role=MOVE, lemma={sf['verb_lemma']}, obj={m_obj}, to={m_loc}) -> State{step_idx}: {_snap_state()}")
@@ -1031,6 +1094,31 @@ class StateTransitionEngine:
             )
             belief_ops = ["Logic Operator", "Commonsense Operator"]
             trace.append(f"Answer[belief]: {belief_ans}")
+
+        # Priority 3: Semantic uncertainty handling — if an ambiguous bidirectional
+        # action occurred without explicit source/destination direction, explain
+        # both interpretations instead of guessing one balance.
+        amb_events = [e for e in events if e.get("type") == "AMBIGUOUS_ACTION"]
+        if amb_events and val_states and ("?" in raw or re.search(r"\b(?:how\s+many|how\s+much|balance|total|left|remain)\b", q_low)):
+            ae = amb_events[-1]
+            cur_state = next(iter(reversed(list(val_states.values()))))
+            amt = ae.get("amount")
+            lemma_w = ae.get("lemma", "action")
+            if amt is not None:
+                lo_s = self._fmt_val(self._apply_value_op(cur_state.copy(), "SUBTRACT", float(amt)))
+                hi_s = self._fmt_val(self._apply_value_op(cur_state.copy(), "ADD", float(amt)))
+                amb_ans = (
+                    f"**Uncertain / ambiguous action** (`{lemma_w}`): please clarify whether **{cur_state.entity}** "
+                    f"is sending or receiving the transfer. Sending would give **{lo_s}**; receiving would give **{hi_s}**."
+                )
+            else:
+                amb_ans = (
+                    f"**Uncertain / ambiguous action** (`{lemma_w}`): please clarify the source and destination "
+                    f"so I can determine whether **{cur_state.entity}**'s value increases or decreases."
+                )
+            trace.append(f"Answer[ambiguous]: {amb_ans}")
+            self.last_transition = {"events": events, "semantic_frames": semantic_frames, "ambiguous": True, "answer": amb_ans}
+            return {"answer": amb_ans, "events": events, "ambiguous": True, "operators": ["Logic Operator", "Commonsense Operator"]}
 
         value_ans: Optional[str] = None
         value_ops: List[str] = []
@@ -1077,8 +1165,12 @@ class StateTransitionEngine:
             ]
             target_obj = matched_objs[-1] if matched_objs else None
             if target_obj is not None:
+                hist = location_history.get(target_obj) or [locations[target_obj]]
                 verb_be = "are" if (len(target_obj) > 3 and target_obj.endswith("s") and not target_obj.endswith("ss")) else "is"
-                loc_ans = f"**The {target_obj} {verb_be} in the {locations[target_obj]}**."
+                if re.search(r"\b(?:previously|before)\b", q_tail) and len(hist) >= 2:
+                    loc_ans = f"**The {target_obj} was previously in the {hist[-2]}** (now in the {locations[target_obj]})."
+                else:
+                    loc_ans = f"**The {target_obj} {verb_be} in the {locations[target_obj]}**."
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
 
