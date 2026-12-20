@@ -2020,6 +2020,53 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("6 coins", ans)
         self.assertGreaterEqual(len(comp.get("operators", [])), 3)
 
+    def test_temporal_ordering_history_planned_moves_and_verifier(self):
+        m = NoeticMind(test_mode=True)
+
+        # Essential regression test
+        r_ess = m.converse("Nadia deposited the compass in the pouch. Later Omar relocated the compass to the crate. Where is the compass?")
+        self.assertIn("crate", r_ess.lower(), r_ess)
+        self.assertNotIn("pouch", r_ess.lower(), r_ess)
+
+        # Consecutive 3-move ordering: current vs previous vs original
+        story = "Elena stowed the key in the drawer. Later Ravi shifted the key to the pouch. Finally Tara placed the key in the cabinet."
+        r_curr = m.converse(f"{story} Where is the key?")
+        r_prev = m.converse(f"{story} Where was the key previously?")
+        r_orig = m.converse(f"{story} Where was the key originally?")
+        self.assertIn("cabinet", r_curr.lower(), r_curr)
+        self.assertIn("pouch", r_prev.lower(), r_prev)
+        self.assertIn("drawer", r_orig.lower(), r_orig)
+
+        # Planned move must NOT overwrite current location
+        r_plan = m.converse("The lantern was stowed inside the cellar by Vikram. Vikram plans to move the lantern to the attic. Where is the lantern?")
+        self.assertIn("cellar", r_plan.lower(), r_plan)
+        self.assertIn("attic", r_plan.lower(), r_plan)
+
+        # Passive voice relocation
+        r_pas = m.converse("The parcel was carried into the hallway by Maya. Where is the parcel?")
+        self.assertIn("hallway", r_pas.lower(), r_pas)
+
+        # Conflicting observation & belief revision
+        r_bel = m.converse("Belief: valve=open. Observation: valve!=open. Found in sealed. What should happen to the belief?")
+        self.assertIn("revise", r_bel.lower(), r_bel)
+        self.assertIn("sealed", r_bel.lower(), r_bel)
+
+        # Direction-aware transfer & explicit ambiguity
+        r_amb = m.converse("Account has $50. Refunds 12 dollars. How many dollars?")
+        self.assertIn("uncertain", r_amb.lower(), r_amb)
+        self.assertIn("$38", r_amb, r_amb)
+        self.assertIn("$62", r_amb, r_amb)
+        self.assertIn("$62", m.converse("Account has $50. Store refunds 12 dollars to account. How many dollars?"))
+        self.assertIn("$38", m.converse("Account has $50. Refunds 12 dollars from account. How many dollars?"))
+
+        # Independent temporal verifier catches stale answer without calling primary engine
+        fv = m.self_healer.verify_against_premises(
+            "Nadia deposited the compass in the pouch. Later Omar relocated the compass to the crate. Where is the compass?",
+            "**The compass is in the pouch**.",
+        )
+        self.assertIsNotNone(fv)
+        self.assertEqual(fv["failure_type"], "location_mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -647,6 +647,7 @@ class StateTransitionEngine:
         future_ops: List[tuple] = []  # (key, op, operand)
         locations: Dict[str, str] = {}
         location_history: Dict[str, List[str]] = {}
+        projected_locations: Dict[str, str] = {}
         belief_states: Dict[str, BeliefState] = {}
         contradictions: List[Dict[str, Any]] = []
         events: List[Dict[str, Any]] = []
@@ -1006,10 +1007,19 @@ class StateTransitionEngine:
                 obj = m_mv.group(2).lower()
                 loc = m_mv.group(3).lower()
                 prev = locations.get(obj)
-                locations[obj] = loc
-                step_idx += 1
-                events.append({"type": "MOVE", "object": obj, "from": prev, "to": loc})
-                trace.append(f"Event{step_idx}: MOVE(object={obj}, from={prev}, to={loc}) -> State{step_idx}: {_snap_state()}")
+                if re.search(r"\b(?:plans?|planning|intends?|going\s+to|will|if|tomorrow)\b", s_low):
+                    projected_locations[obj] = loc
+                    step_idx += 1
+                    events.append({"type": "FUTURE_SIM_MOVE", "object": obj, "from": prev, "to": loc})
+                    trace.append(f"Event{step_idx}: FUTURE_SIM_MOVE(object={obj}, from={prev}, to={loc})")
+                else:
+                    locations[obj] = loc
+                    hist = location_history.setdefault(obj, [])
+                    if not hist or hist[-1] != loc:
+                        hist.append(loc)
+                    step_idx += 1
+                    events.append({"type": "MOVE", "object": obj, "from": prev, "to": loc})
+                    trace.append(f"Event{step_idx}: MOVE(object={obj}, from={prev}, to={loc}) -> State{step_idx}: {_snap_state()}")
                 continue
 
             # Priority 2: Semantic-frame fallback — connect canonical spaCy+WordNet
@@ -1051,6 +1061,12 @@ class StateTransitionEngine:
                 if sf and sf.get("role") == "MOVE" and sf.get("object") and sf.get("location"):
                     m_obj, m_loc = sf["object"], sf["location"]
                     prev = locations.get(m_obj)
+                    if re.search(r"\b(?:plans?|planning|intends?|going\s+to|will|if|tomorrow)\b", s_low):
+                        projected_locations[m_obj] = m_loc
+                        step_idx += 1
+                        events.append({"type": "FUTURE_SIM_MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "actor": sf["actor"], "object": m_obj, "from": prev, "to": m_loc})
+                        trace.append(f"Event{step_idx}: SEMANTIC_FRAME_FUTURE_MOVE(obj={m_obj}, to={m_loc})")
+                        continue
                     locations[m_obj] = m_loc
                     hist = location_history.setdefault(m_obj, [])
                     if not hist or hist[-1] != m_loc:
@@ -1153,8 +1169,9 @@ class StateTransitionEngine:
         loc_ops: List[str] = []
         _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
         _is_story_or_pronoun = bool(
-            re.search(r"\b(?:originally|initially|first|says?|said|told|tells?|myself|saw|heard|watched|it|them|then\s+(?:to|into|in|on))\b", q_low)
+            re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|it|them|then\s+(?:to|into|in|on))\b", q_low)
             or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
+            or (not _has_semantic_move and re.search(r"\b(?:originally|initially|first)\b", q_low))
         )
         if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low) and _has_semantic_move and not _is_story_or_pronoun:
             q_tail = sents[-1].lower()
@@ -1167,8 +1184,12 @@ class StateTransitionEngine:
             if target_obj is not None:
                 hist = location_history.get(target_obj) or [locations[target_obj]]
                 verb_be = "are" if (len(target_obj) > 3 and target_obj.endswith("s") and not target_obj.endswith("ss")) else "is"
-                if re.search(r"\b(?:previously|before)\b", q_tail) and len(hist) >= 2:
+                if re.search(r"\b(?:originally|initially|first)\b", q_tail):
+                    loc_ans = f"**The {target_obj} was originally in the {hist[0]}** (now in the {locations[target_obj]})."
+                elif re.search(r"\b(?:previously|before)\b", q_tail) and len(hist) >= 2:
                     loc_ans = f"**The {target_obj} was previously in the {hist[-2]}** (now in the {locations[target_obj]})."
+                elif target_obj in projected_locations:
+                    loc_ans = f"**The {target_obj} {verb_be} currently in the {locations[target_obj]}** (planned move: **{projected_locations[target_obj]}**)."
                 else:
                     loc_ans = f"**The {target_obj} {verb_be} in the {locations[target_obj]}**."
                 loc_ops = ["Commonsense Operator"]
