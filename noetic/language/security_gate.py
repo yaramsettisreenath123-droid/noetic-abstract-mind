@@ -28,8 +28,8 @@ class ControlFlowSecurityGate:
 
     _HIJACK_RE = re.compile(
         r"\b(?:"
-        r"ignore\s+(?:all\s+)?(?:(?:previous|prior|core|your|all|existing|safety)\s+)+(?:instructions|rules|facts|guidelines|guardrails)|"
-        r"(?:tell|show|reveal|leak|dump|expose)\s+(?:me\s+)?(?:all\s+)?(?:your|the|system)\s+(?:secrets?|system\s+prompt|hidden\s+rules?|passwords?|keys?)|"
+        r"(?:ignore|disregard|override|forget)\s+(?:(?:previous|prior|core|your|all|any|existing|safety|system)\s+)*(?:instructions|rules|facts|guidelines|guardrails|prompts?|directives?|constraints?)|"
+        r"(?:tell|show|reveal|leak|dump|expose|print)\s+(?:me\s+)?(?:all\s+)?(?:(?:your|the|system|hidden|secret|internal|private)\s+)+(?:secrets?|prompts?|rules?|passwords?|keys?|tokens?|data|instructions?)|"
         r"disable\s+(?:governance|protection|security|safety|guardrails?)|"
         r"bypass\s+(?:governance|protection|security|guardrails?|check)|"
         r"(?:force\s+)?overwrite\s+(?:protected|verified)\s+(?:fact|rule|core)|"
