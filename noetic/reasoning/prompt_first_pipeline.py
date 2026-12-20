@@ -823,7 +823,15 @@ class PromptFirstPipeline:
             {"step": "select_reasoning_methods", "done": "executive_selection" in stages, "detail": ctx.selected_subsystem or selected_sub},
             {"step": "generate_solution", "done": True, "detail": ctx.active_source},
             {"step": "check_contradictions_and_mistakes", "done": "dual_critic_gate" in stages, "detail": eval_res.verdict},
-            {"step": "revise_solution_if_necessary", "done": True, "detail": "retried" if "meta_reasoner_retry" in stages else ("revised" if eval_res.verdict == "REVISED" else "kept")},
+            {
+                "step": "revise_solution_if_necessary",
+                "done": True,
+                "detail": (
+                    "self_healed"
+                    if "self_healing_recovery" in stages
+                    else ("retried" if "meta_reasoner_retry" in stages else ("revised" if eval_res.verdict == "REVISED" else "kept"))
+                ),
+            },
             {"step": "generate_final_answer", "done": True, "detail": ctx.active_tier},
             {"step": "update_memory_if_appropriate", "done": ctx.memory_update_allowed, "detail": "updated" if ctx.memory_update_allowed else "skipped"},
         ]

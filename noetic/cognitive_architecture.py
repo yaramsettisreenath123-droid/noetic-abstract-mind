@@ -457,7 +457,11 @@ class StateTransitionEngine:
         def _snap_state() -> str:
             parts = [f"{vs.entity}.{vs.property}={self._fmt_val(vs)}" for vs in val_states.values()]
             parts.extend(f"{k}@{v}" for k, v in locations.items())
-            parts.extend(f"belief({b.agent}.{b.target})={b.value}[conf={b.confidence:.1f},{b.status}]" for b in belief_states.values())
+            seen_bs = set()
+            for b in belief_states.values():
+                if id(b) not in seen_bs:
+                    seen_bs.add(id(b))
+                    parts.append(f"belief({b.agent}.{b.target})={b.value}[conf={b.confidence:.1f},{b.status}]")
             return ", ".join(parts) if parts else "empty"
 
         trace.append(f"State0: {_snap_state()}")
