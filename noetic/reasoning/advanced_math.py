@@ -135,7 +135,13 @@ class AdvancedMathEngine:
 
     def _solve_ordered_balance(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         """Apply explicit quantity changes in their stated order."""
-        if not re.search(r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|now|have|final|current|balance|quantity|result|total|usable)\b", low):
+        # Normalize thousands separators inside numbers ("2,400" -> "2400").
+        low = re.sub(r"(\d),(\d{3})\b", r"\1\2", low)
+        if not re.search(
+            r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|now|have|final|current|balance|quantity|result|total|usable)\b"
+            r"|\bwhat\s+quantity\s+remains?\b",
+            low,
+        ):
             return None
         # Leave hypothetical/future-projection clauses to StateTransitionEngine so
         # initial vs projected states remain isolated — unless the question asks
@@ -160,7 +166,7 @@ class AdvancedMathEngine:
         # Expand "remove 45 and 30" -> "remove 45, remove 30" (with separator so next verb isn't eaten as noun).
         tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|gives?|adds?|receives?|buys?|consumes?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
         operations = re.finditer(
-            r"\b(sells?|spends?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
+            r"\b(sells?|spends?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
             tail,
         )
         changed = False
@@ -168,7 +174,7 @@ class AdvancedMathEngine:
         for op in operations:
             verb, fraction_word, amount_s, noun = op.groups()
             is_pct = bool((amount_s and amount_s.strip().endswith("%")) or (noun and noun == "percent"))
-            if not is_pct and noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units", "through"} and noun.rstrip("s") != item:
+            if not is_pct and noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units", "through", "contents"} and noun.rstrip("s") != item:
                 continue
             if fraction_word:
                 amount = words[fraction_word]
@@ -181,7 +187,7 @@ class AdvancedMathEngine:
                     amount = Fraction(amt_clean)
             else:
                 continue
-            if verb.startswith(("sell", "spend", "give", "donat", "lose", "remov", "consum", "ship", "transfer")):
+            if verb.startswith(("sell", "spend", "use", "give", "donat", "lose", "remov", "consum", "ship", "transfer")):
                 value -= amount
             else:
                 value += amount

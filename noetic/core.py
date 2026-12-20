@@ -2361,12 +2361,24 @@ class NoeticMind:
         hist = self.language.dialogue_state.get("premise_history", [])
         if hist and text.endswith("?"):
             q_low = text.lower()
-            if re.search(r"\bthan\b|\b(?:tallest|shortest|oldest|youngest|fastest|slowest|least|most)\b", q_low):
-                comp_hist = [p for p in hist if " than " in p.lower()]
-                if comp_hist:
-                    rel_ans = self.solve_relational_or_math("\n".join(comp_hist[-20:] + [text]))
-                    if rel_ans:
-                        return rel_ans
+            _is_ord_q = bool(
+                re.search(
+                    r"\b(?:who|which(?:\s+(?:one|person|student|runner|item))?)\s+(?:is|was|scored|ran|finished)\s+(?:the\s+)?"
+                    r"(?:tallest|shortest|oldest|youngest|fastest|slowest|largest|smallest|heaviest|lightest|highest|lowest|strongest|weakest|steadiest|calmest|bravest|farthest|furthest|most|least)\b",
+                    q_low,
+                )
+            )
+            _comp_hist_all = [p for p in hist if " than " in p.lower()]
+            _comp_names = {
+                w.lower()
+                for p in _comp_hist_all[-20:]
+                for w in re.findall(r"\b[A-Z][a-z]{1,20}\b", p)
+            }
+            _q_names = {w.lower() for w in re.findall(r"\b[A-Z][a-z]{1,20}\b", text)}
+            if _comp_hist_all and (_is_ord_q or (" than " in q_low and bool(_comp_names & _q_names))):
+                rel_ans = self.solve_relational_or_math("\n".join(_comp_hist_all[-20:] + [text]))
+                if rel_ans:
+                    return rel_ans
             elif re.match(r"^(?:is|are|does|do)\s+(?:a|an|every)\s+", q_low):
                 syll_hist = [p for p in hist if " than " not in p.lower()]
                 _h_stop = {"the", "than", "why", "who", "what", "when", "where", "is", "are", "was", "were", "did", "not", "would", "might", "does"}
