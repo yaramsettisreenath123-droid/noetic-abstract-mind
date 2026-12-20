@@ -722,9 +722,10 @@ class NoeticMind:
         if not raw:
             return None
         if len(re.findall(r"(?m)^\s*\d+[.)]\s+", raw)) >= 2 and len(re.findall(r"\?", raw)) >= 2:
-            # Let multiline_sequential handle numbered multi-question pastes directly,
-            # unless it's a story with a false-belief/Questions: header.
-            if re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw) or re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower):
+            # Only defer to story-block processing when there is an explicit
+            # Questions:/Context:/Story: header.  Numbered independent items
+            # may individually contain phrases like "and leaves".
+            if re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw):
                 return None
 
         if hasattr(self, "working_context"):
@@ -980,7 +981,10 @@ class NoeticMind:
         _q_count = len(re.findall(r"\?", raw))
         _is_story_block = bool(
             re.search(r"(?im)^\s*(?:questions?|context|story)\s*:", raw)
-            or re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower)
+            or (
+                _num_lines_count < 2
+                and re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower)
+            )
         )
         if (
             "\n" in raw
@@ -1143,9 +1147,45 @@ class NoeticMind:
                 return reply
 
         # Isolated hypothetical / imagined scenario reasoning (never promotes to real beliefs)
-        if re.match(r"^(?:suppose|imagine|assume|let'?s\s+say|in\s+a\s+story\s*,?|in\s+a\s+world\s+where|if\s+we\s+imagine|if\s+\w+\s+exist)\b", lower) and "?" in raw:
+        if (
+            re.match(r"^(?:suppose|imagine|assume|consider|given|let'?s\s+say|in\s+a\s+story\s*,?|in\s+a\s+world\s+where|if\s+we\s+imagine|if\s+\w+\s+exist|what\s+(?:changes|happens|would\s+happen|might\s+happen|could\s+happen)\s+if|what\s+if)\b", lower)
+            and "?" in raw
+        ):
+            # Open-ended counterfactuals need causal propagation, not a binary
+            # entailment verdict. The engine reads stored dependencies and
+            # prompt-local assumptions without promoting either to world facts.
+            if re.search(r"\b(?:what|how|why)\b[^?]*\?", lower) and hasattr(self, "causal_engine"):
+                sim = self.causal_engine.simulate_counterfactual(raw)
+                effects = sim.get("effects", {})
+                if effects:
+                    effect_lines = []
+                    for name, effect_delta in sorted(effects.items(), key=lambda item: abs(item[1]), reverse=True):
+                        direction = "increases" if effect_delta > 0 else "decreases" if effect_delta < 0 else "has no modeled directional change in"
+                        effect_lines.append(f"**{name.replace('_', ' ')}** {direction} (signed propagation {effect_delta:+.3f})")
+                    outcome = "\n".join(f"- {line}" for line in effect_lines)
+                    uncertainty = (
+                        "Some downstream branches remain unmodeled: "
+                        + ", ".join(name.replace("_", " ") for name in sim.get("uncertain_frontier", []))
+                        + "."
+                        if sim.get("uncertain_frontier")
+                        else "No unmodeled frontier was found within the propagation depth."
+                    )
+                    reply = (
+                        f"**Counterfactual simulation — {sim['intervention']}: {sim['change']}**\n"
+                        f"Modeled directional consequences (conditional on the current causal links):\n{outcome}\n"
+                        f"{uncertainty} The edge strengths indicate direction and relative support; they do not establish real-world magnitudes. "
+                        "This assumption and its effects are temporary and were not added to stored facts."
+                    )
+                    self._submit_core_response(reply, "hypothetical_causal_simulation", 0.70)
+                    return reply
+                # No causal downstream links found — fall through to stipulated
+                # hypothetical entailment / naming / premise handlers below.
             hyp_ans = self.neuro_symbolic_core.prove_nl_entailment(raw) if hasattr(self, "neuro_symbolic_core") else None
-            if hyp_ans is not None and hyp_ans.status in {"PROVED", "REFUTED"}:
+            if (
+                hyp_ans is not None
+                and hyp_ans.status in {"PROVED", "REFUTED"}
+                and not re.search(r"\b(?:what|how|why)\b[^?]*\?", lower)
+            ):
                 verdict_w = "Yes" if hyp_ans.status == "PROVED" else "No"
                 reply = (
                     f"**In that hypothetical scenario, {verdict_w}** — {hyp_ans.explanation}\n"
@@ -1168,7 +1208,7 @@ class NoeticMind:
                 return reply
             # General existential/world assumption in hypothetical ("Suppose X on Mars... can X be on Mars?" / "cats can talk -> can a cat talk?")
             m_hyp_q = re.search(r"\b(?:can|would|does|is)\s+(?:a|an|every)?\s*([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9 _-]{2,35}?)(?:\s+(?:within|in)\s+that\s+(?:story|scenario|world|imagined\s+\w+))?\??$", lower)
-            if m_hyp_q:
+            if m_hyp_q and not re.search(r"\b(?:what|how|why)\b[^?]*\?", lower):
                 h_subj, h_pred = m_hyp_q.group(1), m_hyp_q.group(2).strip()
                 pre_q = lower.split("?")[0]
                 if h_subj in pre_q and any(w in pre_q for w in h_pred.split()[:2]):
@@ -1345,7 +1385,15 @@ class NoeticMind:
             first_word = esubj.lower().split()[0]
             if first_word not in _ev_skip_starts:
                 self.language.dialogue_state.setdefault("event_facts", []).append((esubj, everb, eobj))
-                reply = f"Got it — I'll remember that **{esubj}** {everb} **{eobj}**."
+                # Persist into the world-state epistemic log so the claim survives
+                # as a trusted belief and can be recalled by belief queries.
+                claim_text = f"{esubj} {everb} {eobj}."
+                if hasattr(self, "world_state") and self.world_state is not None:
+                    try:
+                        self.world_state.record_claim(claim_text, epistemic_type="FACT", source="user_statement", confidence=0.92)
+                    except Exception:
+                        pass
+                reply = f"Got it — I'll remember that {claim_text}"
                 self._submit_core_response(reply, "user_fact_memory", 0.96)
                 return reply
 
@@ -2116,7 +2164,7 @@ class NoeticMind:
             chist = self.language.dialogue_state.setdefault("causal_history", [])
             if s not in chist:
                 chist.append(s)
-            if hasattr(self, "world_state") and re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE):
+            if hasattr(self, "world_state") and self.world_state is not None:
                 try:
                     self.world_state.record_claim(s, epistemic_type="FACT", source="user_statement", confidence=0.92)
                 except Exception:
@@ -2134,6 +2182,13 @@ class NoeticMind:
             if s not in hist:
                 hist.append(s)
             self.language.dialogue_state["last_fact_meta"] = {"val": s, "conf": 0.92, "disp": s}
+            # Persist the claim into the world-state epistemic log so it survives
+            # as a trusted belief and can be recalled by "what do you believe about X?".
+            if hasattr(self, "world_state") and self.world_state is not None:
+                try:
+                    self.world_state.record_claim(s, epistemic_type="FACT", source="user_statement", confidence=0.92)
+                except Exception:
+                    pass
             stored = True
 
         return stored
@@ -2365,12 +2420,28 @@ class NoeticMind:
 
     def _submit_core_response(self, reply: str, source: str, confidence: float) -> None:
         # Remember which authoritative core module produced this turn's
-        # candidate.  The prompt-first critic uses this to avoid vetoing a
-        # correct core answer merely because it shares few surface words with
-        # the question (e.g. a calculator result or a retrieved fact).
-        self._last_core_source = source
-        self.last_confidence = float(confidence)
-        if hasattr(self, "working_context"):
+        # candidate.  All core submissions flow through the active TurnContext
+        # under ConflictResolutionHierarchy so lower-tier modules cannot
+        # silently overwrite higher-tier decisions or leave stale source state.
+        ctx = getattr(self, "active_turn_context", None)
+        resolver = getattr(self, "conflict_resolver", None)
+        accepted = True
+        if ctx is not None:
+            accepted = ctx.propose(
+                reply,
+                source,
+                confidence=confidence,
+                resolver=resolver,
+                reason="central core dispatch",
+                allow_replace_refusal=True,
+            )
+            if accepted:
+                self._last_core_source = ctx.active_source
+                self.last_confidence = float(ctx.confidence)
+        else:
+            self._last_core_source = source
+            self.last_confidence = float(confidence)
+        if accepted and hasattr(self, "working_context"):
             self.working_context.propose_response(
                 reply,
                 source,
