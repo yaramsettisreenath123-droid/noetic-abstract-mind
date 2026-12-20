@@ -305,60 +305,55 @@ class SelfHealingMonitor:
                             "detail": f"Candidate numbers {nums_in_ans[:3]} do not match premise calculation ({exp_s}).",
                         }
 
-        # 2. Independent logical entailment check for explicit universal chains
-        rl = getattr(self.mind, "relational_logic", None)
-        if (
-            rl is not None
-            and re.search(r"\b(?:all|every|no)\s+[a-z]+\s+(?:are|is)\b", u_low)
-            and re.search(r"\b(?:is|are)\s+(?:every|all|[a-z]+)\b", u_low)
-            and "?" in raw
-        ):
-            try:
-                checked = rl.solve(raw)
-                chk_ans = str((checked or {}).get("answer") or "").lstrip().lower()
-                if chk_ans.startswith("**yes") and re.match(r"^\*\*no\b", c_low):
-                    return {
-                        "failure_type": "premise_contradiction",
-                        "likely_source": "logic_module",
-                        "detail": "Candidate answered No, contradicting independent premise entailment (Yes).",
-                    }
-                if chk_ans.startswith("**no") and re.match(r"^\*\*yes\b", c_low):
-                    return {
-                        "failure_type": "premise_contradiction",
-                        "likely_source": "logic_module",
-                        "detail": "Candidate answered Yes, contradicting independent premise entailment (No).",
-                    }
-            except Exception:
-                pass
+        # 2. Truly independent logical entailment check via direct premise BFS
+        #    (does NOT call relational_logic.solve() to avoid shared-bug correlation).
+        if re.search(r"\b(?:all|every)\s+[a-z]+\s+(?:are|is)\b", u_low) and "?" in raw:
+            def _sing(w: str) -> str:
+                return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
 
-        # 3. Independent state-transition verification for belief updates & object locations
-        ste = getattr(self.mind, "state_transition_engine", None)
-        if ste is not None and re.search(r"\b(?:belief|observation|found\s+in|spotted|discovered)\b", u_low):
-            try:
-                st_res = ste.execute_transitions(raw)
-                st_ans = str((st_res or {}).get("answer") or "").lower()
-                m_upd = re.search(r"update it to \*\*([^*]+)\*\*", st_ans)
-                if m_upd and m_upd.group(1).strip() not in c_low:
+            adj: Dict[str, List[str]] = {}
+            for m_edge in re.finditer(r"\b(?:all|every)\s+([a-z]+)\s+(?:are|is)\s+(?:(?:a|an)\s+)?([a-z]+)\b", u_low):
+                a, b = _sing(m_edge.group(1)), _sing(m_edge.group(2))
+                adj.setdefault(a, []).append(b)
+            m_q = re.search(r"\b(?:are|is)\s+(?:all|every)\s+([a-z]+)\s+(?:(?:a|an)\s+)?([a-z]+)\s*\?", u_low)
+            if m_q and adj:
+                src_n, tgt_n = _sing(m_q.group(1)), _sing(m_q.group(2))
+                seen, stack = {src_n}, [src_n]
+                reachable = False
+                while stack:
+                    cur = stack.pop()
+                    if cur == tgt_n:
+                        reachable = True
+                        break
+                    for nxt in adj.get(cur, ()):
+                        if nxt not in seen:
+                            seen.add(nxt)
+                            stack.append(nxt)
+                if reachable and re.match(r"^\*\*no\b", c_low):
                     return {
-                        "failure_type": "state_verification_mismatch",
-                        "likely_source": "belief_module",
-                        "detail": f"Candidate omitted the observed updated belief location '{m_upd.group(1).strip()}'.",
+                        "failure_type": "premise_contradiction",
+                        "likely_source": "logic_module",
+                        "detail": f"Independent BFS proved {src_n} -> {tgt_n}, contradicting answer 'No'.",
                     }
-            except Exception:
-                pass
-        if ste is not None and re.search(r"\bwhere\s+(?:is|are|was|were)\b", u_low):
-            try:
-                st_res = ste.execute_transitions(raw)
-                locs = (st_res or {}).get("locations") or {}
-                for obj, loc in locs.items():
-                    if re.search(rf"\b{re.escape(obj)}\b", u_low) and loc not in c_low and "i don't know" not in c_low:
-                        return {
-                            "failure_type": "location_mismatch",
-                            "likely_source": "world_model",
-                            "detail": f"Candidate did not match tracked object location '{obj} -> {loc}'.",
-                        }
-            except Exception:
-                pass
+
+        # 3. Truly independent chronological location check (does NOT call StateTransitionEngine).
+        #    Tracks the last stated destination for the queried object across ordered sentences.
+        if re.search(r"\bwhere\s+(?:is|are|was|were)\b", u_low):
+            m_wobj = re.search(r"\bwhere\s+(?:is|are|was|were)\s+(?:the\s+|a\s+|my\s+)?([a-z][a-z0-9_-]*)\s*\?", u_low)
+            if m_wobj:
+                q_obj = m_wobj.group(1)
+                last_loc: Optional[str] = None
+                for cl in re.split(r"[.!?]+", u_low):
+                    if re.search(rf"\b{re.escape(q_obj)}\b", cl):
+                        m_dest = re.search(r"\b(?:to|into|inside|in|on|onto|under)\s+(?:the\s+|a\s+|my\s+)?([a-z][a-z0-9_-]*)\b", cl)
+                        if m_dest and m_dest.group(1) not in ("the", "a", "my", "it", "there", "here"):
+                            last_loc = m_dest.group(1)
+                if last_loc and last_loc not in c_low and "i don't know" not in c_low:
+                    return {
+                        "failure_type": "location_mismatch",
+                        "likely_source": "world_model",
+                        "detail": f"Independent chronological scan found last location '{q_obj} -> {last_loc}'.",
+                    }
         return None
 
     def detect_failure(

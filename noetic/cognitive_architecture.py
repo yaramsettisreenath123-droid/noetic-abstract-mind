@@ -553,11 +553,13 @@ class StateTransitionEngine:
             actor = ""
             obj = ""
             loc = ""
+            obj_tok = None
             for tok in root.children:
                 if tok.dep_ == "nsubj":
                     actor = tok.text.lower()
                 elif tok.dep_ in ("nsubjpass", "dobj", "obj"):
                     obj = tok.text.lower()
+                    obj_tok = tok
                 elif tok.dep_ == "agent":
                     pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                     if pobj is not None:
@@ -566,6 +568,21 @@ class StateTransitionEngine:
                     pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                     if pobj is not None and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
                         loc = pobj.text.lower()
+            # Handle PP-attachment ambiguity where spaCy attaches "to/in <loc>"
+            # under the direct object ("relocated the compass [to the crate]").
+            if not loc and obj_tok is not None:
+                for sub in obj_tok.children:
+                    if sub.dep_ == "prep" and sub.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under"):
+                        pobj = next((c for c in sub.children if c.dep_ == "pobj"), None)
+                        if pobj is not None:
+                            loc = pobj.text.lower()
+                            break
+            if not loc:
+                for tok in doc:
+                    if tok.dep_ == "prep" and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under"):
+                        pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
+                        if pobj is not None:
+                            loc = pobj.text.lower()
             lemma = root.lemma_.lower()
             role = self._classify_action_role(lemma, obj=obj, active_val_states=active_val_states)
             if not (actor or obj or loc):
@@ -956,6 +973,12 @@ class StateTransitionEngine:
             # no exact regex rule matched an unfamiliar verb or passive wording.
             if not sent.endswith("?"):
                 sf = self._extract_semantic_event(sent, active_val_states=val_states)
+                if sf and sf.get("role") == "AMBIGUOUS":
+                    # Stop before guessing a sign on a bidirectional verb (e.g. "refund").
+                    step_idx += 1
+                    events.append({"type": "AMBIGUOUS_ACTION", "source": "semantic_frame", "lemma": sf["verb_lemma"], "object": sf.get("object", "")})
+                    trace.append(f"Event{step_idx}: SEMANTIC_AMBIGUITY(lemma={sf['verb_lemma']}) -> skipped unverified delta")
+                    continue
                 if sf and sf.get("role") == "MOVE" and sf.get("object") and sf.get("location"):
                     m_obj, m_loc = sf["object"], sf["location"]
                     prev = locations.get(m_obj)
