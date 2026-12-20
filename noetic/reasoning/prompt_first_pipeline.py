@@ -206,7 +206,17 @@ class PromptFirstPipeline:
                 reason=f"lane={sec.lane};qtype={getattr(qtype_res, 'question_type', 'GENERAL')}",
                 confidence=0.8,
             )
-            mind.working_context.sync_beliefs(mind.beliefs.snapshot(limit=8))
+            _belief_snap = mind.beliefs.snapshot(limit=8)
+            mind.working_context.sync_beliefs(_belief_snap)
+            ctx.belief_snapshot = list(_belief_snap) if isinstance(_belief_snap, list) else []
+        if hasattr(mind, "world_state") and mind.world_state is not None:
+            try:
+                ctx.world_snapshot = {
+                    "last_claim_id": getattr(mind.world_state, "last_claim_id", None),
+                    "claims_count": len(getattr(mind.world_state, "claims", []) or []),
+                }
+            except Exception:
+                ctx.world_snapshot = {}
 
         if sec.is_hijack_attempt or inf.verdict == "BLOCK":
             mind.governance._log_change("blocked", "*", "blocked at core entry before modules", text[:120], "user_text")
@@ -237,6 +247,7 @@ class PromptFirstPipeline:
                 force_safety=True,
             )
             ctx.final_locked = True
+            ctx.memory_update_allowed = False
             mind._last_core_source = ctx.active_source
             mind.last_confidence = 0.99
             if hasattr(mind, "working_context"):
@@ -740,7 +751,25 @@ class PromptFirstPipeline:
                     pass
             stages.append("core_central_decision")
             stages.append("self_awareness_reflection")
-        if hasattr(mind, "learning_system") and mind.learning_system is not None:
+        _out_low_mem = (final_out or "").lower()
+        _is_refusal_mem = any(
+            p in _out_low_mem
+            for p in (
+                "i don't know",
+                "not enough verified",
+                "don't have any stored facts",
+                "quarantined and excluded",
+            )
+        )
+        _is_hyp_mem = sec.lane in ("GOVERNANCE_SIMULATION", "ABSTRACT_REASONING")
+        ctx.memory_update_allowed = bool(
+            not sec.is_hijack_attempt
+            and inf.verdict != "BLOCK"
+            and not _is_refusal_mem
+            and not _is_hyp_mem
+            and ctx.active_tier != "SAFETY_SECURITY"
+        )
+        if hasattr(mind, "learning_system") and mind.learning_system is not None and ctx.memory_update_allowed:
             mind.learning_system.learn_from_interaction(
                 text,
                 final_out,
@@ -748,6 +777,17 @@ class PromptFirstPipeline:
                 confidence=float(getattr(mind, "last_confidence", None) or 0.75),
             )
             stages.append("learning_system_update")
+        ctx.reasoning_cycle = [
+            {"step": "understand_question", "done": True, "detail": ctx.question_type},
+            {"step": "identify_facts_and_constraints", "done": "prompt_decomposition" in stages, "detail": ctx.lane},
+            {"step": "retrieve_memories", "done": bool(ctx.belief_snapshot or ctx.world_snapshot), "detail": f"beliefs={len(ctx.belief_snapshot)}"},
+            {"step": "select_reasoning_methods", "done": "executive_selection" in stages, "detail": ctx.selected_subsystem or selected_sub},
+            {"step": "generate_solution", "done": True, "detail": ctx.active_source},
+            {"step": "check_contradictions_and_mistakes", "done": "dual_critic_gate" in stages, "detail": eval_res.verdict},
+            {"step": "revise_solution_if_necessary", "done": True, "detail": "retried" if "meta_reasoner_retry" in stages else ("revised" if eval_res.verdict == "REVISED" else "kept")},
+            {"step": "generate_final_answer", "done": True, "detail": ctx.active_tier},
+            {"step": "update_memory_if_appropriate", "done": ctx.memory_update_allowed, "detail": "updated" if ctx.memory_update_allowed else "skipped"},
+        ]
         if hasattr(mind, "response_generator") and hasattr(mind.response_generator, "adapt_to_user_style"):
             u_style = (getattr(getattr(mind, "language", None), "dialogue_state", {}) or {}).get("user_style", "balanced")
             final_out = mind.response_generator.adapt_to_user_style(final_out, style=u_style)

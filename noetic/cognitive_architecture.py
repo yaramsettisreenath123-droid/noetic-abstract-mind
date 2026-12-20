@@ -77,6 +77,10 @@ class TurnContext:
     stage_outputs: Dict[str, Any] = field(default_factory=dict)
     hierarchy_decisions: List[Dict[str, Any]] = field(default_factory=list)
     rejected_candidates: List[Dict[str, Any]] = field(default_factory=list)
+    world_snapshot: Dict[str, Any] = field(default_factory=dict)
+    belief_snapshot: List[Dict[str, Any]] = field(default_factory=list)
+    reasoning_cycle: List[Dict[str, Any]] = field(default_factory=list)
+    memory_update_allowed: bool = True
     final_locked: bool = False
 
     def propose(
@@ -216,6 +220,10 @@ class TurnContext:
             "stage_outputs_keys": sorted(self.stage_outputs.keys()),
             "hierarchy_decisions": list(self.hierarchy_decisions),
             "rejected_candidates": list(self.rejected_candidates),
+            "reasoning_cycle": list(self.reasoning_cycle),
+            "memory_update_allowed": self.memory_update_allowed,
+            "belief_snapshot_count": len(self.belief_snapshot),
+            "world_snapshot_keys": sorted(self.world_snapshot.keys()),
             "final_locked": self.final_locked,
         }
 
@@ -230,6 +238,18 @@ COGNITIVE_FLOW_STAGES: tuple = (
     "META_REASONER",
     "CRITIC",
     "OUTPUT",
+)
+
+REASONING_CYCLE_STEPS: tuple = (
+    "understand_question",
+    "identify_facts_and_constraints",
+    "retrieve_memories",
+    "select_reasoning_methods",
+    "generate_solution",
+    "check_contradictions_and_mistakes",
+    "revise_solution_if_necessary",
+    "generate_final_answer",
+    "update_memory_if_appropriate",
 )
 
 KNOWLEDGE_LAYER_COMPONENTS: tuple = (
@@ -1341,6 +1361,8 @@ class CognitiveArchitecture:
             "state_transition": ste_res,
             "meta_cognition": mcl_res,
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
+            "reasoning_cycle_steps": list(REASONING_CYCLE_STEPS),
+            "reasoning_cycle": list(ctx.reasoning_cycle) if ctx is not None else [],
             "stage_flow": self.last_flow_trace,
             "turn_context": ctx.to_dict() if ctx is not None else None,
             "layers_count": len(COGNITIVE_LAYERS),

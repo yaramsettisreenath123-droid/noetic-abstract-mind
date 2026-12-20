@@ -49,6 +49,10 @@ class AdvancedMathEngine:
         low = raw.lower()
 
         for handler in (
+            self._solve_average_speed,
+            self._solve_route_time_comparison,
+            self._solve_two_draw_probability,
+            self._solve_ordered_balance,
             self._solve_sequence,
             self._solve_numeric_comparison,
             self._solve_take_away_trick,
@@ -69,6 +73,95 @@ class AdvancedMathEngine:
                 self.solved_count += 1
                 return res
         return None
+
+    def _solve_average_speed(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        """Compute total distance divided by total elapsed time."""
+        low = self._normalize_number_words(low)
+        if not re.search(r"\baverage\s+speed\b", low):
+            return None
+        pairs = re.findall(
+            r"(\d+(?:\.\d+)?)\s*(km|kilometers?|miles?)\s*(?:in|over|for)\s*(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b",
+            low,
+        )
+        if not pairs:
+            return None
+        distance_units = {"km" if p[1].startswith(("km", "kilometer")) else "mi" for p in pairs}
+        if len(distance_units) != 1:
+            return None
+        distance = sum(float(d) for d, _, _, _ in pairs)
+        hours = sum(float(t) / (60 if u.startswith(("minute", "min")) else 1) for _, _, t, u in pairs)
+        if hours <= 0:
+            return None
+        unit = next(iter(distance_units)) + "/h"
+        speed = distance / hours
+        return {"kind": "average_speed", "answer": f"**{_fmt_num(speed)} {unit}** (total distance {_fmt_num(distance)} {next(iter(distance_units))} divided by {_fmt_num(hours)} hours)."}
+
+    def _solve_route_time_comparison(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        if not re.search(r"\b(?:route|option|trip)\s+[a-z]\b", low) or not re.search(r"\b(?:which|faster|shorter|less\s+time)\b", low):
+            return None
+        routes = re.findall(r"\b(?:route|option|trip)\s+([a-z])\D{0,30}?(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b", low)
+        if len(routes) < 2:
+            return None
+        values = [(label.upper(), float(value) * (60 if unit.startswith(("hour", "hr")) else 1)) for label, value, unit in routes]
+        winner, best = min(values, key=lambda item: item[1])
+        details = ", ".join(f"{label}: {_fmt_num(minutes)} minutes" for label, minutes in values)
+        return {"kind": "route_time_comparison", "answer": f"**Route {winner}** is fastest at {_fmt_num(best)} minutes ({details})."}
+
+    def _solve_two_draw_probability(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        if not re.search(r"\b(?:two|2)\s+(?:green|red|blue|black|white|yellow)\s+(?:balls?|marbles?|cards?)\b", low):
+            return None
+        if not re.search(r"\b(?:without\s+replacement|draw(?:ing)?\s+two|pick(?:ing)?\s+two|select(?:ing)?\s+two)\b", low):
+            return None
+        counts = {color: int(count) for count, color in re.findall(r"\b(\d+)\s+(green|red|blue|black|white|yellow)(?:\s+(?:balls?|marbles?|cards?))?\b", low)}
+        target = re.search(r"\b(?:two|2)\s+(green|red|blue|black|white|yellow)\s+(?:balls?|marbles?|cards?)\b", low)
+        if not target or sum(counts.values()) < 2:
+            return None
+        n = counts.get(target.group(1), 0)
+        total = sum(counts.values())
+        if n < 2:
+            return {"kind": "two_draw_probability", "answer": "**0** — there are fewer than two target items to draw."}
+        probability = Fraction(n, total) * Fraction(n - 1, total - 1)
+        return {"kind": "two_draw_probability", "answer": f"**{probability.numerator}/{probability.denominator}** ({100 * float(probability):.2f}%), using {n}/{total} × {n-1}/{total-1} without replacement."}
+
+    def _solve_ordered_balance(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        """Apply explicit quantity changes in their stated order."""
+        if not re.search(r"\b(?:how\s+many|how\s+much|what\s+is|what\s+are).{0,40}\b(?:left|remain|now|have)\b", low):
+            return None
+        # Leave hypothetical/future-projection clauses to StateTransitionEngine so
+        # initial vs projected states remain isolated.
+        if re.search(r"\b(?:if|suppose|plan(?:s|ning)?\s+to)\b", low):
+            return None
+        start = re.search(r"\b(?:has|have|starts?\s+with)\s+(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+        if not start:
+            return None
+        value = Fraction(start.group(1)); item = start.group(2).rstrip("s")
+        tail = low[start.end():]
+        operations = re.finditer(
+            r"\b(sells?|gives?\s+(?:away\s+)?|donates?|loses?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(\d+(?:\.\d+)?\s*)?(?:more\s+|additional\s+|extra\s+)?([a-z]+)?",
+            tail,
+        )
+        changed = False
+        words = {"one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5), "half": Fraction(1,2), "one-half": Fraction(1,2), "one half": Fraction(1,2), "quarter": Fraction(1,4), "one-quarter": Fraction(1,4), "one quarter": Fraction(1,4), "a quarter": Fraction(1,4), "third": Fraction(1,3), "one-third": Fraction(1,3), "one third": Fraction(1,3), "a third": Fraction(1,3)}
+        for op in operations:
+            verb, fraction_word, amount_s, noun = op.groups()
+            if noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra"} and noun.rstrip("s") != item:
+                continue
+            if fraction_word:
+                amount = words[fraction_word]
+                amount = value * amount if fraction_word not in {"one", "two", "three", "four", "five"} else amount
+            elif amount_s:
+                amount = Fraction(amount_s)
+            else:
+                continue
+            if verb.startswith(("sell", "give", "donat", "lose")):
+                value -= amount
+            else:
+                value += amount
+            changed = True
+        if not changed:
+            return None
+        result = _fmt_num(float(value))
+        return {"kind": "ordered_balance", "answer": f"**{result} {item}{'' if value == 1 else 's'}** remain after applying each change in order."}
 
     # ------------------------------------------------------------------
     # 1. Symbolic Algebra, Systems of Equations & Calculus (SymPy)

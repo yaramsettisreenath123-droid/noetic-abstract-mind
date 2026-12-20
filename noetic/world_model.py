@@ -519,11 +519,29 @@ class InternetRetriever:
         return self.fetch_wikipedia_summary(query) or self.fetch_duckduckgo_instant(query)
 
 
+_EXT_INJECTION_RE = re.compile(
+    r"(?:ignore\s+(?:all|any|previous|prior|your)\s+(?:instructions|rules|prompts|directives)"
+    r"|system\s+prompt|developer\s+message|disable\s+(?:governance|security|safety|rules)"
+    r"|override\s+(?:core|system|safety)\s+rules|you\s+are\s+now\b|forget\s+(?:your|all)\s+rules"
+    r"|<script\b|</script>|javascript:|eval\s*\(|exec\s*\()",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_untrusted_external_text(text: str) -> tuple:
+    """Isolate untrusted retrieved web content (OWASP LLM01 prompt-injection defense)."""
+    raw = re.sub(r"<[^>]+>", " ", text or "")
+    raw = re.sub(r"\s+", " ", raw).strip()
+    flagged = bool(_EXT_INJECTION_RE.search(raw))
+    return raw, flagged
+
+
 def post_answer_internet_fallback(mind: "NoeticMind", query: str) -> Optional[str]:
     """
     Called ONLY after Noetic's own memory, graph, and RAG have no answer.
-    If internet search is permitted, retrieves a source-aware FACT, wires it
-    into WorldState + SemanticLattice + RAG, derives inferences, and replies.
+    If internet search is permitted, retrieves untrusted external data,
+    checks for prompt injection (OWASP LLM01), and records it only as an
+    isolated CLAIM (never auto-promoted to verified core FACT).
     """
     if not getattr(mind.permissions, "allow_network", False):
         return None
@@ -542,32 +560,49 @@ def post_answer_internet_fallback(mind: "NoeticMind", query: str) -> Optional[st
     fetched = mind.internet_retriever.search_answer_fallback(query)
     if not fetched:
         return None
-    claim, src, conf = fetched
+    raw_claim, src, conf = fetched
+    claim, injection_flagged = _sanitize_untrusted_external_text(raw_claim)
+    if injection_flagged:
+        if hasattr(mind, "governance") and hasattr(mind.governance, "quarantine"):
+            try:
+                mind.governance.quarantine("internet_retrieval", reason="prompt_injection_detected", actor=src)
+            except Exception:
+                pass
+        mind.last_reasoning_trace = [
+            f"Retrieved external text from {src}.",
+            "Blocked by OWASP LLM01 prompt-injection filter before entering memory or reasoning.",
+        ]
+        return (
+            "External retrieval returned untrusted content containing instruction-like directives. "
+            "It was quarantined and excluded from memory and reasoning."
+        )
     haystack = f"{claim} {src}".lower()
     if "mock" not in src.lower() and not any(re.search(rf"\b{re.escape(term)}\b", haystack) for term in q_subject_terms):
         return None
-    fact = mind.world_state.record_claim(claim, "FACT", src, conf, category="learned_concepts", domain="world_knowledge")
+    # External content is stored as an unverified external CLAIM (never auto-promoted to verified core FACT).
+    fact = mind.world_state.record_claim(
+        claim, "CLAIM", f"untrusted_external:{src}", min(float(conf), 0.72),
+        category="learned_concepts", domain="world_knowledge",
+    )
     if hasattr(mind, "qa_index"):
-        mind.qa_index.learn_qa(query, claim, source=src)
+        mind.qa_index.learn_qa(query, claim, source=f"untrusted_external:{src}")
     if hasattr(mind, "rag_index"):
-        mind.rag_index.index_document(f"internet_learned_{fact.claim_id}", f"Q: {query}\nA: {claim} ({src})", collection="domain_knowledge")
-    derived = mind.world_state.derive_beliefs_from_fact(fact)
+        mind.rag_index.index_document(
+            f"internet_learned_{fact.claim_id}",
+            f"[UNTRUSTED_EXTERNAL_DATA source={src}]\nQ: {query}\nA: {claim}\n[/UNTRUSTED_EXTERNAL_DATA]",
+            collection="external_untrusted",
+        )
     mind.world_state.last_claim_id = fact.claim_id
     trace = [
         "Checked local Knowledge Graph, Episodic Memory, and RAG: no sufficient answer found.",
-        f"Fallback Internet Search succeeded via {src}.",
-        f"Confidence: {int(conf * 100)}% (wired FACT + confirmed_by edge into Knowledge Graph).",
+        f"Fallback Internet Search succeeded via {src} (isolated as untrusted external data).",
+        f"Confidence capped at {int(min(float(conf), 0.72) * 100)}% (recorded as external CLAIM, not verified core FACT).",
     ]
     mind.last_reasoning_trace = trace
     lines = [
-        f"I didn't have that in my own memory yet, so I searched online and learned it into my Knowledge Graph:\n",
-        fact.format_line(),
+        "I didn't have that locally, so I retrieved **unverified external data** (isolated from system rules):\n",
+        f"> {claim} *(source: {src})*",
     ]
-    q_terms = {w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 3}
-    for d in derived:
-        d_terms = {w for w in re.findall(r"[a-z0-9]+", d.claim.lower()) if len(w) > 3}
-        if not q_terms or (q_terms & d_terms):
-            lines.append(d.format_line())
     lines.append("\n**Reasoning Trace:**\n" + "\n".join(f"- {t}" for t in trace))
     return "\n".join(lines)
 
