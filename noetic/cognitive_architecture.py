@@ -428,14 +428,18 @@ class StateTransitionEngine:
             return f"{num_s} {prop_disp}"
         return f"{num_s} {state.unit}"
 
+    _WN_ROLE_CACHE: Dict[str, str] = {}
+
     def _classify_action_role(
         self,
         lemma: str,
         obj: str = "",
         active_val_states: Optional[Dict[tuple, ValueState]] = None,
     ) -> str:
-        """Context-aware action role classification using active state + WordNet cues."""
+        """Context-aware action role classification via active state + WordNet hypernym paths."""
         lm = (lemma or "").lower().strip()
+        if not lm:
+            return "UNKNOWN"
         _direct = {
             "move": "MOVE", "put": "MOVE", "place": "MOVE", "shift": "MOVE", "hide": "MOVE", "transfer": "MOVE", "carry": "MOVE", "relocate": "MOVE",
             "buy": "ACQUIRE", "gain": "ACQUIRE", "receive": "ACQUIRE", "earn": "ACQUIRE", "get": "ACQUIRE", "collect": "ACQUIRE", "generate": "ACQUIRE", "produce": "ACQUIRE", "restore": "ACQUIRE", "replenish": "ACQUIRE", "charge": "ACQUIRE", "add": "ACQUIRE", "increase": "ACQUIRE",
@@ -446,8 +450,6 @@ class StateTransitionEngine:
         }
         if lm in _direct:
             return _direct[lm]
-        # Context-aware check: when the object is an active numeric queue/count,
-        # completion/handling verbs consume (LOSE) pending items.
         norm_obj = self._norm_item(obj) if obj else ""
         has_active_item = bool(
             active_val_states
@@ -457,21 +459,46 @@ class StateTransitionEngine:
         _consume_in_queue = {"process", "complete", "resolve", "clear", "handle", "finish", "close", "serve", "fulfill", "dispatch", "discard", "delete", "archive"}
         if has_active_item and lm in _consume_in_queue:
             return "LOSE"
-        # Lightweight WordNet verb-definition fallback for unfamiliar verbs
+
+        cache_key = f"{lm}:{int(has_active_item)}"
+        if cache_key in self._WN_ROLE_CACHE:
+            return self._WN_ROLE_CACHE[cache_key]
+
+        # WordNet hypernym-path + gloss category lookup (cached O(1))
+        role = ""
+        _hyp_lose = {"remove", "reduce", "decrease", "spend", "consume", "deplete", "subtract", "withdraw", "discard", "destroy", "exhaust", "diminish", "empty", "take_away", "use_up", "pay", "deduct", "lose", "drop", "eliminate"}
+        _hyp_acq = {"acquire", "obtain", "receive", "get", "increase", "add", "collect", "accumulate", "produce", "gain", "earn", "supply", "fill", "replenish", "restore", "deposit", "refund", "stock"}
+        _hyp_move = {"move", "put", "place", "transfer", "displace", "transport", "relocate", "set", "store", "stow", "tuck"}
+        _hyp_obs = {"perceive", "discover", "find", "detect", "observe", "inspect", "examine", "see", "notice"}
+        _hyp_bel = {"believe", "think", "assume", "expect", "suppose", "consider"}
         try:
             from nltk.corpus import wordnet as wn
-            synsets = wn.synsets(lm, pos=wn.VERB)
-            if synsets:
-                gloss = (synsets[0].definition() or "").lower()
-                if any(w in gloss for w in ("remove", "reduce", "decrease", "spend", "use up", "consume", "finish", "dispose", "subtract", "deal with")):
-                    return "LOSE"
-                if any(w in gloss for w in ("acquire", "obtain", "receive", "increase", "add", "collect", "accumulate", "produce")):
-                    return "ACQUIRE"
-                if any(w in gloss for w in ("change position", "move", "put", "place", "transfer")):
-                    return "MOVE"
+            for syn in wn.synsets(lm, pos=wn.VERB)[:2]:
+                ancestors = set()
+                for path in syn.hypernym_paths():
+                    for a in path:
+                        ancestors.add(a.name().split(".")[0])
+                gloss = (syn.definition() or "").lower()
+                if (ancestors & _hyp_lose) or any(w in gloss for w in ("remove", "reduce", "decrease", "spend", "use up", "consume", "deplete", "subtract", "deduct")):
+                    role = "LOSE"
+                    break
+                if (ancestors & _hyp_acq) or any(w in gloss for w in ("acquire", "obtain", "receive", "increase", "add", "collect", "accumulate", "replenish", "restock", "refund")):
+                    role = "ACQUIRE"
+                    break
+                if (ancestors & _hyp_move) or any(w in gloss for w in ("change position", "put", "place", "store", "relocate")):
+                    role = "MOVE"
+                    break
+                if (ancestors & _hyp_obs) or any(w in gloss for w in ("discover", "detect", "observe", "inspect")):
+                    role = "OBSERVE"
+                    break
+                if (ancestors & _hyp_bel):
+                    role = "BELIEVE"
+                    break
         except Exception:
             pass
-        return lm.upper() if lm else "UNKNOWN"
+        final_role = role or lm.upper()
+        self._WN_ROLE_CACHE[cache_key] = final_role
+        return final_role
 
     def _extract_semantic_event(
         self,
@@ -920,9 +947,17 @@ class StateTransitionEngine:
             # Priority 2: Semantic-frame fallback — connect canonical spaCy+WordNet
             # event frames directly to ValueState / LocationState transitions when
             # no exact regex rule matched an unfamiliar verb or passive wording.
-            if val_states and not sent.endswith("?"):
+            if not sent.endswith("?"):
                 sf = self._extract_semantic_event(sent, active_val_states=val_states)
-                if sf and sf.get("role") in ("LOSE", "TRANSFER", "ACQUIRE"):
+                if sf and sf.get("role") == "MOVE" and sf.get("object") and sf.get("location"):
+                    m_obj, m_loc = sf["object"], sf["location"]
+                    prev = locations.get(m_obj)
+                    locations[m_obj] = m_loc
+                    step_idx += 1
+                    events.append({"type": "MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "actor": sf["actor"], "object": m_obj, "from": prev, "to": m_loc})
+                    trace.append(f"Event{step_idx}: SEMANTIC_FRAME(role=MOVE, lemma={sf['verb_lemma']}, obj={m_obj}, to={m_loc}) -> State{step_idx}: {_snap_state()}")
+                    continue
+                if val_states and sf and sf.get("role") in ("LOSE", "TRANSFER", "ACQUIRE"):
                     m_qty = re.search(rf"\b({num_tok})\b", sent, re.IGNORECASE)
                     if m_qty:
                         qty, _ = _parse_num_unit(m_qty.group(1), sf.get("object"))
