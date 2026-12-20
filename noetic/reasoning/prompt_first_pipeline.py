@@ -843,6 +843,46 @@ class PromptFirstPipeline:
                 confidence=float(getattr(mind, "last_confidence", None) or 0.75),
             )
             stages.append("learning_system_update")
+        # NARS-inspired canonical frame synthesis + <frequency, confidence> truth calibration.
+        try:
+            from noetic.cognitive_architecture import (
+                TruthValue as _NarsTV,
+                semantic_frame_to_narsese as _sf_to_narsese,
+                nars_revise_evidence as _nars_revise,
+            )
+
+            _raw_frames = list(ctx.semantic_frames or []) or [e for e in (ctx.events or []) if isinstance(e, dict)]
+            ctx.narsese_frames = [_sf_to_narsese(fr).to_dict() for fr in _raw_frames if isinstance(fr, dict)]
+
+            _obs_list = []
+            for _b in (ctx.belief_snapshot or []):
+                if not isinstance(_b, dict):
+                    continue
+                _claim = str(_b.get("statement") or _b.get("claim") or _b.get("subject") or "").strip()
+                if not _claim:
+                    continue
+                _obs_list.append(
+                    {
+                        "claim": _claim,
+                        "polarity": not bool(_b.get("negated", False)),
+                        "confidence": float(_b.get("confidence", 0.6) or 0.6),
+                        "source": str(_b.get("source") or "memory"),
+                    }
+                )
+            ctx.evidence_truth = _nars_revise(_obs_list) if _obs_list else {}
+
+            if inf.verdict == "BLOCK" or sec.is_hijack_attempt:
+                _tv = _NarsTV(frequency=0.0, confidence=0.95)
+            elif _is_refusal_mem:
+                _tv = _NarsTV(frequency=0.5, confidence=0.0)
+            else:
+                _tv = _NarsTV(frequency=1.0, confidence=max(0.0, min(0.99, float(ctx.confidence or 0.5))))
+            ctx.truth_value = _tv.to_dict()
+            if ctx.narsese_frames or ctx.evidence_truth:
+                stages.append("nars_canonical_sync")
+        except Exception:
+            pass
+
         ctx.reasoning_cycle = [
             {"step": "understand_question", "done": True, "detail": ctx.question_type},
             {"step": "identify_facts_and_constraints", "done": "prompt_decomposition" in stages, "detail": ctx.lane},

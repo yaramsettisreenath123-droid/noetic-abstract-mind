@@ -925,6 +925,16 @@ class NoeticMind:
         ):
             if len(_single_num_items) >= 2:
                 _raw_blocks = [b.strip() for b in re.split(r"(?=(?:^|\s(?<![A-Za-z]\s))\d+[.)]\s+)", raw) if b.strip()]
+                if (
+                    len(_raw_blocks) >= 3
+                    and not re.match(r"^\s*\d+[.)]\s+", _raw_blocks[0])
+                    and not _raw_blocks[0].rstrip().endswith("?")
+                ):
+                    _shared_prefix = _raw_blocks.pop(0)
+                    _raw_blocks = [
+                        f"{_shared_prefix} {re.sub(r'^\s*\d+[.)]\s*', '', b).strip()}"
+                        for b in _raw_blocks
+                    ]
             else:
                 _raw_blocks = [b.strip() for b in re.split(r"(?<=\?)\s+", raw) if b.strip()]
             _blocks: List[str] = []

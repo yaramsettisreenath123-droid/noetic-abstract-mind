@@ -51,6 +51,217 @@ def _is_refusal_text(text: str) -> bool:
 
 
 @dataclass
+class TruthValue:
+    """NARS-inspired Non-Axiomatic Logic truth value: <frequency, confidence>.
+
+    - ``frequency`` (f in [0, 1]): ratio of positive evidence to total evidence.
+    - ``confidence`` (c in [0, 1)): weight of evidence relative to horizon ``k``:
+      ``c = w / (w + k)``. Finite evidence never reaches absolute 1.0.
+    """
+
+    frequency: float = 0.5
+    confidence: float = 0.0
+    k: float = 1.0
+
+    def __post_init__(self) -> None:
+        self.frequency = max(0.0, min(1.0, float(self.frequency)))
+        self.confidence = max(0.0, min(0.9999, float(self.confidence)))
+        self.k = max(1e-6, float(self.k))
+
+    def expectation(self) -> float:
+        """NAL decision expectation: c * (f - 0.5) + 0.5."""
+        return self.confidence * (self.frequency - 0.5) + 0.5
+
+    def to_evidence(self) -> tuple:
+        """Convert <f, c> back to (w_pos, w_neg) evidence counts."""
+        if self.confidence <= 0.0:
+            return (0.0, 0.0)
+        w = self.k * self.confidence / (1.0 - self.confidence)
+        return (w * self.frequency, w * (1.0 - self.frequency))
+
+    @classmethod
+    def from_evidence(cls, w_pos: float, w_neg: float, k: float = 1.0) -> "TruthValue":
+        wp = max(0.0, float(w_pos))
+        wn = max(0.0, float(w_neg))
+        w = wp + wn
+        if w <= 0.0:
+            return cls(frequency=0.5, confidence=0.0, k=k)
+        f = wp / w
+        c = w / (w + max(1e-6, float(k)))
+        return cls(frequency=f, confidence=c, k=k)
+
+    def revise(self, other: "TruthValue", same_source: bool = False) -> "TruthValue":
+        """Combine evidence with another TruthValue using the NAL revision rule.
+
+        When ``same_source`` is True, evidence is NOT double-counted: repeating
+        a claim from the same source does not artificially inflate confidence.
+        """
+        if same_source:
+            # Keep the higher-confidence statement from the same source without summing evidence.
+            return self if self.confidence >= other.confidence else other
+        wp1, wn1 = self.to_evidence()
+        wp2, wn2 = other.to_evidence()
+        return TruthValue.from_evidence(wp1 + wp2, wn1 + wn2, k=self.k)
+
+    def deduct(self, other: "TruthValue") -> "TruthValue":
+        """NAL deduction rule: <S-->M> and <M-->P> |- <S-->P>."""
+        f = self.frequency * other.frequency
+        c = self.frequency * other.frequency * self.confidence * other.confidence
+        return TruthValue(frequency=f, confidence=c, k=self.k)
+
+    def to_dict(self) -> Dict[str, float]:
+        return {
+            "frequency": round(self.frequency, 4),
+            "confidence": round(self.confidence, 4),
+            "expectation": round(self.expectation(), 4),
+        }
+
+
+@dataclass
+class NarseseFrame:
+    """Canonical Narsese-like unified representation for any reasoning module or translator."""
+
+    kind: str = "EVENT"
+    subject: str = ""
+    predicate: str = ""
+    object_entity: str = ""
+    source_loc: str = ""
+    dest_loc: str = ""
+    truth: TruthValue = field(default_factory=lambda: TruthValue(1.0, 0.5))
+    tense: str = "PRESENT"
+
+    def to_narsese(self) -> str:
+        s = (self.subject or "entity").strip()
+        p = (self.predicate or "state").strip()
+        k = (self.kind or "EVENT").upper()
+        f = round(self.truth.frequency, 2)
+        c = round(self.truth.confidence, 2)
+        tv = f"%{f:.2f};{c:.2f}%"
+        if k == "INHERITANCE":
+            return f"<{s} --> {p}> {tv}"
+        if k == "IMPLICATION":
+            return f"<{s} =/> {p}> {tv}"
+        if k == "MOVE":
+            obj = (self.object_entity or p or "object").strip()
+            src = (self.source_loc or "?").strip()
+            dst = (self.dest_loc or p or "?").strip()
+            return f"<(*, {s}, {obj}, {src}, {dst}) --> move> {tv}"
+        if k == "QUERY":
+            return f"<{s} --> {p}>?"
+        if self.object_entity:
+            return f"<(*, {s}, {self.object_entity.strip()}) --> {k.lower()}> {tv}"
+        return f"<(*, {s}, {p}) --> {k.lower()}> {tv}"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "subject": self.subject,
+            "predicate": self.predicate,
+            "object": self.object_entity,
+            "source": self.source_loc,
+            "destination": self.dest_loc,
+            "tense": self.tense,
+            "truth": self.truth.to_dict(),
+            "narsese": self.to_narsese(),
+        }
+
+
+def semantic_frame_to_narsese(
+    sf: Dict[str, Any],
+    truth: Optional[TruthValue] = None,
+) -> NarseseFrame:
+    """Convert an internal semantic frame or event dict into a canonical NarseseFrame."""
+    raw_role = str(sf.get("role") or sf.get("kind") or sf.get("type") or "EVENT").upper()
+    if raw_role in ("ISA", "IS_A", "SUBCLASS", "INHERITANCE"):
+        kind = "INHERITANCE"
+    elif raw_role in ("IMPLIES", "CAUSES", "IMPLICATION"):
+        kind = "IMPLICATION"
+    elif raw_role in ("MOVE", "TRANSFER", "RELOCATE", "HISTORICAL_MOVE", "PLANNED_MOVE"):
+        kind = "MOVE"
+    elif raw_role in ("BELIEF", "BELIEVE", "BELIEF_UPDATE"):
+        kind = "BELIEVE"
+    elif raw_role in ("OBSERVE", "OBSERVATION"):
+        kind = "OBSERVE"
+    elif raw_role in ("QUERY", "QUESTION"):
+        kind = "QUERY"
+    elif raw_role in ("ADD", "ACQUIRE", "INFLOW", "RECEIVE"):
+        kind = "ACQUIRE"
+    elif raw_role in ("SUBTRACT", "LOSE", "OUTFLOW", "SPEND"):
+        kind = "LOSE"
+    else:
+        kind = raw_role
+
+    tense = str(sf.get("tense") or ("PAST" if "HISTORICAL" in raw_role else ("FUTURE" if "PLANNED" in raw_role else "PRESENT"))).upper()
+    subject = str(sf.get("actor") or sf.get("agent") or sf.get("subject") or sf.get("entity") or "").strip()
+    obj = str(sf.get("object") or sf.get("theme") or sf.get("patient") or sf.get("value") or "").strip()
+    src = str(sf.get("source") or sf.get("from") or "").strip()
+    dst = str(sf.get("destination") or sf.get("to") or sf.get("location") or "").strip()
+    pred = str(sf.get("predicate") or sf.get("verb") or sf.get("claim") or sf.get("relation") or obj or dst or kind.lower()).strip()
+
+    if truth is None:
+        raw_conf = sf.get("confidence", 0.7)
+        try:
+            conf = float(raw_conf)
+        except Exception:
+            conf = 0.7
+        freq = 0.0 if sf.get("negated") else 1.0
+        truth = TruthValue(frequency=freq, confidence=conf)
+
+    return NarseseFrame(
+        kind=kind,
+        subject=subject,
+        predicate=pred,
+        object_entity=obj,
+        source_loc=src,
+        dest_loc=dst,
+        truth=truth,
+        tense=tense,
+    )
+
+
+def nars_revise_evidence(
+    observations: List[Dict[str, Any]],
+    k: float = 1.0,
+) -> Dict[str, Any]:
+    """Aggregate conflicting/corroborating observations using NAL <f, c> revision.
+
+    Deduplicates repeated claims from the same source so repetition alone never
+    masquerades as independent corroboration.
+    """
+    claims: Dict[str, TruthValue] = {}
+    seen_sources: Dict[str, set] = {}
+    for obs in observations or []:
+        if not isinstance(obs, dict):
+            continue
+        claim_key = str(obs.get("claim") or obs.get("statement") or obs.get("key") or "").strip()
+        if not claim_key:
+            continue
+        src = str(obs.get("source") or "unknown").strip().lower()
+        pol = obs.get("polarity", True)
+        freq = 1.0 if bool(pol) else 0.0
+        try:
+            conf = float(obs.get("confidence", 0.6))
+        except Exception:
+            conf = 0.6
+        tv = TruthValue(frequency=freq, confidence=conf, k=k)
+        seen = seen_sources.setdefault(claim_key, set())
+        same_source = (src in seen) or (obs.get("independent") is False)
+        if claim_key in claims:
+            claims[claim_key] = claims[claim_key].revise(tv, same_source=same_source)
+        else:
+            claims[claim_key] = tv
+        seen.add(src)
+
+    ranked = sorted(claims.items(), key=lambda item: item[1].expectation(), reverse=True)
+    return {
+        "claims": {name: tv.to_dict() for name, tv in claims.items()},
+        "top_claim": ranked[0][0] if ranked else "",
+        "top_truth": ranked[0][1].to_dict() if ranked else TruthValue().to_dict(),
+        "claims_count": len(claims),
+    }
+
+
+@dataclass
 class TurnContext:
     """Single authoritative per-turn data packet transferred across all cognitive stages.
 
@@ -80,6 +291,9 @@ class TurnContext:
     world_snapshot: Dict[str, Any] = field(default_factory=dict)
     belief_snapshot: List[Dict[str, Any]] = field(default_factory=list)
     semantic_frames: List[Dict[str, str]] = field(default_factory=list)
+    narsese_frames: List[Dict[str, Any]] = field(default_factory=list)
+    evidence_truth: Dict[str, Any] = field(default_factory=dict)
+    truth_value: Dict[str, float] = field(default_factory=dict)
     reasoning_cycle: List[Dict[str, Any]] = field(default_factory=list)
     memory_update_allowed: bool = True
     final_locked: bool = False
@@ -225,6 +439,10 @@ class TurnContext:
             "memory_update_allowed": self.memory_update_allowed,
             "belief_snapshot_count": len(self.belief_snapshot),
             "semantic_frames_count": len(self.semantic_frames),
+            "narsese_frames_count": len(self.narsese_frames),
+            "narsese_statements": [f.get("narsese", "") for f in self.narsese_frames[:8] if isinstance(f, dict)],
+            "truth_value": dict(self.truth_value),
+            "evidence_truth_claims": int(self.evidence_truth.get("claims_count", 0)) if isinstance(self.evidence_truth, dict) else 0,
             "world_snapshot_keys": sorted(self.world_snapshot.keys()),
             "final_locked": self.final_locked,
         }
@@ -2371,6 +2589,16 @@ class CognitiveArchitecture:
             "reasoning_cycle": list(ctx.reasoning_cycle) if ctx is not None else [],
             "stage_flow": self.last_flow_trace,
             "turn_context": ctx.to_dict() if ctx is not None else None,
+            "nars_core": (
+                {
+                    "truth_value": dict(ctx.truth_value),
+                    "narsese_count": len(ctx.narsese_frames),
+                    "narsese_statements": [f.get("narsese", "") for f in ctx.narsese_frames[:8] if isinstance(f, dict)],
+                    "evidence_truth": dict(ctx.evidence_truth),
+                }
+                if ctx is not None
+                else None
+            ),
             "layers_count": len(COGNITIVE_LAYERS),
             "hybrid_core": getattr(hc, "last_synthesis", {}) if hc is not None else {},
             "mesh_events_handled": self.mesh_events_handled,
