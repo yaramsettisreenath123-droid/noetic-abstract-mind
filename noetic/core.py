@@ -742,14 +742,13 @@ class NoeticMind:
             self._submit_core_response(reply, "object_world_simulation", 0.99)
             return reply
 
-        # Same-turn profile/attribute fact + trailing question:
-        # e.g. "My name is Sanjay. What is my name?" / "My favorite color is green. What is my favorite color?"
+        # Single-turn profile Q&A ("My name is Sanjay. What is my name?") runs only on single-question inputs.
         m_my_qa = re.match(
             r"^\s*my\s+([a-z][a-z\s]{1,25}?)\s+is\s+([A-Za-z0-9][A-Za-z0-9\s'-]{0,30}?)\s*[.!]\s+"
             r"what(?:'s|\s+is)\s+my\s+\1\s*\?\s*$",
             raw,
             re.IGNORECASE,
-        )
+        ) if raw.count("?") == 1 else None
         if m_my_qa:
             attr_k = m_my_qa.group(1).strip().lower()
             attr_v = m_my_qa.group(2).strip()
@@ -913,14 +912,14 @@ class NoeticMind:
         if (
             "\n" not in raw
             and (raw.count("?") >= 2 or len(_single_num_items) >= 2)
-            and len(raw) >= 50
-            and selected_subsystem != "BatchItem"
+            and len(raw) >= 12
+            and selected_subsystem not in ("BatchItem", "MultiLineLine")
             and "```" not in raw
             and not raw.lstrip().lower().startswith("sim:")
             and not re.search(r'\bteach\s*:\s*"', raw, re.IGNORECASE)
             and not re.search(r"(?im)\b(?:questions?|context|story)\s*:", raw)
             and not (
-                raw.count("?") <= 3
+                raw.count("?") <= 2
                 and re.search(r"\b(?:and\s+leaves|leaves\s+the\s+room|while\s+\w+\s+is\s+away)\b", lower)
             )
         ):
@@ -933,13 +932,12 @@ class NoeticMind:
                 _clean_blk = re.sub(r"^\s*(?:\d+[.)]\s*|\.\s+)+", "", _blk).strip()
                 if not _clean_blk:
                     continue
-                if _blocks and (
-                    len(_clean_blk) <= 16
-                    or _clean_blk.lower().rstrip(".!?") in {
-                        "explain", "explain why", "explain your answer",
-                        "why", "why not", "why or why not",
-                    }
-                ):
+                _blk_low = _clean_blk.lower().rstrip(".!?")
+                _is_short_followup = _blk_low in {
+                    "explain", "explain why", "explain your answer", "explain your reasoning",
+                    "why", "why not", "why or why not", "show the reasoning", "show your work",
+                }
+                if _blocks and (_is_short_followup or (not _clean_blk.endswith("?") and len(_clean_blk) <= 16)):
                     _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
                     _blocks.append(_clean_blk)
