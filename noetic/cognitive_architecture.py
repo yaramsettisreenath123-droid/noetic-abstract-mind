@@ -428,7 +428,56 @@ class StateTransitionEngine:
             return f"{num_s} {prop_disp}"
         return f"{num_s} {state.unit}"
 
-    def _extract_semantic_event(self, sent: str) -> Optional[Dict[str, str]]:
+    def _classify_action_role(
+        self,
+        lemma: str,
+        obj: str = "",
+        active_val_states: Optional[Dict[tuple, ValueState]] = None,
+    ) -> str:
+        """Context-aware action role classification using active state + WordNet cues."""
+        lm = (lemma or "").lower().strip()
+        _direct = {
+            "move": "MOVE", "put": "MOVE", "place": "MOVE", "shift": "MOVE", "hide": "MOVE", "transfer": "MOVE", "carry": "MOVE", "relocate": "MOVE",
+            "buy": "ACQUIRE", "gain": "ACQUIRE", "receive": "ACQUIRE", "earn": "ACQUIRE", "get": "ACQUIRE", "collect": "ACQUIRE", "generate": "ACQUIRE", "produce": "ACQUIRE", "restore": "ACQUIRE", "replenish": "ACQUIRE", "charge": "ACQUIRE", "add": "ACQUIRE", "increase": "ACQUIRE",
+            "give": "TRANSFER", "donate": "TRANSFER", "send": "TRANSFER", "ship": "TRANSFER",
+            "sell": "LOSE", "spend": "LOSE", "lose": "LOSE", "drop": "LOSE", "use": "LOSE", "consume": "LOSE", "drain": "LOSE", "deduct": "LOSE", "withdraw": "LOSE", "remove": "LOSE", "reduce": "LOSE", "decrease": "LOSE", "burn": "LOSE",
+            "believe": "BELIEVE", "assume": "BELIEVE", "think": "BELIEVE", "expect": "BELIEVE",
+            "check": "OBSERVE", "open": "OBSERVE", "scan": "OBSERVE", "see": "OBSERVE", "notice": "OBSERVE", "discover": "OBSERVE", "find": "OBSERVE", "spot": "OBSERVE",
+        }
+        if lm in _direct:
+            return _direct[lm]
+        # Context-aware check: when the object is an active numeric queue/count,
+        # completion/handling verbs consume (LOSE) pending items.
+        norm_obj = self._norm_item(obj) if obj else ""
+        has_active_item = bool(
+            active_val_states
+            and norm_obj
+            and any(k[1] == norm_obj for k in active_val_states)
+        )
+        _consume_in_queue = {"process", "complete", "resolve", "clear", "handle", "finish", "close", "serve", "fulfill", "dispatch", "discard", "delete", "archive"}
+        if has_active_item and lm in _consume_in_queue:
+            return "LOSE"
+        # Lightweight WordNet verb-definition fallback for unfamiliar verbs
+        try:
+            from nltk.corpus import wordnet as wn
+            synsets = wn.synsets(lm, pos=wn.VERB)
+            if synsets:
+                gloss = (synsets[0].definition() or "").lower()
+                if any(w in gloss for w in ("remove", "reduce", "decrease", "spend", "use up", "consume", "finish", "dispose", "subtract", "deal with")):
+                    return "LOSE"
+                if any(w in gloss for w in ("acquire", "obtain", "receive", "increase", "add", "collect", "accumulate", "produce")):
+                    return "ACQUIRE"
+                if any(w in gloss for w in ("change position", "move", "put", "place", "transfer")):
+                    return "MOVE"
+        except Exception:
+            pass
+        return lm.upper() if lm else "UNKNOWN"
+
+    def _extract_semantic_event(
+        self,
+        sent: str,
+        active_val_states: Optional[Dict[tuple, ValueState]] = None,
+    ) -> Optional[Dict[str, str]]:
         """Extract a wording-independent (actor, role, object, location) frame.
 
         Uses spaCy dependency parsing when installed so passive/reordered
@@ -450,8 +499,23 @@ class StateTransitionEngine:
         try:
             doc = nlp(text)
             root = next((t for t in doc if t.dep_ == "ROOT"), None)
+            # Elliptical/subjectless sentences ("Processes 40 requests.") lack
+            # an explicit subject so small taggers sometimes label the verb as
+            # a noun. Retry once with a neutral placeholder subject.
+            if root is None or root.pos_ not in ("VERB", "AUX"):
+                if text[:1].isalpha():
+                    doc_retry = nlp("It " + text[0].lower() + text[1:])
+                    r2 = next((t for t in doc_retry if t.dep_ == "ROOT"), None)
+                    if r2 is not None and r2.pos_ in ("VERB", "AUX"):
+                        doc, root = doc_retry, r2
             if root is None or root.pos_ not in ("VERB", "AUX"):
                 return None
+            # Follow xcomp action complement for planning/modal roots
+            # (e.g. "plans to receive 25 requests" -> action verb is "receive").
+            if root.lemma_.lower() in ("plan", "intend", "expect", "want", "try"):
+                xc = next((c for c in root.children if c.dep_ == "xcomp" and c.pos_ == "VERB"), None)
+                if xc is not None:
+                    root = xc
             actor = ""
             obj = ""
             loc = ""
@@ -469,14 +533,7 @@ class StateTransitionEngine:
                     if pobj is not None and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
                         loc = pobj.text.lower()
             lemma = root.lemma_.lower()
-            _role_map = {
-                "move": "MOVE", "put": "MOVE", "place": "MOVE", "shift": "MOVE", "hide": "MOVE", "transfer": "MOVE", "carry": "MOVE", "relocate": "MOVE",
-                "buy": "ACQUIRE", "gain": "ACQUIRE", "receive": "ACQUIRE", "earn": "ACQUIRE", "get": "ACQUIRE", "find": "OBSERVE", "spot": "OBSERVE",
-                "give": "TRANSFER", "donate": "TRANSFER", "send": "TRANSFER", "sell": "LOSE", "spend": "LOSE", "lose": "LOSE", "drop": "LOSE",
-                "believe": "BELIEVE", "assume": "BELIEVE", "think": "BELIEVE", "expect": "BELIEVE",
-                "check": "OBSERVE", "open": "OBSERVE", "scan": "OBSERVE", "see": "OBSERVE", "notice": "OBSERVE", "discover": "OBSERVE",
-            }
-            role = _role_map.get(lemma, lemma.upper())
+            role = self._classify_action_role(lemma, obj=obj, active_val_states=active_val_states)
             if not (actor or obj or loc):
                 return None
             return {"role": role, "verb_lemma": lemma, "actor": actor, "object": obj, "location": loc}
@@ -796,7 +853,7 @@ class StateTransitionEngine:
                 sent,
                 re.IGNORECASE,
             ) or re.match(rf"^\+\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
-            if m_acq:
+            if m_acq and not re.search(r"\b(?:plans?|planning|intends?|going)\s+to\b", s_low):
                 if len(m_acq.groups()) == 2:
                     ag = _norm_ag(None)
                     raw_n, g_item = m_acq.group(1), m_acq.group(2)
@@ -859,6 +916,31 @@ class StateTransitionEngine:
                 events.append({"type": "MOVE", "object": obj, "from": prev, "to": loc})
                 trace.append(f"Event{step_idx}: MOVE(object={obj}, from={prev}, to={loc}) -> State{step_idx}: {_snap_state()}")
                 continue
+
+            # Priority 2: Semantic-frame fallback — connect canonical spaCy+WordNet
+            # event frames directly to ValueState / LocationState transitions when
+            # no exact regex rule matched an unfamiliar verb or passive wording.
+            if val_states and not sent.endswith("?"):
+                sf = self._extract_semantic_event(sent, active_val_states=val_states)
+                if sf and sf.get("role") in ("LOSE", "TRANSFER", "ACQUIRE"):
+                    m_qty = re.search(rf"\b({num_tok})\b", sent, re.IGNORECASE)
+                    if m_qty:
+                        qty, _ = _parse_num_unit(m_qty.group(1), sf.get("object"))
+                        if qty is not None:
+                            it_norm = self._norm_item(sf.get("object") or last_item or "item")
+                            matched = [k for k in val_states if k[1] == it_norm]
+                            key = matched[-1] if matched else next(iter(reversed(list(val_states.keys()))))
+                            op_name = "SUBTRACT" if sf["role"] in ("LOSE", "TRANSFER") else "ADD"
+                            step_idx += 1
+                            if re.search(r"\b(?:plans?|planning|intends?|going\s+to|will|if|tomorrow|later\s+expects?)\b", s_low):
+                                future_ops.append((key, op_name, qty))
+                                events.append({"type": "FUTURE_SIM", "source": "semantic_frame", "lemma": sf["verb_lemma"], "op": op_name, "agent": key[0], "item": key[1], "amount": qty})
+                                trace.append(f"Event{step_idx}: SEMANTIC_FRAME_FUTURE(role={sf['role']}, lemma={sf['verb_lemma']}, {key[0]}.{key[1]}, {op_name}({_fmt_q(qty)}))")
+                            else:
+                                val_states[key] = self._apply_value_op(val_states[key], op_name, qty)
+                                events.append({"type": op_name, "source": "semantic_frame", "lemma": sf["verb_lemma"], "agent": key[0], "item": key[1], "amount": qty})
+                                trace.append(f"Event{step_idx}: SEMANTIC_FRAME(role={sf['role']}, lemma={sf['verb_lemma']}, {key[0]}.{key[1]}, {'-' if op_name == 'SUBTRACT' else '+'}{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
+                            continue
 
         self.internal_trace = trace
         self.transitions_count += 1

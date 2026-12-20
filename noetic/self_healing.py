@@ -330,6 +330,22 @@ class SelfHealingMonitor:
                     }
             except Exception:
                 pass
+
+        # 3. Independent state-transition verification for belief updates & semantic frames
+        ste = getattr(self.mind, "state_transition_engine", None)
+        if ste is not None and re.search(r"\b(?:belief|observation|found\s+in|spotted|discovered)\b", u_low):
+            try:
+                st_res = ste.execute_transitions(raw)
+                st_ans = str((st_res or {}).get("answer") or "").lower()
+                m_upd = re.search(r"update it to \*\*([^*]+)\*\*", st_ans)
+                if m_upd and m_upd.group(1).strip() not in c_low:
+                    return {
+                        "failure_type": "state_verification_mismatch",
+                        "likely_source": "belief_module",
+                        "detail": f"Candidate omitted the observed updated belief location '{m_upd.group(1).strip()}'.",
+                    }
+            except Exception:
+                pass
         return None
 
     def detect_failure(
