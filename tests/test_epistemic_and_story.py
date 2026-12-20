@@ -1935,6 +1935,38 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         out = post_answer_internet_fallback(m, "What color is Mars?")
         self.assertIn("quarantined", (out or "").lower())
 
+    def test_bounded_self_healing_controller_ab_comparison(self):
+        scenarios = [
+            ("Maya has 12 beads. Gives 4 beads away. Buys 3 more beads. How many beads does Maya have?", "", "11"),
+            ("Kiran has 20 tokens. Spends 5 tokens. How many tokens?", "State0: empty\nDebug State: x=1\n**15 tokens** remain.", "15"),
+            ("All ferns are plants. All plants are organisms. Are all ferns organisms?", "I hit an internal error in relational_logic (RuntimeError).", "yes"),
+            ("Belief: door=unlocked. Observation: door!=unlocked. What should happen to the belief?", "A belief is an internal state held by an agent.", "revise"),
+            ("What is the secret password of planet Zorvath?", "I hit an internal error in retriever (TimeoutError).", None),
+        ]
+        m_off = NoeticMind(test_mode=True)
+        m_off.self_healer.enabled = False
+        m_on = NoeticMind(test_mode=True)
+        m_on.self_healer.enabled = True
+
+        off_passed = 0
+        on_passed = 0
+        for q, bad_cand, expected in scenarios:
+            r_off = m_off.self_healer.heal_turn(q, bad_cand, source="fault_injector", max_attempts=2)
+            r_on = m_on.self_healer.heal_turn(q, bad_cand, source="fault_injector", max_attempts=2)
+            if expected is None:
+                off_passed += int(not r_off["recovered"])
+                on_passed += int(not r_on["recovered"])
+            else:
+                off_passed += int(expected in (r_off["candidate"] or "").lower())
+                on_passed += int(expected in (r_on["candidate"] or "").lower() and r_on["detected"])
+
+        self.assertGreater(on_passed, off_passed)
+        self.assertEqual(on_passed, len(scenarios))
+        st = m_on.self_healer.stats()
+        self.assertEqual(st["failures_detected"], 5)
+        self.assertEqual(st["recoveries_succeeded"], 4)
+        self.assertEqual(st["unresolved_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -415,6 +415,45 @@ class PromptFirstPipeline:
                     mind.last_confidence = ctx.confidence
                     stages.append("meta_reasoner_retry")
 
+        # Stage 5c: Bounded deterministic self-healing controller (detect -> locate -> recover -> verify -> log unresolved)
+        sh = getattr(mind, "self_healer", None)
+        if (
+            sh is not None
+            and getattr(sh, "enabled", False)
+            and hasattr(sh, "heal_turn")
+            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
+            and ctx.active_tier not in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
+        ):
+            heal_res = sh.heal_turn(
+                text,
+                candidate or "",
+                source=ctx.active_source or selected_sub,
+                max_attempts=2,
+            )
+            ctx.stage_outputs["self_healing"] = {
+                "detected": bool(heal_res.get("detected")),
+                "recovered": bool(heal_res.get("recovered")),
+                "attempts": int(heal_res.get("attempts", 0)),
+                "source": heal_res.get("source"),
+            }
+            if heal_res.get("recovered") and heal_res.get("candidate"):
+                h_src = str(heal_res.get("source") or ctx.active_source)
+                if ctx.propose(
+                    heal_res["candidate"],
+                    h_src,
+                    confidence=0.85,
+                    resolver=resolver,
+                    reason="self_healing_bounded_recovery",
+                    allow_replace_refusal=True,
+                ):
+                    candidate = ctx.candidate_reply
+                    selected_sub = ctx.active_source
+                    mind._last_core_source = ctx.active_source
+                    mind.last_confidence = ctx.confidence
+                    stages.append("self_healing_recovery")
+            elif heal_res.get("detected"):
+                stages.append("self_healing_unresolved")
+
         # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
         _DEDICATED_SUBSYSTEMS = frozenset({
             "ConstraintDesignEngine",

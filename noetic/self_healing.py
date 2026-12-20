@@ -42,11 +42,16 @@ class HygieneReport:
 class SelfHealingMonitor:
     """Safe runtime monitor, code repairer, and graph hygiene engine."""
 
-    def __init__(self, mind: "NoeticMind", log_path: Optional[str] = None):
+    def __init__(self, mind: "NoeticMind", log_path: Optional[str] = None, enabled: bool = True):
         self.mind = mind
         self.log_path = log_path
+        self.enabled: bool = enabled
         self.events: List[Dict[str, Any]] = []
         self.quarantined_edges: List[Dict[str, Any]] = []
+        self.unresolved_issues: List[Dict[str, Any]] = []
+        self.recoveries_attempted: int = 0
+        self.recoveries_succeeded: int = 0
+        self.failures_detected: int = 0
 
     def log_event(self, module: str, error_type: str, message: str, recovery_action: str) -> None:
         entry = {
@@ -245,3 +250,178 @@ class SelfHealingMonitor:
                 f"I hit an internal error in `{module_name}` ({type(exc).__name__}), logged it for self-healing, "
                 "and stopped before guessing an answer."
             )
+
+    # ------------------------------------------------------------------
+    # Bounded 5-Step Deterministic Self-Healing Controller
+    #   1. Detect failure
+    #   2. Identify likely failure source
+    #   3. Perform bounded recovery (max_attempts=2)
+    #   4. Verify recovered result
+    #   5. Record unresolved problems
+    # ------------------------------------------------------------------
+
+    def detect_failure(
+        self,
+        user_text: str,
+        candidate: str,
+        source: str = "",
+        exception: Optional[BaseException] = None,
+    ) -> Optional[Dict[str, str]]:
+        """Deterministically detect turn-level failures without guessing."""
+        if exception is not None:
+            return {
+                "failure_type": "runtime_exception",
+                "likely_source": source or "unknown_module",
+                "detail": f"{type(exception).__name__}: {str(exception)[:160]}",
+            }
+        text = (candidate or "").strip()
+        if not text:
+            return {
+                "failure_type": "empty_reply",
+                "likely_source": source or "unknown_module",
+                "detail": "Candidate response was empty or whitespace-only.",
+            }
+        low = text.lower()
+        if "traceback (most recent call last)" in low or "i hit an internal error in" in low:
+            return {
+                "failure_type": "module_error_output",
+                "likely_source": source or "unknown_module",
+                "detail": "Candidate contained a runtime error marker instead of a verified answer.",
+            }
+        if re.search(r"(?m)^(?:state\d+:|debug state:|reasoning trace:)", low):
+            return {
+                "failure_type": "internal_leak",
+                "likely_source": source or "verbalizer",
+                "detail": "Candidate leaked internal debug/trace state.",
+            }
+        mcl = getattr(self.mind, "meta_cognition_layer", None)
+        if mcl is not None and hasattr(mcl, "meta_check"):
+            chk = mcl.meta_check(user_text, text)
+            if not chk.get("accepted", True):
+                return {
+                    "failure_type": str(chk.get("retry_mode") or "meta_rejection"),
+                    "likely_source": source or "reasoning_pipeline",
+                    "detail": str(chk.get("reason") or "Failed meta-check verification."),
+                }
+        return None
+
+    def _record_unresolved(self, user_text: str, failure: Dict[str, str], attempts: int) -> None:
+        entry = {
+            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "failure_type": failure["failure_type"],
+            "likely_source": failure["likely_source"],
+            "detail": failure["detail"],
+            "attempts": attempts,
+            "query_preview": (user_text or "")[:120],
+        }
+        self.unresolved_issues.append(entry)
+        if len(self.unresolved_issues) > 100:
+            self.unresolved_issues = self.unresolved_issues[-100:]
+        self.log_event(
+            failure["likely_source"],
+            f"unresolved:{failure['failure_type']}",
+            failure["detail"],
+            f"unresolved_after_{attempts}_attempts",
+        )
+
+    def heal_turn(
+        self,
+        user_text: str,
+        candidate: str,
+        source: str = "",
+        exception: Optional[BaseException] = None,
+        max_attempts: int = 2,
+    ) -> Dict[str, Any]:
+        """Run the bounded 5-step self-healing cycle for a single turn."""
+        if not self.enabled:
+            return {
+                "enabled": False,
+                "detected": False,
+                "recovered": False,
+                "candidate": candidate,
+                "source": source,
+                "attempts": 0,
+            }
+
+        failure = self.detect_failure(user_text, candidate, source=source, exception=exception)
+        if failure is None:
+            return {
+                "enabled": True,
+                "detected": False,
+                "recovered": False,
+                "candidate": candidate,
+                "source": source,
+                "attempts": 0,
+            }
+
+        self.failures_detected += 1
+        m = self.mind
+        # Bounded deterministic recovery strategies — no arbitrary loops, no guessing.
+        strategies = ("sanitize_output", "state_transition", "math_engine", "relational_logic")
+        attempts = 0
+        for strat in strategies:
+            if attempts >= max_attempts:
+                break
+            alt: Optional[str] = None
+            alt_source: str = ""
+            if strat == "sanitize_output" and failure["failure_type"] == "internal_leak":
+                if getattr(m, "verbalizer", None) is not None and hasattr(m.verbalizer, "clean_final_output"):
+                    cleaned = m.verbalizer.clean_final_output(candidate)
+                    if cleaned and cleaned != candidate:
+                        alt, alt_source = cleaned, source or "verbalizer_cleanup"
+            elif strat == "state_transition" and getattr(m, "state_transition_engine", None) is not None:
+                res = m.state_transition_engine.execute_transitions(user_text)
+                if res and res.get("answer"):
+                    alt, alt_source = str(res["answer"]), "StateTransitionEngine"
+            elif strat == "math_engine" and getattr(m, "advanced_math", None) is not None:
+                res = m.advanced_math.solve(user_text)
+                if res and res.get("answer"):
+                    alt, alt_source = str(res["answer"]), "AdvancedMathEngine"
+            elif strat == "relational_logic" and getattr(m, "relational_logic", None) is not None:
+                res = m.relational_logic.solve(user_text)
+                if res and res.get("answer"):
+                    alt, alt_source = str(res["answer"]), "RelationalLogicEngine"
+
+            if not alt:
+                continue
+            attempts += 1
+            self.recoveries_attempted += 1
+            # Step 4: Verify recovered result strictly before accepting.
+            if self.detect_failure(user_text, alt, source=alt_source) is None:
+                self.recoveries_succeeded += 1
+                self.log_event(
+                    failure["likely_source"],
+                    failure["failure_type"],
+                    failure["detail"],
+                    f"recovered_by:{alt_source}",
+                )
+                return {
+                    "enabled": True,
+                    "detected": True,
+                    "recovered": True,
+                    "failure": failure,
+                    "candidate": alt,
+                    "source": alt_source,
+                    "attempts": attempts,
+                }
+
+        # Step 5: Record unresolved problem when bounded recovery cannot verify a fix.
+        self._record_unresolved(user_text, failure, attempts)
+        return {
+            "enabled": True,
+            "detected": True,
+            "recovered": False,
+            "failure": failure,
+            "candidate": candidate,
+            "source": source,
+            "attempts": attempts,
+        }
+
+    def stats(self) -> Dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "failures_detected": self.failures_detected,
+            "recoveries_attempted": self.recoveries_attempted,
+            "recoveries_succeeded": self.recoveries_succeeded,
+            "unresolved_count": len(self.unresolved_issues),
+        }
