@@ -2449,14 +2449,21 @@ class NoeticMind:
         resolver = getattr(self, "conflict_resolver", None)
         accepted = True
         if ctx is not None:
-            accepted = ctx.propose(
-                reply,
-                source,
-                confidence=confidence,
-                resolver=resolver,
-                reason="central core dispatch",
-                allow_replace_refusal=True,
-            )
+            if source in ("single_line_batch", "multiline_sequential"):
+                ctx.candidate_reply = reply
+                ctx.active_source = source
+                ctx.active_tier = resolver.tier_for_source(source) if resolver is not None else "EXECUTIVE_DIRECTIVE"
+                ctx.confidence = float(confidence)
+                accepted = True
+            else:
+                accepted = ctx.propose(
+                    reply,
+                    source,
+                    confidence=confidence,
+                    resolver=resolver,
+                    reason="central core dispatch",
+                    allow_replace_refusal=True,
+                )
             if accepted:
                 self._last_core_source = ctx.active_source
                 self.last_confidence = float(ctx.confidence)

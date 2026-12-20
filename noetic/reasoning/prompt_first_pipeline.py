@@ -327,7 +327,12 @@ class PromptFirstPipeline:
             stage5_conf = float(mind.last_confidence if mind.last_confidence is not None else 0.70)
             cur_rank = resolver.rank_for_tier(ctx.active_tier) if (resolver is not None and ctx.active_source) else 99
             s5_rank = resolver.rank_for_tier(stage5_tier) if resolver is not None else 7
-            if ctx.active_source and ctx.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE") and s5_rank > cur_rank:
+            if (
+                ctx.active_source
+                and ctx.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE")
+                and stage5_source not in ("single_line_batch", "multiline_sequential")
+                and s5_rank > cur_rank
+            ):
                 ctx.hierarchy_decisions.append({
                     "action": "blocked_stage5_bypass",
                     "current_source": ctx.active_source,

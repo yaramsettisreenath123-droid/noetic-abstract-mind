@@ -1776,6 +1776,7 @@ class StateTransitionEngine:
         _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
         _is_story_or_pronoun = bool(
             re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|them|then\s+(?:to|into|in|on))\b", q_low)
+            or re.search(r"\b(?:moves?|puts?|placed?|shifted?|transferred?|relocated?|carried?)\s+it\b", q_low)
             or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
             or (not _has_semantic_move and re.search(r"\b(?:originally|initially|first)\b", q_low))
         )
