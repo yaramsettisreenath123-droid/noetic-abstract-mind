@@ -189,6 +189,20 @@ class RelationalLogicEngine:
                 flags=re.IGNORECASE,
             )
 
+            # Prevent stale persisted ordering_history from contaminating unrelated
+            # prose questions that contain words like "shortest path" or "taller".
+            has_prompt_comp = bool(re.search(gen_comp + r"\s+than\b", low))
+            is_ordering_question = bool(
+                q_pair
+                or re.search(
+                    r"\b(?:who|which(?:\s+(?:one|person|student|runner|item))?)\s+(?:is|was|scored|ran|finished)\s+(?:the\s+)?"
+                    r"(?:tallest|shortest|oldest|youngest|fastest|slowest|largest|smallest|heaviest|lightest|highest|lowest|strongest|weakest|steadiest|calmest|bravest|farthest|furthest|most|least)\b",
+                    low,
+                )
+            )
+            if not has_prompt_comp and not is_ordering_question:
+                return None
+
             selected_fam: Optional[Tuple[str, str]] = None
             selected_edges: Optional[List[Tuple[str, str, str]]] = None
             if q_pair:
@@ -648,6 +662,69 @@ class RelationalLogicEngine:
                     f"**Uncertain:** which specific one it actually is (**{opt_a}** vs **{opt_b}**) without observing inside."
                 ),
             }
+
+        # General negated-capability / negated-property transitive chain:
+        # "Every A is a B. [Every B is a C.] No C can V / is P. Can/Could any/a A V / be P?"
+        if "?" in raw and re.search(r"\b(?:no|none)\b", low) and re.search(r"\b(?:can|could)\b", low):
+            def _sing_nc(w: str) -> str:
+                w = w.lower().strip()
+                return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+            _adj_nc: Dict[str, List[str]] = {}
+            for _m in re.finditer(r"\b(?:all|every|each)\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*)\b", low):
+                _adj_nc.setdefault(_sing_nc(_m.group(1)), []).append(_sing_nc(_m.group(2)))
+
+            _neg_can = re.search(r"\bno\s+([a-z][a-z0-9_-]*)\s+can\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\b", low)
+            _q_can = re.search(r"\b(?:can|could)\s+(?:any|a|an|every)\s+([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\s*\?", low)
+            if _adj_nc and _neg_can and _q_can and _neg_can.group(2).strip() == _q_can.group(2).strip():
+                _src = _sing_nc(_q_can.group(1))
+                _mid = _sing_nc(_neg_can.group(1))
+                _verb_p = _neg_can.group(2).strip()
+                _seen, _st = {_src}, [_src]
+                _hit = False
+                while _st:
+                    _cur = _st.pop()
+                    if _cur == _mid:
+                        _hit = True
+                        break
+                    for _nx in _adj_nc.get(_cur, ()):
+                        if _nx not in _seen:
+                            _seen.add(_nx); _st.append(_nx)
+                if _hit:
+                    self.solved_count += 1
+                    return {
+                        "kind": "negated_universal_capability",
+                        "answer": (
+                            f"**No** — every **{_src}** is a **{_mid}** (directly or transitively), "
+                            f"and no **{_mid}** can **{_verb_p}**, so no **{_src}** can **{_verb_p}**."
+                        ),
+                    }
+
+            _neg_be = re.search(r"\bno\s+([a-z][a-z0-9_-]*)\s+(?:is|are)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*(?:\s+[a-z][a-z0-9_-]+)?)\b", low)
+            _q_be = re.search(r"\b(?:can|could)\s+(?:(?:any|a|an|every)\s+)?([a-z][a-z0-9_-]*)\s+be\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*(?:\s+[a-z][a-z0-9_-]+)?)\s*\?", low)
+            if _adj_nc and _neg_be and _q_be and _neg_be.group(2).strip() == _q_be.group(2).strip():
+                _src = _sing_nc(_q_be.group(1))
+                _mid = _sing_nc(_neg_be.group(1))
+                _prop = _neg_be.group(2).strip()
+                _seen, _st = {_src}, [_src]
+                _hit = False
+                while _st:
+                    _cur = _st.pop()
+                    if _cur == _mid:
+                        _hit = True
+                        break
+                    for _nx in _adj_nc.get(_cur, ()):
+                        if _nx not in _seen:
+                            _seen.add(_nx); _st.append(_nx)
+                if _hit:
+                    self.solved_count += 1
+                    return {
+                        "kind": "negated_universal_property",
+                        "answer": (
+                            f"**No** — every **{_src}** is a **{_mid}** (directly or transitively), "
+                            f"and no **{_mid}** is **{_prop}**, so no **{_src}** can be **{_prop}**."
+                        ),
+                    }
 
         # Affirming the consequent fallacy ("All A are B. X is B. Therefore X is A. Is this reasoning valid?")
         m_aff = re.search(
