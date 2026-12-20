@@ -2462,6 +2462,8 @@ class NoeticMind:
             )
 
     def _record_created_by_relation(self, claim: str) -> None:
+        if not claim or "?" in claim or "\n" in claim:
+            return
         patterns = (
             r"^(?P<creator>[a-z][a-z\s'-]{1,60}?)\s+(?:created|invented)\s+(?P<subject>.+?)$",
             r"^(?:the\s+)?(?P<subject>[a-z][a-z\s'-]{1,50}?)\s+"

@@ -1402,6 +1402,29 @@ class StateTransitionEngine:
         self.transitions_count += 1
 
         q_low = raw.lower()
+        # Priority: when explicit evidence reliability contrasts exist in a location
+        # question (verified observation vs later unverified report/message/claim),
+        # keep the verified location instead of letting recency override it.
+        if (
+            re.search(r"\bwhere\b", q_low)
+            and re.search(r"\bverified\b", q_low)
+            and re.search(r"\bunverified\b", q_low)
+        ):
+            ver_loc = None
+            for sent_e in sents:
+                sl = sent_e.lower()
+                if "verified" in sl and "unverified" not in sl:
+                    m_vl = re.search(r"\b(?:in|at|inside|on)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", sent_e)
+                    if m_vl:
+                        ver_loc = m_vl.group(1).strip().rstrip(".,;!?")
+            if ver_loc:
+                ev_ans = (
+                    f"**{ver_loc}** — the verified observation(s) carry stronger evidence weight "
+                    "than the later unverified report."
+                )
+                trace.append(f"Answer[evidence_priority]: {ev_ans}")
+                self.last_transition = {"events": events, "semantic_frames": semantic_frames, "answer": ev_ans}
+                return {"answer": ev_ans, "events": events, "operators": ["Logic Operator", "Commonsense Operator"]}
         belief_ans: Optional[str] = None
         belief_ops: List[str] = []
         if contradictions and re.search(r"\b(?:what\s+should\s+happen|how\s+should\s+.{0,25}\bbelief|action|conflict|belief|revise|where)\b", q_low):

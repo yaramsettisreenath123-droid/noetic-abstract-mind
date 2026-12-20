@@ -140,26 +140,32 @@ class AdvancedMathEngine:
         tail = re.sub(r"[^.!?;,]*\b(?:schedules?|scheduled|tomorrow|next\s+week|not\s+arrived|have\s+not\s+arrived)\b[^.!?;,]*", "", tail)
         # Support "discovers/finds N damaged/broken/defective" as a subtraction.
         tail = re.sub(r"\b(?:discovers?|finds?|found)\s+(\d+(?:\.\d+)?)\s+(?:damaged|broken|defective|spoiled|lost|missing)\b", r"loses \1", tail)
-        # Expand "remove 45 and 30" -> "remove 45 and remove 30" (with separator so next verb isn't eaten as noun).
-        tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|gives?|adds?|receives?|buys?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
+        # Support "receives a refund of N" as an inflow addition.
+        tail = re.sub(r"\b(?:receives?|gets?)\s+(?:a\s+)?refund\s+of\s+\$?(\d+(?:\.\d+)?)\b", r"receives \1", tail)
+        # Expand "remove 45 and 30" -> "remove 45, remove 30" (with separator so next verb isn't eaten as noun).
+        tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|gives?|adds?|receives?|buys?|consumes?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
         operations = re.finditer(
-            r"\b(sells?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(\d+(?:\.\d+)?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
+            r"\b(sells?|spends?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
             tail,
         )
         changed = False
         words = {"one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5), "half": Fraction(1,2), "one-half": Fraction(1,2), "one half": Fraction(1,2), "quarter": Fraction(1,4), "one-quarter": Fraction(1,4), "one quarter": Fraction(1,4), "a quarter": Fraction(1,4), "third": Fraction(1,3), "one-third": Fraction(1,3), "one third": Fraction(1,3), "a third": Fraction(1,3)}
         for op in operations:
             verb, fraction_word, amount_s, noun = op.groups()
-            if noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and"} and noun.rstrip("s") != item:
+            if noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units"} and noun.rstrip("s") != item:
                 continue
             if fraction_word:
                 amount = words[fraction_word]
                 amount = value * amount if fraction_word not in {"one", "two", "three", "four", "five"} else amount
             elif amount_s:
-                amount = Fraction(amount_s)
+                amt_clean = amount_s.strip()
+                if amt_clean.endswith("%") or (noun and noun == "percent"):
+                    amount = value * Fraction(amt_clean.rstrip("%")) / Fraction(100)
+                else:
+                    amount = Fraction(amt_clean)
             else:
                 continue
-            if verb.startswith(("sell", "give", "donat", "lose", "remov", "consum", "ship", "transfer")):
+            if verb.startswith(("sell", "spend", "give", "donat", "lose", "remov", "consum", "ship", "transfer")):
                 value -= amount
             else:
                 value += amount
