@@ -432,6 +432,34 @@ class StateTransitionEngine:
         return f"{num_s} {state.unit}"
 
     _WN_ROLE_CACHE: Dict[str, str] = {}
+    learned_action_roles: Dict[str, str] = {}
+
+    def learn_action_role(self, verb_lemma: str, role: str, source: str = "feedback") -> bool:
+        """Learn a reusable semantic verb-role mapping from feedback or verified recovery.
+
+        Applies generally to future unseen prompts using the same verb lemma
+        across any entities, objects, or numbers — never stores Q&A pairs.
+        """
+        lm = (verb_lemma or "").lower().strip()
+        rl = (role or "").upper().strip()
+        if not lm or rl not in ("ADD", "SUBTRACT", "ACQUIRE", "LOSE", "TRANSFER", "MOVE", "OBSERVE", "BELIEVE"):
+            return False
+        norm_role = {"ADD": "ACQUIRE", "SUBTRACT": "LOSE"}.get(rl, rl)
+        self.learned_action_roles[lm] = norm_role
+        self._WN_ROLE_CACHE[f"{lm}:0"] = norm_role
+        self._WN_ROLE_CACHE[f"{lm}:1"] = norm_role
+        if hasattr(self._mind, "report_to_core"):
+            try:
+                self._mind.report_to_core(
+                    "state_transition_engine",
+                    "learned_action_role",
+                    {"lemma": lm, "role": norm_role, "source": source},
+                    confidence=0.90,
+                    important_change=True,
+                )
+            except Exception:
+                pass
+        return True
 
     def _classify_action_role(
         self,
@@ -439,10 +467,14 @@ class StateTransitionEngine:
         obj: str = "",
         active_val_states: Optional[Dict[tuple, ValueState]] = None,
     ) -> str:
-        """Context-aware action role classification via active state + WordNet hypernym paths."""
+        """Context-aware action role classification via learned roles, active state, and WordNet."""
         lm = (lemma or "").lower().strip()
         if not lm:
             return "UNKNOWN"
+        if lm in self.learned_action_roles:
+            return self.learned_action_roles[lm]
+        if len(lm) > 3 and lm.endswith("s") and not lm.endswith("ss") and lm[:-1] in self.learned_action_roles:
+            return self.learned_action_roles[lm[:-1]]
         _direct = {
             "move": "MOVE", "put": "MOVE", "place": "MOVE", "shift": "MOVE", "hide": "MOVE", "transfer": "MOVE", "carry": "MOVE", "relocate": "MOVE",
             "buy": "ACQUIRE", "gain": "ACQUIRE", "receive": "ACQUIRE", "earn": "ACQUIRE", "get": "ACQUIRE", "collect": "ACQUIRE", "generate": "ACQUIRE", "produce": "ACQUIRE", "restore": "ACQUIRE", "replenish": "ACQUIRE", "charge": "ACQUIRE", "add": "ACQUIRE", "increase": "ACQUIRE",
@@ -1066,6 +1098,16 @@ class StateTransitionEngine:
                         step_idx += 1
                         events.append({"type": "FUTURE_SIM_MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "actor": sf["actor"], "object": m_obj, "from": prev, "to": m_loc})
                         trace.append(f"Event{step_idx}: SEMANTIC_FRAME_FUTURE_MOVE(obj={m_obj}, to={m_loc})")
+                        continue
+                    # Out-of-order temporal marker: "Earlier, ..." / "Before that, ..." / "Previously, ..."
+                    # records a historical state WITHOUT overwriting the newer current location.
+                    if re.match(r"^(?:earlier|before\s+that|previously|originally|prior\s+to\s+that)\b", s_low) and m_obj in locations:
+                        hist = location_history.setdefault(m_obj, [])
+                        if not hist or hist[0] != m_loc:
+                            hist.insert(0, m_loc)
+                        step_idx += 1
+                        events.append({"type": "HISTORICAL_MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "object": m_obj, "at": m_loc})
+                        trace.append(f"Event{step_idx}: HISTORICAL_MOVE(obj={m_obj}, earlier_at={m_loc}) -> State{step_idx}: {_snap_state()}")
                         continue
                     locations[m_obj] = m_loc
                     hist = location_history.setdefault(m_obj, [])
