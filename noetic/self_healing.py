@@ -260,14 +260,87 @@ class SelfHealingMonitor:
     #   5. Record unresolved problems
     # ------------------------------------------------------------------
 
+    def verify_against_premises(self, user_text: str, candidate: str) -> Optional[Dict[str, str]]:
+        """Independently cross-check a candidate conclusion against original premises.
+
+        Checks actual calculations and logical entailment rather than only
+        inspecting surface wording. Returns a failure dict if contradicted.
+        """
+        raw = (user_text or "").strip()
+        u_low = raw.lower()
+        c_text = (candidate or "").strip()
+        c_low = c_text.lower()
+        if not raw or not c_text:
+            return None
+
+        # 1. Independent arithmetic check for explicit start + ordered delta problems
+        #    (skip hypothetical/if/plan prompts which legitimately report two numbers).
+        if (
+            not re.search(r"\b(?:if|suppose|plan(?:s|ning)?\s+to|what\s+should\s+happen|belief)\b", u_low)
+            and re.search(r"\bhow\s+(?:many|much)\b", u_low)
+        ):
+            m_start = re.search(r"\b(?:has|have|starts?\s+with)\s+\$?(\d+(?:\.\d+)?)\s+(?:[a-z]+)", u_low)
+            if m_start:
+                expected = float(m_start.group(1))
+                tail = u_low[m_start.end():]
+                deltas = list(
+                    re.finditer(
+                        r"\b(spends?|gives?|donates?|loses?|sells?|uses?|buys?|gets?|receives?|earns?|gains?|adds?)\s+\$?(\d+(?:\.\d+)?)\b",
+                        tail,
+                    )
+                )
+                if deltas:
+                    for d in deltas:
+                        verb, amt = d.group(1), float(d.group(2))
+                        if verb.startswith(("spend", "give", "donat", "lose", "sell", "use")):
+                            expected -= amt
+                        else:
+                            expected += amt
+                    nums_in_ans = [float(n) for n in re.findall(r"\$?(\d+(?:\.\d+)?)", c_text)]
+                    if nums_in_ans and not any(abs(n - expected) < 1e-6 for n in nums_in_ans):
+                        exp_s = str(int(expected)) if expected.is_integer() else f"{expected:.2f}"
+                        return {
+                            "failure_type": "calculation_mismatch",
+                            "likely_source": "arithmetic_module",
+                            "detail": f"Candidate numbers {nums_in_ans[:3]} do not match premise calculation ({exp_s}).",
+                        }
+
+        # 2. Independent logical entailment check for explicit universal chains
+        rl = getattr(self.mind, "relational_logic", None)
+        if (
+            rl is not None
+            and re.search(r"\b(?:all|every|no)\s+[a-z]+\s+(?:are|is)\b", u_low)
+            and re.search(r"\b(?:is|are)\s+(?:every|all|[a-z]+)\b", u_low)
+            and "?" in raw
+        ):
+            try:
+                checked = rl.solve(raw)
+                chk_ans = str((checked or {}).get("answer") or "").lstrip().lower()
+                if chk_ans.startswith("**yes") and re.match(r"^\*\*no\b", c_low):
+                    return {
+                        "failure_type": "premise_contradiction",
+                        "likely_source": "logic_module",
+                        "detail": "Candidate answered No, contradicting independent premise entailment (Yes).",
+                    }
+                if chk_ans.startswith("**no") and re.match(r"^\*\*yes\b", c_low):
+                    return {
+                        "failure_type": "premise_contradiction",
+                        "likely_source": "logic_module",
+                        "detail": "Candidate answered Yes, contradicting independent premise entailment (No).",
+                    }
+            except Exception:
+                pass
+        return None
+
     def detect_failure(
         self,
         user_text: str,
         candidate: str,
         source: str = "",
         exception: Optional[BaseException] = None,
+        question_type: str = "",
     ) -> Optional[Dict[str, str]]:
-        """Deterministically detect turn-level failures without guessing."""
+        """Deterministically detect turn-level, logic, routing, and premise failures."""
         if exception is not None:
             return {
                 "failure_type": "runtime_exception",
@@ -294,6 +367,17 @@ class SelfHealingMonitor:
                 "likely_source": source or "verbalizer",
                 "detail": "Candidate leaked internal debug/trace state.",
             }
+        # Module-level incorrect routing check: specialized query fell back to refusal
+        if (
+            question_type in ("ARITHMETIC", "DEDUCTION", "SEQUENCE")
+            and source in ("ThoughtToAnswerPipeline", "NaturalLanguageCortex", "CoreRelevanceGuard", "")
+            and ("i don't know" in low or "not enough verified" in low)
+        ):
+            return {
+                "failure_type": "incorrect_routing",
+                "likely_source": source or "router",
+                "detail": f"{question_type} query fell back to '{source or 'unknown'}' refusal.",
+            }
         # Deterministic logic-based checks (contradictions, polarity/type mismatch, epistemic conflict)
         u_low = (user_text or "").strip().lower()
         if re.search(r"^\*\*yes\b[\s\S]{0,60}\bno\s*[—-]", low) or re.search(r"^\*\*no\b[\s\S]{0,60}\byes\s*[—-]", low):
@@ -317,6 +401,11 @@ class SelfHealingMonitor:
                 "likely_source": source or "confidence_calibration",
                 "detail": "Candidate combines refusal ('I don't know') with certainty claim.",
             }
+        # Independent premise / calculation verification
+        pv = self.verify_against_premises(user_text, text)
+        if pv is not None:
+            pv["likely_source"] = source or pv["likely_source"]
+            return pv
         mcl = getattr(self.mind, "meta_cognition_layer", None)
         if mcl is not None and hasattr(mcl, "meta_check"):
             chk = mcl.meta_check(user_text, text)
@@ -354,6 +443,7 @@ class SelfHealingMonitor:
         source: str = "",
         exception: Optional[BaseException] = None,
         max_attempts: int = 2,
+        question_type: str = "",
     ) -> Dict[str, Any]:
         """Run the bounded 5-step self-healing cycle for a single turn."""
         if not self.enabled:
@@ -366,7 +456,13 @@ class SelfHealingMonitor:
                 "attempts": 0,
             }
 
-        failure = self.detect_failure(user_text, candidate, source=source, exception=exception)
+        failure = self.detect_failure(
+            user_text,
+            candidate,
+            source=source,
+            exception=exception,
+            question_type=question_type,
+        )
         if failure is None:
             return {
                 "enabled": True,

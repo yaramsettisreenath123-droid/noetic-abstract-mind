@@ -429,6 +429,7 @@ class PromptFirstPipeline:
                 candidate or "",
                 source=ctx.active_source or selected_sub,
                 max_attempts=2,
+                question_type=ctx.question_type,
             )
             ctx.stage_outputs["self_healing"] = {
                 "detected": bool(heal_res.get("detected")),
