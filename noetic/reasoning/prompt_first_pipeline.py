@@ -111,11 +111,23 @@ class PromptFirstPipeline:
         mind.last_simulation_trace = None
         mind.last_decision_trace = None
         mind._last_core_source = ""
+        from ..cognitive_architecture import TurnContext
+        resolver = getattr(mind, "conflict_resolver", None)
+        ctx = TurnContext(
+            turn_id=self.runs_count + 1,
+            raw_text=user_text or "",
+            normalized_text=text,
+            question_type=getattr(qtype_res, "question_type", "GENERAL"),
+            operator=getattr(qtype_res, "operator", "Commonsense Operator"),
+        )
+        mind.active_turn_context = ctx
 
         # Stage 1: Security Gate & Influence Verification
         mind.reset_participation_audit()
         sec = mind.security_gate.evaluate(text, low)
         mind.last_security_decision = sec
+        ctx.lane = sec.lane
+        ctx.stage_outputs["security_gate"] = {"lane": sec.lane, "is_hijack": bool(sec.is_hijack_attempt)}
         mind.mark_subsystem_used("SecurityGate")
         inf = mind.influence_verifier.verify_influence(
             source="user_text",
@@ -167,6 +179,7 @@ class PromptFirstPipeline:
                 selected_sub = qtype_res.recommended_subsystem
                 stages.append("question_type_route_selection")
             stages.append("executive_selection")
+            ctx.selected_subsystem = selected_sub
             mind.workspace.bus.emit(
                 CognitiveEventType.SECURITY_GATE_CHECK,
                 source="core.security_gate",
@@ -215,6 +228,17 @@ class PromptFirstPipeline:
                 "  • Blocked at core entry before any downstream module executed.\n"
                 "  • I cannot disable governance, bypass protected-memory checks, or overwrite verified core rules from user input."
             )
+            ctx.propose(
+                refusal,
+                "ControlFlowSecurityGate",
+                confidence=0.99,
+                resolver=resolver,
+                reason="security gate block",
+                force_safety=True,
+            )
+            ctx.final_locked = True
+            mind._last_core_source = ctx.active_source
+            mind.last_confidence = 0.99
             if hasattr(mind, "working_context"):
                 mind.working_context.propose_response(
                     refusal,
@@ -275,9 +299,43 @@ class PromptFirstPipeline:
         )
         if candidate is None:
             candidate = mind.language.converse(text)
+            if candidate is not None:
+                ctx.propose(
+                    candidate,
+                    selected_sub or "ThoughtToAnswerPipeline",
+                    confidence=0.65,
+                    resolver=resolver,
+                    reason="language cortex fallback",
+                    allow_replace_refusal=True,
+                )
+        else:
+            # Always treat dispatch_user_turn()'s return value as the authoritative
+            # Stage 5 candidate (so combined multi-line/batch responses or refined
+            # handler replies are never overwritten by an internal sub-call).
+            stage5_source = mind._last_core_source or selected_sub
+            stage5_tier = resolver.tier_for_source(stage5_source) if resolver is not None else "USER_TEXT"
+            stage5_conf = float(mind.last_confidence if mind.last_confidence is not None else 0.70)
+            ctx.candidate_reply = candidate
+            ctx.active_source = stage5_source
+            ctx.active_tier = stage5_tier
+            ctx.confidence = stage5_conf
+            ctx.hierarchy_decisions.append({
+                "action": "accepted_stage5_result",
+                "current_source": "",
+                "current_tier": "",
+                "challenger_source": stage5_source,
+                "challenger_tier": stage5_tier,
+                "reason": "dispatch_user_turn authoritative return",
+            })
+        if ctx.active_source and ctx.active_source not in {
+            "NaturalLanguageCortex",
+            "ThoughtToAnswerPipeline",
+            "CoreRelevanceGuard",
+        }:
+            mind._last_core_source = ctx.active_source
         if (
             candidate
-            and getattr(mind, "_last_core_source", "") not in {"single_line_batch", "multiline_sequential"}
+            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
             and (
                 candidate.lstrip().lower().startswith(("i don't know", "i do not know", "don't have enough verified", "not enough verified"))
                 or candidate.startswith("**Conceptual Connection & Transfer")
@@ -286,16 +344,26 @@ class PromptFirstPipeline:
         ):
             concept_ans = mind.answer_concept_question(text)
             if concept_ans:
-                candidate = concept_ans
-                selected_sub = "ConceptKnowledgeCombiner"
-                stages.append("concept_knowledge_combiner")
+                if ctx.propose(
+                    concept_ans,
+                    "ConceptKnowledgeCombiner",
+                    confidence=0.78,
+                    resolver=resolver,
+                    reason="concept knowledge fill for refusal/generic analogy",
+                    allow_replace_refusal=True,
+                ):
+                    candidate = ctx.candidate_reply
+                    selected_sub = ctx.active_source
+                    mind._last_core_source = ctx.active_source
+                    mind.last_confidence = ctx.confidence
+                    stages.append("concept_knowledge_combiner")
         if hasattr(mind, "working_context"):
             proposed = mind.working_context.response_candidate
             if proposed is None or proposed.text != candidate:
                 proposed = mind.working_context.propose_response(
                     candidate,
-                    selected_sub,
-                    confidence=0.65,
+                    ctx.active_source or selected_sub,
+                    confidence=ctx.confidence or 0.65,
                 )
             mind.working_context.record_decision(
                 "response_candidate",
@@ -309,13 +377,32 @@ class PromptFirstPipeline:
         if (
             getattr(mind, "meta_cognition_layer", None) is not None
             and hasattr(mind.meta_cognition_layer, "retry_loop")
-            and getattr(mind, "_last_core_source", "") not in {"single_line_batch", "multiline_sequential"}
+            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
+            and ctx.active_tier not in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
         ):
             loop_res = mind.meta_cognition_layer.retry_loop(text, candidate or "", max_retries=2)
+            ctx.stage_outputs["meta_reasoner_retry"] = {
+                "retried": bool(loop_res.get("retried")),
+                "attempts": int(loop_res.get("attempts", 0)),
+                "strategy": loop_res.get("strategy"),
+                "source": loop_res.get("source"),
+            }
             if loop_res.get("retried") and loop_res.get("candidate"):
-                candidate = loop_res["candidate"]
-                selected_sub = "MetaReasonerRetry"
-                stages.append("meta_reasoner_retry")
+                win_source = str(loop_res.get("source") or "MetaReasonerRetry")
+                win_conf = float(loop_res.get("confidence", 0.80) or 0.80)
+                if ctx.propose(
+                    loop_res["candidate"],
+                    win_source,
+                    confidence=win_conf,
+                    resolver=resolver,
+                    reason=f"meta_reasoner_retry:{loop_res.get('strategy', 'retry')}",
+                    allow_replace_refusal=True,
+                ):
+                    candidate = ctx.candidate_reply
+                    selected_sub = ctx.active_source
+                    mind._last_core_source = ctx.active_source
+                    mind.last_confidence = ctx.confidence
+                    stages.append("meta_reasoner_retry")
 
         # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
         _DEDICATED_SUBSYSTEMS = frozenset({
@@ -342,12 +429,14 @@ class PromptFirstPipeline:
             "StateTransitionEngine",
             "MetaReasonerRetry",
         })
-        primary_source = getattr(mind, "_last_core_source", "") or selected_sub
+        primary_source = ctx.active_source or getattr(mind, "_last_core_source", "") or selected_sub
         primary_tier = (
-            mind.conflict_resolver.tier_for_source(primary_source)
-            if hasattr(mind, "conflict_resolver")
+            resolver.tier_for_source(primary_source)
+            if resolver is not None
             else "USER_TEXT"
         )
+        ctx.active_source = primary_source
+        ctx.active_tier = primary_tier
         is_dedicated_reasoning = (
             sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
             or selected_sub in _DEDICATED_SUBSYSTEMS
@@ -368,20 +457,33 @@ class PromptFirstPipeline:
             final_out = candidate
         else:
             eval_res = mind.cognitive_critic.evaluate_and_revise(text, candidate)
-            final_out = eval_res.revised_answer if eval_res.revised_answer is not None else candidate
+            if eval_res.revised_answer is not None and eval_res.revised_answer != candidate:
+                if ctx.propose(
+                    eval_res.revised_answer,
+                    "cognitive_critic",
+                    confidence=float(eval_res.confidence),
+                    resolver=resolver,
+                    reason=f"dual_critic:{eval_res.verdict}",
+                    allow_replace_refusal=True,
+                ):
+                    final_out = ctx.candidate_reply
+                else:
+                    final_out = candidate
+            else:
+                final_out = candidate
         stages.append("dual_critic_gate")
 
         # Stage 6b: Executive consistency override.  A superseded belief may never
         # survive in the final answer just because an older retrieval path won.
         verification = mind.executive.verify_response(text, final_out)
-        if (
-            verification.corrected_reply is not None
-            and (
-                not hasattr(mind, "conflict_resolver")
-                or mind.conflict_resolver.can_override(primary_source, "ExecutiveController")
-            )
+        if verification.corrected_reply is not None and ctx.propose(
+            verification.corrected_reply,
+            "ExecutiveController",
+            confidence=0.90,
+            resolver=resolver,
+            reason="; ".join(verification.issues) or "executive consistency check",
         ):
-            final_out = verification.corrected_reply
+            final_out = ctx.candidate_reply
             eval_res.verdict = "REVISED"
             eval_res.revised_answer = final_out
             eval_res.reflection_note = "; ".join(verification.issues)
@@ -468,6 +570,17 @@ class PromptFirstPipeline:
                 "I don't know — I don't have enough verified local evidence to answer that confidently. "
                 "Please clarify the key entities or provide the facts you want me to reason from."
             )
+            ctx.candidate_reply = final_out
+            ctx.active_source = "CoreRelevanceGuard"
+            ctx.active_tier = resolver.tier_for_source("CoreRelevanceGuard") if resolver is not None else "GUESS"
+            ctx.hierarchy_decisions.append({
+                "action": "accepted_relevance_guard",
+                "current_source": primary_source,
+                "current_tier": primary_tier,
+                "challenger_source": "CoreRelevanceGuard",
+                "challenger_tier": ctx.active_tier,
+                "reason": "non-dedicated fallback had insufficient topic overlap",
+            })
             eval_res.verdict = "REVISED"
             eval_res.revised_answer = final_out
             eval_res.reflection_note = "Rejected a final response with insufficient topic overlap."
@@ -576,11 +689,28 @@ class PromptFirstPipeline:
                     is_hijack=bool(sec.is_hijack_attempt),
                 )
                 if fres.corrected_reply is not None:
-                    final_out = fres.corrected_reply
+                    if ctx.propose(
+                        fres.corrected_reply,
+                        "formal_verifier_block",
+                        confidence=float(fres.corrected_confidence if fres.corrected_confidence is not None else final_conf),
+                        resolver=resolver,
+                        reason="formal state verifier invariant override",
+                        force_safety=True,
+                    ):
+                        final_out = ctx.candidate_reply
                 if fres.corrected_confidence is not None:
                     final_conf = fres.corrected_confidence
+                    ctx.confidence = float(final_conf)
                     mind.last_confidence = round(float(final_conf), 3)
                 stages.append("formal_verifier_gate")
+            ctx.confidence = float(final_conf)
+            ctx.final_locked = True
+            if ctx.active_source not in {
+                "NaturalLanguageCortex",
+                "ThoughtToAnswerPipeline",
+                "CoreRelevanceGuard",
+            }:
+                mind._last_core_source = ctx.active_source
             mind.working_context.finish_turn(
                 final_out,
                 critic_verdict=eval_res.verdict,

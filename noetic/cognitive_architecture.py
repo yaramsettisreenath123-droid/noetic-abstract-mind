@@ -34,6 +34,192 @@ class BeliefState:
     observations: List[str] = field(default_factory=list)
 
 
+_REFUSAL_PREFIXES: tuple = (
+    "i don't know",
+    "i do not know",
+    "don't have enough verified",
+    "not enough verified",
+    "don't have any stored facts",
+)
+
+
+def _is_refusal_text(text: str) -> bool:
+    low = (text or "").lstrip().lower()
+    if not low:
+        return True
+    return any(p in low for p in _REFUSAL_PREFIXES)
+
+
+@dataclass
+class TurnContext:
+    """Single authoritative per-turn data packet transferred across all cognitive stages.
+
+    Every candidate replacement is mediated through ``propose()`` using
+    ``ConflictResolutionHierarchy`` so lower-tier modules cannot silently
+    override higher-tier decisions, and stale per-turn metadata never leaks.
+    """
+
+    turn_id: int = 0
+    raw_text: str = ""
+    normalized_text: str = ""
+    lane: str = "CONVERSATIONAL"
+    question_type: str = "GENERAL"
+    operator: str = "Commonsense Operator"
+    selected_subsystem: str = ""
+    active_source: str = ""
+    active_tier: str = "GUESS"
+    confidence: float = 0.0
+    candidate_reply: str = ""
+    events: List[Dict[str, Any]] = field(default_factory=list)
+    value_states: Dict[str, Any] = field(default_factory=dict)
+    belief_states: Dict[str, Any] = field(default_factory=dict)
+    contradictions: List[str] = field(default_factory=list)
+    stage_outputs: Dict[str, Any] = field(default_factory=dict)
+    hierarchy_decisions: List[Dict[str, Any]] = field(default_factory=list)
+    rejected_candidates: List[Dict[str, Any]] = field(default_factory=list)
+    final_locked: bool = False
+
+    def propose(
+        self,
+        reply: str,
+        source: str,
+        confidence: float = 0.5,
+        resolver: Any = None,
+        reason: str = "",
+        allow_replace_refusal: bool = False,
+        force_safety: bool = False,
+    ) -> bool:
+        """Propose a candidate response under strict ConflictResolutionHierarchy control."""
+        src = (source or "").strip() or "unknown"
+        if resolver is not None:
+            chal_tier = resolver.tier_for_source(src)
+            chal_rank = resolver.rank_for_tier(chal_tier)
+            cur_rank = resolver.rank_for_tier(self.active_tier)
+        else:
+            chal_tier = "SAFETY_SECURITY" if force_safety else "USER_TEXT"
+            chal_rank = 0 if force_safety else 7
+            cur_rank = 10 if not self.active_source else 7
+
+        if self.final_locked and not force_safety:
+            entry = {
+                "action": "blocked_locked",
+                "current_source": self.active_source,
+                "current_tier": self.active_tier,
+                "challenger_source": src,
+                "challenger_tier": chal_tier,
+                "reason": reason or "turn context is locked",
+            }
+            self.hierarchy_decisions.append(entry)
+            self.rejected_candidates.append({"source": src, "tier": chal_tier, "reason": entry["reason"]})
+            return False
+
+        # Empty slot accepts the first proposal.
+        if not self.active_source or not (self.candidate_reply or "").strip():
+            self.candidate_reply = reply
+            self.active_source = src
+            self.active_tier = chal_tier
+            self.confidence = float(confidence)
+            self.hierarchy_decisions.append({
+                "action": "accepted_initial",
+                "current_source": "",
+                "current_tier": "",
+                "challenger_source": src,
+                "challenger_tier": chal_tier,
+                "reason": reason or "initial candidate",
+            })
+            return True
+
+        # Strict hierarchy upgrade or explicit safety override.
+        if force_safety or chal_rank < cur_rank:
+            prev_src, prev_tier = self.active_source, self.active_tier
+            self.candidate_reply = reply
+            self.active_source = src
+            self.active_tier = chal_tier
+            self.confidence = float(confidence)
+            self.hierarchy_decisions.append({
+                "action": "accepted_override",
+                "current_source": prev_src,
+                "current_tier": prev_tier,
+                "challenger_source": src,
+                "challenger_tier": chal_tier,
+                "reason": reason or "higher tier outranks current candidate",
+            })
+            return True
+
+        # Same-tier replacement or filling a refusal gap from a non-protected tier.
+        is_protected_cur = self.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
+        if (
+            allow_replace_refusal
+            and not is_protected_cur
+            and _is_refusal_text(self.candidate_reply)
+            and not _is_refusal_text(reply)
+        ):
+            prev_src, prev_tier = self.active_source, self.active_tier
+            self.candidate_reply = reply
+            self.active_source = src
+            self.active_tier = chal_tier
+            self.confidence = float(confidence)
+            self.hierarchy_decisions.append({
+                "action": "accepted_fill_refusal",
+                "current_source": prev_src,
+                "current_tier": prev_tier,
+                "challenger_source": src,
+                "challenger_tier": chal_tier,
+                "reason": reason or "filled refusal from non-protected tier",
+            })
+            return True
+
+        # Same-tier strictly higher-confidence replacement when explicitly permitted.
+        if chal_rank == cur_rank and src == self.active_source:
+            self.candidate_reply = reply
+            self.confidence = float(confidence)
+            self.hierarchy_decisions.append({
+                "action": "accepted_same_source_update",
+                "current_source": self.active_source,
+                "current_tier": self.active_tier,
+                "challenger_source": src,
+                "challenger_tier": chal_tier,
+                "reason": reason or "same source updated reply",
+            })
+            return True
+
+        # Blocked: challenger does not outrank current source.
+        if resolver is not None:
+            try:
+                resolver.can_override(self.active_source, src)
+            except Exception:
+                pass
+        entry = {
+            "action": "blocked_lower_tier",
+            "current_source": self.active_source,
+            "current_tier": self.active_tier,
+            "challenger_source": src,
+            "challenger_tier": chal_tier,
+            "reason": reason or f"{chal_tier} cannot override {self.active_tier}",
+        }
+        self.hierarchy_decisions.append(entry)
+        self.rejected_candidates.append({"source": src, "tier": chal_tier, "reason": entry["reason"]})
+        return False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "turn_id": self.turn_id,
+            "lane": self.lane,
+            "question_type": self.question_type,
+            "operator": self.operator,
+            "selected_subsystem": self.selected_subsystem,
+            "active_source": self.active_source,
+            "active_tier": self.active_tier,
+            "confidence": round(float(self.confidence), 3),
+            "events_count": len(self.events),
+            "contradictions_count": len(self.contradictions),
+            "stage_outputs_keys": sorted(self.stage_outputs.keys()),
+            "hierarchy_decisions": list(self.hierarchy_decisions),
+            "rejected_candidates": list(self.rejected_candidates),
+            "final_locked": self.final_locked,
+        }
+
+
 COGNITIVE_FLOW_STAGES: tuple = (
     "UNDERSTANDING",
     "FACT_EXTRACTION",
@@ -772,27 +958,49 @@ class MetaCognitionLayer:
             return {"candidate": candidate, "retried": False, "attempts": 0}
 
         strategies = ("state_transition", "specialist_operator", "concept_rule")
+        resolver = getattr(c, "conflict_resolver", None)
         for attempt, strat in enumerate(strategies[:max_retries], 1):
             alt: Optional[str] = None
+            win_source: str = "MetaReasonerRetry"
+            win_conf: float = 0.75
             if strat == "state_transition" and getattr(c, "state_transition_engine", None) is not None:
                 ste_r = c.state_transition_engine.execute_transitions(user_text)
                 if ste_r and ste_r.get("answer"):
                     alt = ste_r["answer"]
+                    win_source = "StateTransitionEngine"
+                    win_conf = float(ste_r.get("confidence", 0.88) or 0.88)
             elif strat == "specialist_operator" and getattr(c, "question_type_detector", None) is not None:
                 qt = c.question_type_detector.detect(user_text)
                 if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(c, "advanced_math", None) is not None:
                     r = c.advanced_math.solve(user_text)
                     alt = r.get("answer") if r else None
+                    win_source = "AdvancedMathEngine"
+                    win_conf = 0.90
                 elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(c, "commonsense", None) is not None:
                     alt = c.commonsense.reason(user_text)
+                    win_source = "CommonSenseWorldReasoner"
+                    win_conf = 0.82
                 elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(c, "relational_logic", None) is not None:
                     r = c.relational_logic.solve(user_text)
                     alt = r.get("answer") if r else None
+                    win_source = "RelationalLogicEngine"
+                    win_conf = 0.88
             elif strat == "concept_rule" and hasattr(c, "answer_concept_question"):
                 alt = c.answer_concept_question(user_text)
+                win_source = "ConceptKnowledgeCombiner"
+                win_conf = 0.78
 
             if alt and self.meta_check(user_text, alt).get("accepted", False):
-                return {"candidate": alt, "retried": True, "attempts": attempt, "strategy": strat}
+                win_tier = resolver.tier_for_source(win_source) if resolver is not None else "VERIFIED_FACT"
+                return {
+                    "candidate": alt,
+                    "retried": True,
+                    "attempts": attempt,
+                    "strategy": strat,
+                    "source": win_source,
+                    "tier": win_tier,
+                    "confidence": win_conf,
+                }
 
         return {"candidate": candidate, "retried": False, "attempts": min(max_retries, len(strategies))}
 
@@ -1014,24 +1222,44 @@ class CognitiveArchitecture:
         self.subscribe_cognitive_mesh()
         reply = c.prompt_first_pipeline.run(user_text)
         self.cycles_completed += 1
+        ctx = getattr(c, "active_turn_context", None)
         hc = getattr(c, "hybrid_core", None)
         qt = getattr(c, "last_question_type", None)
-        q_name = getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL"
-        active_op = getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator"
+        q_name = (
+            ctx.question_type
+            if ctx is not None and ctx.question_type
+            else (getattr(qt, "question_type", "GENERAL") if qt is not None else "GENERAL")
+        )
+        active_op = (
+            ctx.operator
+            if ctx is not None and ctx.operator
+            else (getattr(qt, "operator", "Commonsense Operator") if qt is not None else "Commonsense Operator")
+        )
         ste = getattr(c, "state_transition_engine", None)
         ste_res = ste.step(user_text, question_type=q_name) if ste is not None else {}
+        if ctx is not None and isinstance(ste_res, dict):
+            ctx.stage_outputs["state_transition"] = ste_res
+            if ste_res.get("events"):
+                ctx.events.extend(ste_res.get("events") or [])
         mcl = getattr(c, "meta_cognition_layer", None)
+        final_conf = float(
+            ctx.confidence
+            if ctx is not None and ctx.confidence > 0.0
+            else (getattr(c, "last_confidence", None) or 0.75)
+        )
         mcl_res = (
             mcl.evaluate(
                 user_text=user_text,
                 reply=reply,
                 question_type=q_name,
                 operator=active_op,
-                confidence=float(getattr(c, "last_confidence", None) or 0.75),
+                confidence=final_conf,
             )
             if mcl is not None
             else {}
         )
+        if ctx is not None and isinstance(mcl_res, dict):
+            ctx.stage_outputs["meta_cognition"] = mcl_res
         ws = getattr(c, "workspace", None)
         bus = getattr(ws, "bus", None) if ws is not None else None
         if bus is not None:
@@ -1042,7 +1270,9 @@ class CognitiveArchitecture:
                     source="cognitive_architecture",
                     payload={
                         "cycle": self.cycles_completed,
-                        "confidence": getattr(c, "last_confidence", None),
+                        "confidence": final_conf,
+                        "active_source": ctx.active_source if ctx is not None else "",
+                        "active_tier": ctx.active_tier if ctx is not None else "",
                         "hybrid_authority": (getattr(hc, "last_synthesis", {}) or {}).get("authority", "NoeticMind.Core"),
                     },
                 )
@@ -1112,6 +1342,7 @@ class CognitiveArchitecture:
             "meta_cognition": mcl_res,
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "stage_flow": self.last_flow_trace,
+            "turn_context": ctx.to_dict() if ctx is not None else None,
             "layers_count": len(COGNITIVE_LAYERS),
             "hybrid_core": getattr(hc, "last_synthesis", {}) if hc is not None else {},
             "mesh_events_handled": self.mesh_events_handled,
