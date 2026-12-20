@@ -507,6 +507,89 @@ class StateTransitionEngine:
             return {"accepted": True, "action": "revised", "id": id_norm, "stats": dict(cur)}
         return {"accepted": False, "action": "contested_kept", "id": id_norm, "kept_value": cur["value"], "stats": dict(cur)}
 
+    def handle_conversational_learning(self, text: str) -> Optional[str]:
+        """Connect normal conversation to learn_action_role() and learn_principle()."""
+        import re
+        raw = (text or "").strip()
+        if not raw:
+            return None
+        low = raw.lower()
+
+        # 1. Teaching or correcting a verb role in plain English:
+        #    "'flurp' means subtract." / "Correction: 'flurp' means add."
+        m_role = re.match(
+            r"^(?P<corr>correction\s*:\s*)?['\"]?(?P<verb>[a-z][a-z_-]{2,25})['\"]?\s+"
+            r"(?:means?|is\s+defined\s+as|refers?\s+to)\s+"
+            r"(?P<meaning>add|adding|gain|acquire|increase|subtract|subtracting|lose|remove|consume|decrease|deduct|move|relocate|transfer)[.!]*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_role:
+            verb = m_role.group("verb").lower()
+            meaning = m_role.group("meaning").lower()
+            is_corr = bool(m_role.group("corr"))
+            if meaning in ("add", "adding", "gain", "acquire", "increase"):
+                target_role = "ACQUIRE"
+            elif meaning in ("move", "relocate"):
+                target_role = "MOVE"
+            elif meaning == "transfer":
+                target_role = "TRANSFER"
+            else:
+                target_role = "LOSE"
+            src = "user_correction" if is_corr else "user_feedback"
+            res = self.learn_action_role(verb, target_role, source=src)
+            if res.get("accepted"):
+                st = res["stats"]
+                verb_act = "Revised" if res["action"] == "revised" else ("Reinforced" if res["action"] == "reinforced" else "Learned")
+                prev_note = f" (previously `{st['previous_role']}`)" if st.get("previous_role") else ""
+                return (
+                    f"**{verb_act} action role:** `{res['lemma']}` → **{res['role']}**{prev_note} "
+                    f"(confidence `{st['confidence']}`, support `{st['support']}`)."
+                )
+            return (
+                f"**Kept existing role:** `{res.get('lemma', verb)}` stays **{res.get('kept_role')}** "
+                f"(conflicting unverified update rejected)."
+            )
+
+        # 2. Teaching a multi-domain principle in plain English:
+        #    "Rule: overheating leads to throttling." / "Principle: X causes Y."
+        m_pr = re.match(
+            r"^(?P<corr>correction\s*:\s*)?(?:remember\s+)?(?P<kind>rule|principle|causal\s+rule|logic\s+rule|strategy)\s*:\s*"
+            r"(?P<k>.+?)\s*(?:->|=>|causes?|leads?\s+to|implies?|means?)\s*(?P<v>.+?)[.!]*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_pr:
+            raw_kind = m_pr.group("kind").lower()
+            kind = "planning_strategy" if "strategy" in raw_kind else ("logic_relation" if "logic" in raw_kind else "causal_rule")
+            src = "user_correction" if m_pr.group("corr") else "user_feedback"
+            res = self.learn_principle(kind, m_pr.group("k").strip(), m_pr.group("v").strip(), source=src)
+            if res.get("accepted"):
+                st = res["stats"]
+                return (
+                    f"**{res['action'].replace('_', ' ').title()} {kind}:** `{st['key']}` → **{st['value']}** "
+                    f"(confidence `{st['confidence']}`, independent sources `{len(st['independent_sources'])}`)."
+                )
+            return f"**Kept existing {kind}:** `{res.get('id')}` stays **{res.get('kept_value')}**."
+
+        # 3. Querying learned principles directly in conversation:
+        #    "What happens if overheating?" / "What principle applies to X?"
+        if "?" in raw and self.learned_principles:
+            m_q = re.search(
+                r"\b(?:what\s+(?:happens?\s+(?:if|with)|does|is\s+the\s+rule\s+for)|which\s+(?:principle|strategy|rule)\s+applies?\s+to)\s+([^?]+?)\s*\?",
+                low,
+            )
+            if m_q:
+                q_key = m_q.group(1).strip().rstrip("?.!")
+                for pid, st in self.learned_principles.items():
+                    if st["key"] == q_key or q_key in st["key"] or st["key"] in q_key:
+                        return (
+                            f"**{st['value']}** — from learned `{st['kind']}` "
+                            f"(`{st['key']}` → `{st['value']}`, confidence `{st['confidence']}`, "
+                            f"independent sources `{len(st['independent_sources'])}`)."
+                        )
+        return None
+
     def save_learned_rules(self, path: str) -> bool:
         """Persist learned verb roles and multi-domain principles to JSON."""
         import json

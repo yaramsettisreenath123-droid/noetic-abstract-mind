@@ -742,6 +742,12 @@ class NoeticMind:
             self._submit_core_response(reply, "object_world_simulation", 0.99)
             return reply
 
+        if getattr(self, "state_transition_engine", None) is not None and hasattr(self.state_transition_engine, "handle_conversational_learning"):
+            learn_reply = self.state_transition_engine.handle_conversational_learning(raw)
+            if learn_reply:
+                self._submit_core_response(learn_reply, "state_transition_engine", 0.94)
+                return learn_reply
+
         if re.match(r"^(?:be\s+concise|keep\s+answers?\s+short|concise\s+style)[.!]*$", lower):
             self.learning_system.improve_responses("concise")
             reply = "Got it — I'll keep my answers concise."
