@@ -499,6 +499,21 @@ class SelfHealingMonitor:
 
         self.failures_detected += 1
         m = self.mind
+        # Automatic error discovery: check whether a learned verb-role rule contributed
+        # to this failure and mark a contradiction against it in the learning ledger.
+        ste_chk = getattr(m, "state_transition_engine", None)
+        ctx_chk = getattr(m, "active_turn_context", None)
+        flagged_rules: List[str] = []
+        if ste_chk is not None and ctx_chk is not None and failure["failure_type"] in ("calculation_mismatch", "premise_contradiction", "logic_contradiction", "state_verification_mismatch"):
+            for sf in getattr(ctx_chk, "semantic_frames", []) or []:
+                lm = (sf.get("verb_lemma") or "").lower()
+                lm_k = lm[:-1] if len(lm) > 3 and lm.endswith("s") and not lm.endswith("ss") else lm
+                if lm_k in getattr(ste_chk, "learned_role_stats", {}):
+                    rs = ste_chk.learned_role_stats[lm_k]
+                    rs["contradictions"] = int(rs.get("contradictions", 0)) + 1
+                    rs["confidence"] = round(max(0.20, float(rs.get("confidence", 0.75)) - 0.20), 3)
+                    rs["status"] = "review_needed"
+                    flagged_rules.append(lm_k)
         # Bounded deterministic recovery strategies — no arbitrary loops, no guessing.
         strategies = ("sanitize_output", "state_transition", "math_engine", "relational_logic")
         attempts = 0

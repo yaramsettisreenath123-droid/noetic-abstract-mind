@@ -434,6 +434,109 @@ class StateTransitionEngine:
     _WN_ROLE_CACHE: Dict[str, str] = {}
     learned_action_roles: Dict[str, str] = {}
     learned_role_stats: Dict[str, Dict[str, Any]] = {}
+    learned_principles: Dict[str, Dict[str, Any]] = {}
+
+    _SOURCE_TRUST: Dict[str, float] = {
+        "verified_outcome": 1.0,
+        "independent_verifier": 1.0,
+        "user_correction": 0.9,
+        "feedback": 0.6,
+        "user_feedback": 0.6,
+        "unverified_user": 0.3,
+    }
+
+    def learn_principle(
+        self,
+        kind: str,
+        key: str,
+        value: str,
+        source: str = "feedback",
+    ) -> Dict[str, Any]:
+        """Evidence-backed learning across logic, causal, abstract, and planning rules.
+
+        Tracks distinct corroborating sources so repeating the same unreliable
+        source never inflates trust or protection.
+        """
+        k_norm = (kind or "").strip().lower()
+        id_norm = f"{k_norm}:{(key or '').strip().lower()}"
+        val_norm = (value or "").strip()
+        src_norm = (source or "unverified_user").strip().lower()
+        trust = self._SOURCE_TRUST.get(src_norm, 0.4)
+        is_verified = trust >= 0.9
+
+        if not k_norm or not key or not val_norm:
+            return {"accepted": False, "reason": "empty_principle_fields"}
+
+        cur = self.learned_principles.get(id_norm)
+        if cur is None:
+            self.learned_principles[id_norm] = {
+                "kind": k_norm,
+                "key": (key or "").strip().lower(),
+                "value": val_norm,
+                "confidence": round(min(0.92, 0.55 + 0.35 * trust), 3),
+                "support": 1,
+                "independent_sources": [src_norm],
+                "contradictions": 0,
+                "status": "active",
+            }
+            return {"accepted": True, "action": "learned_new", "id": id_norm, "stats": dict(self.learned_principles[id_norm])}
+
+        if cur["value"].lower() == val_norm.lower():
+            if src_norm not in cur["independent_sources"]:
+                cur["independent_sources"].append(src_norm)
+                cur["support"] = len(cur["independent_sources"])
+                cur["confidence"] = round(min(0.98, cur["confidence"] + 0.12 * trust), 3)
+                action = "corroborated"
+            else:
+                # Repeating the same source must NOT inflate confidence or support.
+                action = "duplicate_source_ignored"
+            return {"accepted": True, "action": action, "id": id_norm, "stats": dict(cur)}
+
+        cur["contradictions"] += 1
+        if not is_verified and len(cur["independent_sources"]) >= 2 and cur["confidence"] >= 0.80:
+            return {"accepted": False, "action": "rejected_bad_feedback", "id": id_norm, "kept_value": cur["value"], "stats": dict(cur)}
+        if is_verified or cur["contradictions"] >= len(cur["independent_sources"]):
+            prev = cur["value"]
+            cur["value"] = val_norm
+            cur["previous_value"] = prev
+            cur["independent_sources"] = [src_norm]
+            cur["support"] = 1
+            cur["contradictions"] = 0
+            cur["confidence"] = round(min(0.92, 0.55 + 0.35 * trust), 3)
+            cur["status"] = "revised"
+            return {"accepted": True, "action": "revised", "id": id_norm, "stats": dict(cur)}
+        return {"accepted": False, "action": "contested_kept", "id": id_norm, "kept_value": cur["value"], "stats": dict(cur)}
+
+    def save_learned_rules(self, path: str) -> bool:
+        """Persist learned verb roles and multi-domain principles to JSON."""
+        import json
+        try:
+            payload = {
+                "learned_action_roles": dict(self.learned_action_roles),
+                "learned_role_stats": dict(self.learned_role_stats),
+                "learned_principles": dict(self.learned_principles),
+            }
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            return True
+        except Exception:
+            return False
+
+    def load_learned_rules(self, path: str) -> bool:
+        """Load persisted learned rules without overwriting unrelated knowledge."""
+        import json
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            for k, v in (payload.get("learned_action_roles") or {}).items():
+                self.learned_action_roles[k] = v
+                self._WN_ROLE_CACHE[f"{k}:0"] = v
+                self._WN_ROLE_CACHE[f"{k}:1"] = v
+            self.learned_role_stats.update(payload.get("learned_role_stats") or {})
+            self.learned_principles.update(payload.get("learned_principles") or {})
+            return True
+        except Exception:
+            return False
 
     def learn_action_role(self, verb_lemma: str, role: str, source: str = "feedback") -> Dict[str, Any]:
         """Learn or revise a reusable semantic verb-role mapping with evidence tracking.
