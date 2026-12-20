@@ -1402,6 +1402,34 @@ class StateTransitionEngine:
         self.transitions_count += 1
 
         q_low = raw.lower()
+        # Priority: explicit timestamped location events ("At 8 AM ... Warehouse A. At 2 PM ... moves to Warehouse C.")
+        # Track events in chronological order and ignore historical past-tense hearsay reports.
+        if re.search(r"\bwhere\b", q_low) and len(re.findall(r"\bat\s+\d{1,2}\s*(?:am|pm)\b", q_low)) >= 2:
+            ts_events: List[tuple] = []
+            for sent_t in sents:
+                sl_t = sent_t.lower()
+                m_tm = re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", sl_t)
+                if not m_tm:
+                    continue
+                if re.search(r"\b(?:reports?|reported|claims?|claimed|says?|said|earlier)\b", sl_t):
+                    continue
+                hr = int(m_tm.group(1)) % 12 + (12 if m_tm.group(2) == "pm" else 0)
+                m_tl = re.search(r"\b(?:moves?\s+to|moved\s+to|transferred\s+to|placed\s+in|is\s+in|was\s+in|at)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", sent_t)
+                if m_tl:
+                    loc_t = m_tl.group(1).strip().rstrip(".,;!?")
+                    if not re.match(r"^\d{1,2}\s*(?:am|pm)$", loc_t, re.IGNORECASE):
+                        ts_events.append((hr, loc_t))
+            if ts_events:
+                ts_events.sort(key=lambda x: x[0])
+                latest_hr, latest_loc = ts_events[-1]
+                ts_ans = (
+                    f"**{latest_loc}** — it is the latest direct timestamped location "
+                    f"(ignoring earlier historical reports)."
+                )
+                trace.append(f"Answer[timestamped_location]: {ts_ans}")
+                self.last_transition = {"events": events, "semantic_frames": semantic_frames, "answer": ts_ans}
+                return {"answer": ts_ans, "events": events, "operators": ["Commonsense Operator", "Logic Operator"]}
+
         # Priority: when explicit evidence reliability contrasts exist in a location
         # question (verified observation vs later unverified report/message/claim),
         # keep the verified location instead of letting recency override it.

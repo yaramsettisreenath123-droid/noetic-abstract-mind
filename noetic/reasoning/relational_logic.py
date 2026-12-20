@@ -561,7 +561,7 @@ class RelationalLogicEngine:
                     "kind": "transitive_isa",
                     "answer": f"**Yes** — because {' and '.join(steps)}.",
                 }
-            if len(chain) > 1:
+            if len(chain) > 1 and not re.search(r"\bno\s+[a-z][a-z0-9_-]*\s+(?:can|is|are)\b", low):
                 # The premises say what the subject *is*, and the target is not
                 # on that path.  Reporting that honestly is the correct answer:
                 # membership in one category does not imply membership in a
@@ -674,10 +674,14 @@ class RelationalLogicEngine:
             for _m in re.finditer(r"\b(?:all|every|each)\s+([a-z][a-z0-9_-]*)\s+(?:are|is)\s+(?:(?:a|an)\s+)?([a-z][a-z0-9_-]*)\b", low):
                 _adj_nc.setdefault(_sing_nc(_m.group(1)), []).append(_sing_nc(_m.group(2)))
 
-            _neg_can = re.search(r"\bno\s+([a-z][a-z0-9_-]*)\s+can\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\b", low)
-            _q_can = re.search(r"\b(?:can|could)\s+(?:any|a|an|every)\s+([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\s*\?", low)
+            _neg_can = re.search(r"\bno\s+([a-z][a-z0-9_-]*)\s+can\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+){0,5})\b", low)
+            _q_can = re.search(r"\b(?:can|could)\s+(?:(?:any|a|an|every)\s+)?([a-z][a-z0-9_-]*)\s+([a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+){0,5})\s*\?", low)
             if _adj_nc and _neg_can and _q_can and _neg_can.group(2).strip() == _q_can.group(2).strip():
                 _src = _sing_nc(_q_can.group(1))
+                if _src in ("it", "this", "that", "one"):
+                    _m_id = re.search(r"\bis\s+(?:identified\s+as\s+)?(?:a|an)\s+([a-z][a-z0-9_-]*)\b", low)
+                    if _m_id:
+                        _src = _sing_nc(_m_id.group(1))
                 _mid = _sing_nc(_neg_can.group(1))
                 _verb_p = _neg_can.group(2).strip()
                 _seen, _st = {_src}, [_src]
@@ -794,7 +798,7 @@ class RelationalLogicEngine:
                 visited.add(cur)
                 cur = isa_map[cur]
                 chain.append(cur.title())
-            if len(chain) > 1:
+            if len(chain) > 1 and not re.search(r"\bno\s+[a-z][a-z0-9_-]*\s+(?:can|is|are)\b", low):
                 self.solved_count += 1
                 step_lines: List[str] = []
                 facts_used: List[str] = []

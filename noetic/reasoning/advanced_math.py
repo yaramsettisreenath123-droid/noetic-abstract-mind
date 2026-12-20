@@ -138,16 +138,21 @@ class AdvancedMathEngine:
         if not re.search(r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|now|have|final|current|balance|quantity|result|total|usable)\b", low):
             return None
         # Leave hypothetical/future-projection clauses to StateTransitionEngine so
-        # initial vs projected states remain isolated.
-        if re.search(r"\b(?:if|suppose|plan(?:s|ning)?\s+to)\b", low):
+        # initial vs projected states remain isolated — unless the question asks
+        # strictly for the current quantity/balance.
+        asks_current_only = bool(
+            re.search(r"\b(?:current|currently)\b", low)
+            and not re.search(r"\b(?:after\s+the\s+plan|will\s+(?:he|she|it|they)\s+have|both)\b", low)
+        )
+        if re.search(r"\b(?:if|suppose)\b", low) or (re.search(r"\bplan(?:s|ning)?\s+to\b", low) and not asks_current_only):
             return None
         start = re.search(r"\b(?:has|have|contains?|holds?|starts?\s+with|begins?\s+with)\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
         if not start:
             return None
         value = Fraction(start.group(1)); item = start.group(2).rstrip("s")
         tail = low[start.end():]
-        # Ignore future/scheduled/unarrived clauses when computing current balance.
-        tail = re.sub(r"[^.!?;,]*\b(?:schedules?|scheduled|tomorrow|next\s+week|not\s+arrived|have\s+not\s+arrived)\b[^.!?;,]*", "", tail)
+        # Ignore future/scheduled/unarrived/planned clauses when computing current balance.
+        tail = re.sub(r"[^.!?;,]*\b(?:plans?\s+to|planning\s+to|schedules?|scheduled|tomorrow|next\s+week|not\s+arrived|have\s+not\s+arrived)\b[^.!?;,]*", "", tail)
         # Support "discovers/finds N damaged/broken/defective" as a subtraction.
         tail = re.sub(r"\b(?:discovers?|finds?|found)\s+(\d+(?:\.\d+)?)\s+(?:damaged|broken|defective|spoiled|lost|missing)\b", r"loses \1", tail)
         # Support "receives a refund of N" as an inflow addition.
