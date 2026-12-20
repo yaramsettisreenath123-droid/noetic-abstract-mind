@@ -1783,7 +1783,7 @@ class NoeticMind:
             raw,
             re.IGNORECASE,
         )
-        if created_match and not re.match(r"^who\b", lower):
+        if created_match and not re.match(r"^who\b", lower) and "?" not in raw and "\n" not in raw:
             creator = re.sub(r"\s+", " ", created_match.group("creator")).strip(" ,")
             subject = re.sub(r"\s+", " ", created_match.group("subject")).strip(" .")
             if subject.lower() not in ("you", "me", "it", "this", "that"):
