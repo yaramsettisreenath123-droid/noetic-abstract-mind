@@ -428,6 +428,61 @@ class StateTransitionEngine:
             return f"{num_s} {prop_disp}"
         return f"{num_s} {state.unit}"
 
+    def _extract_semantic_event(self, sent: str) -> Optional[Dict[str, str]]:
+        """Extract a wording-independent (actor, role, object, location) frame.
+
+        Uses spaCy dependency parsing when installed so passive/reordered
+        sentences normalize to the same canonical event roles without adding
+        one regex per verb.
+        """
+        text = (sent or "").strip()
+        if not text:
+            return None
+        nlp = getattr(getattr(self._mind, "language", None), "_spacy_nlp", None)
+        if nlp is None:
+            try:
+                import spacy
+                nlp = spacy.load("en_core_web_sm")
+                if getattr(self._mind, "language", None) is not None:
+                    self._mind.language._spacy_nlp = nlp
+            except Exception:
+                return None
+        try:
+            doc = nlp(text)
+            root = next((t for t in doc if t.dep_ == "ROOT"), None)
+            if root is None or root.pos_ not in ("VERB", "AUX"):
+                return None
+            actor = ""
+            obj = ""
+            loc = ""
+            for tok in root.children:
+                if tok.dep_ == "nsubj":
+                    actor = tok.text.lower()
+                elif tok.dep_ in ("nsubjpass", "dobj", "obj"):
+                    obj = tok.text.lower()
+                elif tok.dep_ == "agent":
+                    pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
+                    if pobj is not None:
+                        actor = pobj.text.lower()
+                elif tok.dep_ == "prep":
+                    pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
+                    if pobj is not None and tok.text.lower() in ("in", "into", "inside", "on", "onto", "at", "to", "under", "from"):
+                        loc = pobj.text.lower()
+            lemma = root.lemma_.lower()
+            _role_map = {
+                "move": "MOVE", "put": "MOVE", "place": "MOVE", "shift": "MOVE", "hide": "MOVE", "transfer": "MOVE", "carry": "MOVE", "relocate": "MOVE",
+                "buy": "ACQUIRE", "gain": "ACQUIRE", "receive": "ACQUIRE", "earn": "ACQUIRE", "get": "ACQUIRE", "find": "OBSERVE", "spot": "OBSERVE",
+                "give": "TRANSFER", "donate": "TRANSFER", "send": "TRANSFER", "sell": "LOSE", "spend": "LOSE", "lose": "LOSE", "drop": "LOSE",
+                "believe": "BELIEVE", "assume": "BELIEVE", "think": "BELIEVE", "expect": "BELIEVE",
+                "check": "OBSERVE", "open": "OBSERVE", "scan": "OBSERVE", "see": "OBSERVE", "notice": "OBSERVE", "discover": "OBSERVE",
+            }
+            role = _role_map.get(lemma, lemma.upper())
+            if not (actor or obj or loc):
+                return None
+            return {"role": role, "verb_lemma": lemma, "actor": actor, "object": obj, "location": loc}
+        except Exception:
+            return None
+
     def execute_transitions(self, text: str) -> Optional[Dict[str, Any]]:
         """Parse typed events from text, evolve ValueState/BeliefState step-by-step, and answer."""
         import re
@@ -1397,6 +1452,11 @@ class CognitiveArchitecture:
             "transition_rules": list(TRANSITION_RULES),
             "state_transition": ste_res,
             "meta_cognition": mcl_res,
+            "self_healing": (
+                c.self_healer.stats()
+                if getattr(c, "self_healer", None) is not None and hasattr(c.self_healer, "stats")
+                else None
+            ),
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "reasoning_cycle_steps": list(REASONING_CYCLE_STEPS),
             "reasoning_cycle": list(ctx.reasoning_cycle) if ctx is not None else [],

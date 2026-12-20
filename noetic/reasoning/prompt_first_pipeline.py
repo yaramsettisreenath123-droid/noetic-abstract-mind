@@ -806,6 +806,7 @@ class PromptFirstPipeline:
             and inf.verdict != "BLOCK"
             and not _is_refusal_mem
             and not _is_hyp_mem
+            and "self_healing_unresolved" not in stages
             and ctx.active_tier != "SAFETY_SECURITY"
         )
         if hasattr(mind, "learning_system") and mind.learning_system is not None and ctx.memory_update_allowed:
