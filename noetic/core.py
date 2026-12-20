@@ -905,6 +905,106 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
+        # Offline live clock / date queries.
+        _clk_clean = lower.strip()
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):
+            from datetime import datetime as _dt
+            _now = _dt.now()
+            reply = f"It's **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')})."
+            self._submit_core_response(reply, "local_clock", 0.99)
+            return reply
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", _clk_clean):
+            from datetime import datetime as _dt
+            _now = _dt.now()
+            reply = f"Today is **{_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}**."
+            self._submit_core_response(reply, "local_clock", 0.99)
+            return reply
+
+        # Explicit web search requests: try InternetRetriever if available, otherwise report offline clearly.
+        _search_m = re.match(
+            r"^(?:please\s+)?(?:search(?:\s+the\s+(?:web|internet))?\s+(?:for|about)|google|look\s+up|find\s+(?:info|information)\s+(?:on|about))\s+(.+?)[?.!]*$",
+            raw.strip(),
+            re.IGNORECASE,
+        )
+        if _search_m and "\n" not in raw:
+            _sq = _search_m.group(1).strip(" \"'")
+            if _sq and getattr(self, "internet_retriever", None) is not None:
+                try:
+                    _sr = self.internet_retriever.search_answer_fallback(_sq)
+                except Exception:
+                    _sr = None
+                if _sr and isinstance(_sr, dict) and (_sr.get("answer") or _sr.get("summary") or _sr.get("snippet")):
+                    _txt = str(_sr.get("answer") or _sr.get("summary") or _sr.get("snippet")).strip()
+                    reply = f"**Search result for {_sq}:**\n{_txt}"
+                    self._submit_core_response(reply, "internet_search", 0.78)
+                    return reply
+                if _sr and isinstance(_sr, str) and len(_sr.strip()) > 12:
+                    reply = f"**Search result for {_sq}:**\n{_sr.strip()}"
+                    self._submit_core_response(reply, "internet_search", 0.78)
+                    return reply
+            reply = (
+                f"I couldn't search live web results for **{_sq}** right now because "
+                "I'm running in offline mode without an active web search result. "
+                "If you paste text or teach me facts about it, I can reason over them locally."
+            )
+            self._submit_core_response(reply, "offline_search_notice", 0.9)
+            return reply
+
+        # Normal everyday concept / definition questions ("what is X", "do [you] know what [is] X", "define X")
+        # checked against user memory first, then local WordNet offline definitions.
+        _def_m = re.match(
+            r"^(?:(?:do\s+(?:you\s+)?know|can\s+you\s+(?:tell\s+me|explain))\s+)?(?:what\s+(?:is|are)\s+|what'?s\s+|define\s+)(?:(?:a|an|the)\s+)?([a-z][a-z\s-]{1,36}?)(?:\s+is|\s+are)?[?.!]*$",
+            _clk_clean,
+        ) or re.match(
+            r"^(?:do\s+(?:you\s+)?know|can\s+you\s+tell\s+me)\s+what\s+(?:(?:a|an|the)\s+)?([a-z][a-z\s-]{1,36}?)\s+(?:is|are)[?.!]*$",
+            _clk_clean,
+        )
+        if _def_m and "\n" not in raw and raw.count("?") <= 1:
+            _term = re.sub(r"\s+", " ", _def_m.group(1)).strip()
+            _term_words = _term.split()
+            _blocked_starts = {"my", "your", "our", "his", "her", "their", "its", "this", "that", "time", "date", "day", "capital", "weather", "news", "score", "price"}
+            if (
+                1 <= len(_term_words) <= 2
+                and _term_words[0] not in _blocked_starts
+                and not re.search(r"\b(?:of|in|on|at|for|from|by|with|to|and|or)\b", _term)
+            ):
+                _has_user_fact = False
+                try:
+                    _existing = self.language.dialogue_state.get("attrs", {}) if hasattr(self.language, "dialogue_state") else {}
+                    _has_user_fact = _term in str(_existing).lower()
+                except Exception:
+                    _has_user_fact = False
+                if not _has_user_fact:
+                    _c_ans = self.answer_concept_question(raw) if hasattr(self, "answer_concept_question") else None
+                    if _c_ans:
+                        self._submit_core_response(_c_ans, "concept_definition", 0.88)
+                        return _c_ans
+                    try:
+                        from nltk.corpus import wordnet as _wn
+                        _wn_key = _term.replace(" ", "_").replace("-", "_")
+                        _syns = _wn.synsets(_wn_key, pos=_wn.NOUN) or _wn.synsets(_wn_key)
+                        _defs: List[str] = []
+                        for _s in _syns:
+                            _d = str(_s.definition() or "").strip()
+                            if _d and _d.lower() not in [x.lower() for x in _defs]:
+                                _defs.append(_d)
+                            if len(_defs) >= 2:
+                                break
+                        if _defs:
+                            _label = _term.title()
+                            if len(_defs) == 1:
+                                reply = f"**{_label}:** {_defs[0][0].upper() + _defs[0][1:]}."
+                            else:
+                                reply = (
+                                    f"**{_label}** can mean:\n"
+                                    f"  • {_defs[0][0].upper() + _defs[0][1:]}.\n"
+                                    f"  • {_defs[1][0].upper() + _defs[1][1:]}."
+                                )
+                            self._submit_core_response(reply, "wordnet_definition", 0.85)
+                            return reply
+                    except Exception:
+                        pass
+
         # Single-line multi-question / numbered batch (e.g. 2+ questions or 2+ numbered items on one line):
         # split into independent blocks BEFORE single-question matchers (like all_but_match)
         # can hijack the whole prompt.

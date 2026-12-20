@@ -446,13 +446,30 @@ class NaturalLanguageCortex:
             return self._record_turn(text, self.nlg.small_talk("thanks", None, 0.0))
         if re.match(r"^(?:what\s+(?:can|do)\s+you\s+(?:do|help\s+with)|your\s+capabilities)\b", lower):
             return self._record_turn(text, self.nlg.small_talk("capabilities", None, 0.0))
-        if re.match(r"^what\s+(?:are|is)\s+you\s+doing\b", lower):
-            meta = self.mind.introspect()
-            focus = meta.get("dominant_thought") or "an open exploration with you"
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", lower):
+            from datetime import datetime as _dt
+            _now = _dt.now()
             return self._record_turn(
                 text,
-                f"Right now I'm focused on **{focus}**. I'm offline, so I'm ready to reason "
-                "with whatever you bring me. What would you like to work on?",
+                f"It's **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}).",
+            )
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", lower):
+            from datetime import datetime as _dt
+            _now = _dt.now()
+            return self._record_turn(
+                text,
+                f"Today is **{_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}**.",
+            )
+        if re.match(r"^what\s+(?:are|is)\s+you\s+doing\b", lower):
+            meta = self.mind.introspect()
+            raw_focus = str(meta.get("dominant_thought") or "").strip()
+            # Never leak raw internal classifier labels like "(Likely): [conversational_learning]".
+            clean_focus = re.sub(r"^\(?\s*likely\s*\)?\s*:\s*", "", raw_focus, flags=re.IGNORECASE).strip()
+            if not clean_focus or "[" in clean_focus or "]" in clean_focus or "_" in clean_focus:
+                clean_focus = "staying ready to help you think through questions, logic, math, or facts"
+            return self._record_turn(
+                text,
+                f"Right now I'm **{clean_focus}**. I'm running offline, so I'm ready for whatever you'd like to ask or work on.",
             )
 
         loc_match = re.match(
@@ -989,6 +1006,16 @@ class NaturalLanguageCortex:
         if claim_reply is not None:
             return self._record_turn(raw, claim_reply)
 
+        # A self-contained prompt supplies the premises it asks about
+        # ("All cats are animals. Felix is a cat. Is Felix an animal?").
+        # Reason from the prompt before generic intent handlers, creative
+        # templates, claim recording, or retrieval.  A stale index hit or a
+        # template written for a different scenario can only add noise.
+        if is_self_contained_reasoning(raw):
+            reasoned_first = self._core_reasoning_reply(raw)
+            if reasoned_first is not None:
+                return reasoned_first
+
         intent_reply = self.intent_registry.dispatch(self, raw, lower)
         if intent_reply is not None:
             return intent_reply
@@ -1052,17 +1079,6 @@ class NaturalLanguageCortex:
                 else:
                     reply += "."
                 return self._record_turn(raw, reply)
-
-        # A self-contained prompt supplies the premises it asks about
-        # ("All cats are animals. Felix is a cat. Is Felix an animal?").
-        # Nothing in the index can improve on facts the prompt already gives,
-        # and a hit carried over from an earlier turn would be actively wrong,
-        # so reason from the prompt first.  Only when no engine claims the
-        # turn do we continue to retrieval as before.
-        if is_self_contained_reasoning(raw):
-            reasoned_first = self._core_reasoning_reply(raw)
-            if reasoned_first is not None:
-                return reasoned_first
 
         grounded = self._grounded_qa_reply(raw)
         if grounded is not None:
