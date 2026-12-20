@@ -446,14 +446,14 @@ class NaturalLanguageCortex:
             return self._record_turn(text, self.nlg.small_talk("thanks", None, 0.0))
         if re.match(r"^(?:what\s+(?:can|do)\s+you\s+(?:do|help\s+with)|your\s+capabilities)\b", lower):
             return self._record_turn(text, self.nlg.small_talk("capabilities", None, 0.0))
-        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", lower):
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", lower):
             from datetime import datetime as _dt
             _now = _dt.now()
             return self._record_turn(
                 text,
                 f"It's **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}).",
             )
-        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", lower):
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", lower):
             from datetime import datetime as _dt
             _now = _dt.now()
             return self._record_turn(

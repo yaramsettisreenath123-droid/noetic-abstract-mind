@@ -907,13 +907,13 @@ class NoeticMind:
 
         # Offline live clock / date queries.
         _clk_clean = lower.strip()
-        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):
             from datetime import datetime as _dt
             _now = _dt.now()
             reply = f"It's **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')})."
             self._submit_core_response(reply, "local_clock", 0.99)
             return reply
-        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", _clk_clean):
+        if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", _clk_clean):
             from datetime import datetime as _dt
             _now = _dt.now()
             reply = f"Today is **{_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}**."
