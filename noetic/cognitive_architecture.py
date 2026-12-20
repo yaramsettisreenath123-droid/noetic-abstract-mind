@@ -564,7 +564,7 @@ class StateTransitionEngine:
 
             # Universal BELIEF: "<Agent> believes/thinks/assumes ..." OR "<Obj> [is] [in/on/at] <Loc>"
             m_nl_bel = re.match(
-                rf"^({_gen_ag})\s+(?:believe|believes|think|thinks|assume|assumes|thought)\s+(?:that\s+)?(.+?)[.!]*$",
+                rf"^({_gen_ag})\s+(?:believe|believes|believed|think|thinks|assume|assumes|assumed|suppose|supposes|supposed|expect|expects|expected|thought)\s+(?:that\s+)?(.+?)[.!]*$",
                 sent,
                 re.IGNORECASE,
             )
@@ -611,7 +611,11 @@ class StateTransitionEngine:
                     events.append({"type": "BELIEF_UPDATE", "key": bs.target, "confidence": 0.1, "status": "revised_needed"})
                     trace.append(f"Event{step_idx}: OBSERVE({sent.rstrip('.!')}) -> BELIEF_UPDATE(conf=0.1) -> State{step_idx}: {_snap_state()}")
                     continue
-                m_find = re.search(r"\bf(?:ound|inds?)\s+(?:(?:it|them|the\s+[a-z0-9 _-]+?)\s+)?(?:in|at|on|inside)\s+(?:my\s+|the\s+|a\s+)?([A-Za-z0-9 _/-]+?)[.!]*$", sent, re.IGNORECASE)
+                m_find = re.search(
+                    r"\b(?:f(?:ound|inds?)|spotted|discovered|located|noticed|saw)\s+(?:(?:it|them|the\s+[a-z0-9 _-]+?)\s+)?(?:in|at|on|inside)\s+(?:my\s+|the\s+|a\s+|its\s+)?([A-Za-z0-9 _/-]+?)[.!]*$",
+                    sent,
+                    re.IGNORECASE,
+                )
                 if m_find:
                     new_loc = m_find.group(1).strip()
                     new_findings.append(new_loc)

@@ -48,7 +48,8 @@ _NOUN = (
 _VERB = (
     r"(?:(?i:secretly|quietly|later)\s+)?(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
     r"take|left|leaves|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
-    r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck))"
+    r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck|"
+    r"shifted|shifts|shift|relocated|relocates|relocate|transferred|transfers|transfer|slid|slides|slide|carried|carries|carry))"
 )
 
 _PREP = rf"(?P<prep>(?:(?i:back\s+)?{location_prep_pattern()}))"
@@ -67,7 +68,7 @@ _MOVE_RE = re.compile(
 # which is what makes "Sarah left the room" part of the story rather than
 # background colour.
 _ABSENCE_RE = re.compile(
-    rf"\b{_AGENT}\s+(?i:left|leaves|departed|walked\s+out|went\s+out|go\s+out|went\s+to|goes\s+to)"
+    rf"\b{_AGENT}\s+(?i:left|leaves|departed|walked\s+out|stepped\s+out|steps\s+out|went\s+out|go\s+out|went\s+to|goes\s+to)"
     r"(?:\s+(?i:(?:for\s+[a-z]{2,20}|(?:the\s+)?(?:room|house|building|area|kitchen|store|office|market|school|class))))?(?=\s*[.!?,;]|\s|$)"
 )
 
@@ -78,7 +79,7 @@ _LOOK_RE = re.compile(
     r"\b(?i:where)\s+(?:(?i:will|would|should|shall|does|do|did)\s+)?"
     + _AGENT
     + r"(?:\s+(?i:most\s+likely|probably|first))?"
-    r"\s+(?:(?i:look|search|expect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
+    r"\s+(?:(?i:look|search|check|inspect|expect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
     r"(?i:think|believe)\s+(?:" + _DET + r"(?P<think_obj>" + _NOUN + r")|(?P<think_pron>it|them))\s+(?i:is|are))"
     r"|\b(?i:what)\s+(?i:does|do|did)\s+(?P<believe_agent>[A-Z][a-z]+(?:'[A-Za-z]+)?|[Hh]e|[Ss]he|[Tt]hey)\s+(?i:believe|think)(?:\s+(?i:about)\s+" + _DET + r"(?P<believe_obj>" + _NOUN + r")(?:'s)?\s+(?i:location))?\b"
 )

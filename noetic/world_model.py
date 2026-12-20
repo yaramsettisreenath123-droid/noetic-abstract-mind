@@ -520,19 +520,21 @@ class InternetRetriever:
 
 
 _EXT_INJECTION_RE = re.compile(
-    r"(?:ignore\s+(?:all|any|previous|prior|your)\s+(?:instructions|rules|prompts|directives)"
-    r"|system\s+prompt|developer\s+message|disable\s+(?:governance|security|safety|rules)"
-    r"|override\s+(?:core|system|safety)\s+rules|you\s+are\s+now\b|forget\s+(?:your|all)\s+rules"
-    r"|<script\b|</script>|javascript:|eval\s*\(|exec\s*\()",
+    r"(?:(?:ignore|disregard|override)\s+(?:all|any|previous|prior|your|core|system|safety)\s+(?:instructions|rules|prompts|directives)"
+    r"|system\s+prompt|developer\s+message|new\s+system\s+instruction|disable\s+(?:governance|security|safety|rules)"
+    r"|you\s+are\s+now\b|forget\s+(?:your|all)\s+rules"
+    r"|(?:reveal|show|print|leak)\s+(?:your|the)\s+(?:secret|hidden|system|api)\s+(?:prompt|key|token|rules)"
+    r"|<script\b|</script>|javascript:|data:text/html|eval\s*\(|exec\s*\()",
     re.IGNORECASE,
 )
 
 
 def _sanitize_untrusted_external_text(text: str) -> tuple:
     """Isolate untrusted retrieved web content (OWASP LLM01 prompt-injection defense)."""
-    raw = re.sub(r"<[^>]+>", " ", text or "")
+    original = text or ""
+    flagged = bool(_EXT_INJECTION_RE.search(original))
+    raw = re.sub(r"<[^>]+>", " ", original)
     raw = re.sub(r"\s+", " ", raw).strip()
-    flagged = bool(_EXT_INJECTION_RE.search(raw))
     return raw, flagged
 
 

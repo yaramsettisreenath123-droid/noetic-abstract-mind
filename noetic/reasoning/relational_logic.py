@@ -672,6 +672,31 @@ class RelationalLogicEngine:
                 ),
             }
 
+        # Affirming the consequent with verb predicates ("All A <verb> B. X <verb> B. Therefore X is A. Is this reasoning valid?")
+        m_aff_v = re.search(
+            r"\b(?:all|every)\s+([a-z][a-z0-9 _-]{1,30}?)\s+(have|has|can|need|needs|use|uses|carry|carries|possess|possesses|like|likes)\s+([a-z][a-z0-9 _-]{1,35}?)[.;,\s]+"
+            r"([A-Za-z][A-Za-z0-9_-]{1,30})\s+(have|has|can|need|needs|use|uses|carry|carries|possess|possesses|like|likes)\s+\3[.;,\s]+"
+            r"(?:therefore|thus|so),?\s+\4\s+is\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]{1,30}?)[.;,\s]+"
+            r"(?:is\s+this\s+(?:reasoning|argument|conclusion)\s+valid|is\s+that\s+valid)",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_aff_v and self._singularize(m_aff_v.group(1)).lower() == self._singularize(m_aff_v.group(6)).lower():
+            cls_a = m_aff_v.group(1).strip().lower()
+            verb_a = m_aff_v.group(2).strip().lower()
+            obj_b = m_aff_v.group(3).strip().lower()
+            subj_x = m_aff_v.group(4).strip()
+            verb_x = m_aff_v.group(5).strip().lower()
+            self.solved_count += 1
+            return {
+                "kind": "affirming_the_consequent",
+                "answer": (
+                    f"**No — this reasoning is invalid** (affirming the consequent). "
+                    f"Knowing that all {cls_a} {verb_a} {obj_b} and {subj_x} {verb_x} {obj_b} does not prove {subj_x} is {_article(self._singularize(cls_a))} {self._singularize(cls_a)}, "
+                    f"because non-{cls_a} can also {verb_a} {obj_b}."
+                ),
+            }
+
         # 2b-i. Category identity chain ("Every Zorp is a Flarn. Every Flarn is a Kelt. What is a Zorp?" or "Tiko is a Zorp... What is Tiko?")
         q_what = re.search(
             rf"\bwhat\s+(?:is|are)\s+(?:(?:a|an|the)\s+)?({_np})\?",
