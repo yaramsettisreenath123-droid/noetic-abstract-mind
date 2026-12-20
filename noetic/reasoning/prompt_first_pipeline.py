@@ -320,24 +320,36 @@ class PromptFirstPipeline:
                     allow_replace_refusal=True,
                 )
         else:
-            # Always treat dispatch_user_turn()'s return value as the authoritative
-            # Stage 5 candidate (so combined multi-line/batch responses or refined
-            # handler replies are never overwritten by an internal sub-call).
+            # Treat dispatch_user_turn()'s return value as authoritative for Stage 5
+            # UNLESS a strictly higher-tier core/safety decision already locked ctx.
             stage5_source = mind._last_core_source or selected_sub
             stage5_tier = resolver.tier_for_source(stage5_source) if resolver is not None else "USER_TEXT"
             stage5_conf = float(mind.last_confidence if mind.last_confidence is not None else 0.70)
-            ctx.candidate_reply = candidate
-            ctx.active_source = stage5_source
-            ctx.active_tier = stage5_tier
-            ctx.confidence = stage5_conf
-            ctx.hierarchy_decisions.append({
-                "action": "accepted_stage5_result",
-                "current_source": "",
-                "current_tier": "",
-                "challenger_source": stage5_source,
-                "challenger_tier": stage5_tier,
-                "reason": "dispatch_user_turn authoritative return",
-            })
+            cur_rank = resolver.rank_for_tier(ctx.active_tier) if (resolver is not None and ctx.active_source) else 99
+            s5_rank = resolver.rank_for_tier(stage5_tier) if resolver is not None else 7
+            if ctx.active_source and ctx.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE") and s5_rank > cur_rank:
+                ctx.hierarchy_decisions.append({
+                    "action": "blocked_stage5_bypass",
+                    "current_source": ctx.active_source,
+                    "current_tier": ctx.active_tier,
+                    "challenger_source": stage5_source,
+                    "challenger_tier": stage5_tier,
+                    "reason": "lower-tier Stage 5 return cannot bypass higher-tier core decision",
+                })
+                candidate = ctx.candidate_reply
+            else:
+                ctx.candidate_reply = candidate
+                ctx.active_source = stage5_source
+                ctx.active_tier = stage5_tier
+                ctx.confidence = stage5_conf
+                ctx.hierarchy_decisions.append({
+                    "action": "accepted_stage5_result",
+                    "current_source": "",
+                    "current_tier": "",
+                    "challenger_source": stage5_source,
+                    "challenger_tier": stage5_tier,
+                    "reason": "dispatch_user_turn authoritative return",
+                })
         if ctx.active_source and ctx.active_source not in {
             "NaturalLanguageCortex",
             "ThoughtToAnswerPipeline",
@@ -615,6 +627,14 @@ class PromptFirstPipeline:
                 "calculator",
                 "mechanism_synthesis",
             }
+            and primary_tier not in (
+                "SAFETY_SECURITY",
+                "PROTECTED_CORE",
+                "EXECUTIVE_DIRECTIVE",
+                "VERIFIED_FACT",
+                "CRITIC_AND_SIMULATION",
+                "DATASET",
+            )
             and not is_response_relevant(text, final_out)
         ):
             final_out = (
