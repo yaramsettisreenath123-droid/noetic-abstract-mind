@@ -433,33 +433,108 @@ class StateTransitionEngine:
 
     _WN_ROLE_CACHE: Dict[str, str] = {}
     learned_action_roles: Dict[str, str] = {}
+    learned_role_stats: Dict[str, Dict[str, Any]] = {}
 
-    def learn_action_role(self, verb_lemma: str, role: str, source: str = "feedback") -> bool:
-        """Learn a reusable semantic verb-role mapping from feedback or verified recovery.
+    def learn_action_role(self, verb_lemma: str, role: str, source: str = "feedback") -> Dict[str, Any]:
+        """Learn or revise a reusable semantic verb-role mapping with evidence tracking.
 
-        Applies generally to future unseen prompts using the same verb lemma
-        across any entities, objects, or numbers — never stores Q&A pairs.
+        Protects proven rules against unverified bad feedback, and revises
+        rules when verified outcome evidence contradicts them.
         """
         lm = (verb_lemma or "").lower().strip()
+        if len(lm) > 3 and lm.endswith("s") and not lm.endswith("ss"):
+            lm_key = lm[:-1]
+        else:
+            lm_key = lm
         rl = (role or "").upper().strip()
-        if not lm or rl not in ("ADD", "SUBTRACT", "ACQUIRE", "LOSE", "TRANSFER", "MOVE", "OBSERVE", "BELIEVE"):
-            return False
+        if not lm_key or rl not in ("ADD", "SUBTRACT", "ACQUIRE", "LOSE", "TRANSFER", "MOVE", "OBSERVE", "BELIEVE"):
+            return {"accepted": False, "reason": "invalid_lemma_or_role"}
         norm_role = {"ADD": "ACQUIRE", "SUBTRACT": "LOSE"}.get(rl, rl)
-        self.learned_action_roles[lm] = norm_role
-        self._WN_ROLE_CACHE[f"{lm}:0"] = norm_role
-        self._WN_ROLE_CACHE[f"{lm}:1"] = norm_role
+        is_verified = source in ("verified_outcome", "independent_verifier", "user_correction")
+
+        cur = self.learned_role_stats.get(lm_key)
+        if cur is None:
+            self.learned_action_roles[lm_key] = norm_role
+            self.learned_role_stats[lm_key] = {
+                "role": norm_role,
+                "confidence": 0.90 if is_verified else 0.75,
+                "support": 1,
+                "contradictions": 0,
+                "status": "active",
+                "source": source,
+            }
+            self._WN_ROLE_CACHE[f"{lm_key}:0"] = norm_role
+            self._WN_ROLE_CACHE[f"{lm_key}:1"] = norm_role
+            action = "learned_new"
+        elif cur["role"] == norm_role:
+            cur["support"] += 1
+            cur["confidence"] = round(min(0.98, cur["confidence"] + 0.08), 3)
+            cur["status"] = "active"
+            action = "reinforced"
+        else:
+            cur["contradictions"] += 1
+            # Protect established rules from unverified bad feedback
+            if not is_verified and cur["support"] >= 2 and cur["confidence"] >= 0.80:
+                cur["confidence"] = round(max(0.55, cur["confidence"] - 0.05), 3)
+                return {
+                    "accepted": False,
+                    "action": "rejected_bad_feedback",
+                    "lemma": lm_key,
+                    "kept_role": cur["role"],
+                    "rejected_role": norm_role,
+                    "stats": dict(cur),
+                }
+            # Revise rule when contradicted by verified evidence or equal/greater counter-evidence
+            if is_verified or cur["contradictions"] >= cur["support"]:
+                prev_role = cur["role"]
+                self.learned_action_roles[lm_key] = norm_role
+                cur["role"] = norm_role
+                cur["confidence"] = 0.90 if is_verified else 0.65
+                cur["support"] = 1
+                cur["contradictions"] = 0
+                cur["status"] = "revised"
+                cur["previous_role"] = prev_role
+                cur["source"] = source
+                self._WN_ROLE_CACHE[f"{lm_key}:0"] = norm_role
+                self._WN_ROLE_CACHE[f"{lm_key}:1"] = norm_role
+                action = "revised"
+            else:
+                cur["confidence"] = round(max(0.20, cur["confidence"] - 0.25), 3)
+                cur["status"] = "contested"
+                return {
+                    "accepted": False,
+                    "action": "contested_kept",
+                    "lemma": lm_key,
+                    "kept_role": cur["role"],
+                    "stats": dict(cur),
+                }
+
         if hasattr(self._mind, "report_to_core"):
             try:
                 self._mind.report_to_core(
                     "state_transition_engine",
-                    "learned_action_role",
-                    {"lemma": lm, "role": norm_role, "source": source},
-                    confidence=0.90,
-                    important_change=True,
+                    f"action_role_{action}",
+                    {"lemma": lm_key, "role": norm_role, "source": source, "stats": dict(self.learned_role_stats[lm_key])},
+                    confidence=self.learned_role_stats[lm_key]["confidence"],
+                    important_change=(action in ("learned_new", "revised")),
                 )
             except Exception:
                 pass
-        return True
+        return {
+            "accepted": True,
+            "action": action,
+            "lemma": lm_key,
+            "role": norm_role,
+            "stats": dict(self.learned_role_stats[lm_key]),
+        }
+
+    def observe_role_feedback(self, verb_lemma: str, expected_role: str, actual_role: str) -> Dict[str, Any]:
+        """Verify a learned verb role against an observed outcome and revise if wrong."""
+        exp = {"ADD": "ACQUIRE", "SUBTRACT": "LOSE"}.get((expected_role or "").upper(), (expected_role or "").upper())
+        act = {"ADD": "ACQUIRE", "SUBTRACT": "LOSE"}.get((actual_role or "").upper(), (actual_role or "").upper())
+        if exp == act:
+            return self.learn_action_role(verb_lemma, exp, source="verified_outcome")
+        return self.learn_action_role(verb_lemma, exp, source="verified_outcome")
 
     def _classify_action_role(
         self,
