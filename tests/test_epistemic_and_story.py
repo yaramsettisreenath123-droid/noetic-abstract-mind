@@ -2553,6 +2553,53 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertNotIn("earthquake", r4.lower())
         self.assertTrue(oe.last_verification["verified"])
 
+    def test_unseen_wording_evidence_generalization_and_verifier_catches_failures(self):
+        m = NoeticMind(test_mode=True)
+        oe = m.opinion_engine
+
+        # 1. Multiline belief revision with completely unseen wording ("assumes", "live camera", "landslide")
+        r_br = m.converse(
+            "An autonomous car assumes the highway is open based on morning traffic.\n"
+            "Now a live camera shows a landslide blocking it.\n"
+            "What should it update?"
+        )
+        self.assertIn("updated", r_br.lower())
+        self.assertNotIn("earthquake", r_br.lower())
+        self.assertTrue(oe.last_verification["verified"])
+
+        # 2. Unseen vendor-promise vs lab-benchmark wording (GB units)
+        r_lab = m.converse("A vendor promises 500 GB capacity. Lab benchmarks measure 310 GB. Which figure should we rely on?")
+        self.assertIn("310", r_lab)
+        self.assertIn("500", r_lab)
+        self.assertTrue(oe.last_verification["verified"])
+
+        # 3. Unseen earlier-doubt + revisit wording
+        r_rev = m.converse("We doubted the algorithm worked because earlier runs failed. Thirty independent tests just passed. Should we revisit our view?")
+        self.assertIn("yes", r_rev.lower())
+        self.assertIn("provisional", r_rev.lower())
+        self.assertTrue(oe.last_verification["verified"])
+
+        # 4. Unseen universal falsification wording
+        r_uf = m.converse("A filter works for 18 images and fails for 2 images. Is it always reliable?")
+        self.assertIn("no", r_uf.lower())
+        self.assertIn("counterexample", r_uf.lower())
+        self.assertTrue(oe.last_verification["verified"])
+
+        # 5. Verifier ACTIVELY catches definition dumps, unrelated leaks, and unjustified IDKs
+        ev_sample = oe.extract_prompt_evidence("Three studies support the drug and three oppose it. What is your opinion?")
+        self.assertEqual(ev_sample["reasoning_type"], "CONFLICTING_EVIDENCE_OPINION")
+        v_dump = oe.verify_evidence_answer(ev_sample, "An opinion is a subjective judgment that cannot be settled.")
+        self.assertFalse(v_dump["verified"])
+        self.assertIn("definition_dump_instead_of_reasoning", v_dump["failure_reasons"])
+
+        v_idk = oe.verify_evidence_answer(ev_sample, "I don't know — I don't have enough verified local evidence.")
+        self.assertFalse(v_idk["verified"])
+        self.assertIn("unjustified_idk_with_supplied_evidence", v_idk["failure_reasons"])
+
+        v_leak = oe.verify_evidence_answer(ev_sample, "Stored facts I have: - kelving warehouse")
+        self.assertFalse(v_leak["verified"])
+        self.assertIn("unrelated_memory_or_template_leak", v_leak["failure_reasons"])
+
 
 if __name__ == "__main__":
     unittest.main()

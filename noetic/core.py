@@ -1018,12 +1018,19 @@ class NoeticMind:
                 return reply
 
         # General NAL <frequency, confidence> evidence, reliability, abstention, and belief-revision reasoning.
-        # Runs BEFORE subjective-opinion/dictionary definition fallbacks so prompts are reasoned over, never dumped.
-        if getattr(self, "opinion_engine", None) is not None and "\n" not in raw and len(raw) >= 24:
+        # Runs BEFORE subjective-opinion/dictionary definition fallbacks and supports multiline input.
+        if (
+            getattr(self, "opinion_engine", None) is not None
+            and selected_subsystem not in ("BatchItem", "MultiLineLine")
+            and len(raw) >= 20
+            and not re.match(r"^(?:prove|check\s+entailment|debug\s+code|fix\s+code|review\s+code|explain\s+code|run\s+code|parse\s+code|call\s+tool)\s*:", lower)
+        ):
             _ev_ans = self.opinion_engine.evaluate_evidence_prompt(raw)
             if _ev_ans:
-                self._submit_core_response(_ev_ans, "nars_evidence_reasoner", 0.94)
-                return _ev_ans
+                _ev_ver = self.opinion_engine.last_verification or {}
+                if _ev_ver.get("verified", True):
+                    self._submit_core_response(_ev_ans, "nars_evidence_reasoner", 0.94)
+                    return _ev_ans
 
         # Offline live clock / date queries.
         _clk_clean = lower.strip()
