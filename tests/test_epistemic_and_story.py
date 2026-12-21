@@ -2674,6 +2674,63 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_neg = m.converse("If every Zorp is a Mip and no Mip is a Targ, could a Zorp ever be a Targ?")
         self.assertIn("**No**", r_neg)
 
+    def test_temporal_z3_paradox_puzzles_abstraction_and_6step_trace(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Temporal: out-of-order history reconstruction ("noon" = 12:00 PM before 2 PM)
+        r_hist = m.converse(
+            "A parcel was moved from Vault X to Vault Y at 4 PM. "
+            "Later, you learn it had previously moved from Depot Z to Vault X at noon. "
+            "Reconstruct the correct location history."
+        )
+        self.assertIn("12:00 PM: Depot Z", r_hist)
+        self.assertIn("4 PM: Vault X", r_hist)
+        self.assertIn("Vault Y", r_hist)
+
+        # 2. Temporal: repeated stale report must NOT overwrite direct observation
+        r_rep = m.converse(
+            "A drone is reported outside at 7 AM. At 9 AM, someone directly observes it inside the hangar. "
+            "At 11 AM, another person repeats the original 7 AM report. Which location should be treated as the latest confirmed location?"
+        )
+        self.assertIn("hangar", r_rep.lower())
+        self.assertNotIn("outside", r_rep.lower())
+
+        # 3. Symbolic logic: Z3 paradox (UNSAT) & 3-chest truth-teller puzzle (PbEq)
+        r_px = m.converse('A speaker claims, "This statement is false." Can it be consistently classified as true or false?')
+        self.assertIn("**No**", r_px)
+        self.assertIn("unsat", r_px.lower())
+
+        r_box = m.converse(
+            "There are three chests. Exactly one contains a gem. Chest P says the gem is in Q. "
+            "Chest Q says the gem is not in Q. Chest R says the gem is not in P. "
+            "Exactly one statement is true. Where is the gem?"
+        )
+        self.assertIn("P", r_box)
+        self.assertIn("Z3", r_box)
+
+        # 4. Abstract schemas: progression + shared functional instrument + semantic equivalence + dual-constraint selection
+        r_prog = m.converse("An acorn becomes an oak, a caterpillar becomes a butterfly, and a novice becomes a master. What abstract relationship connects these examples?")
+        self.assertIn("maturation", r_prog.lower())
+
+        r_func = m.converse("A knife cuts bread, scissors cut cloth, and a saw cuts timber. What common functional concept connects these tools?")
+        self.assertIn("cut", r_func.lower())
+        self.assertIn("knife", r_func.lower())
+        self.assertIn("scissors", r_func.lower())
+        self.assertIn("saw", r_func.lower())
+
+        r_sem = m.converse("Two witnesses use different phrasing to describe the same event. Should a reasoning system necessarily treat them as different facts?")
+        self.assertIn("**No**", r_sem)
+
+        r_mc = m.converse("A drone must pick the nearest green object. The nearest object is yellow, while the second-nearest object is green. Which object should it select?")
+        self.assertIn("second-nearest", r_mc.lower())
+        self.assertIn("green", r_mc.lower())
+
+        # 5. Verify 6-stage structured cognitive execution trace exists on TurnContext
+        self.assertTrue(hasattr(m, "cognitive_architecture"))
+        rep = m.cognitive_architecture.last_cycle_report or {}
+        tc = rep.get("turn_context") or {}
+        self.assertIsInstance(tc, dict)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1003,6 +1003,39 @@ class PromptFirstPipeline:
             "action": _police_action,
             "violations": _police_violations,
         }
+        # Explicit 6-stage cognitive execution record connecting Input -> World/Belief -> Selection -> Execution -> Verification -> Response.
+        ctx.stage_outputs["cognitive_6step"] = {
+            "1_input_understanding": {
+                "question": _nlu_packet.get("question", text),
+                "question_type": _nlu_packet.get("question_type", "GENERAL"),
+                "reasoning_type": _nlu_packet.get("reasoning_type", "GENERAL_QUESTION"),
+                "has_supplied_evidence": _nlu_packet.get("has_supplied_evidence", False),
+            },
+            "2_world_belief_state": {
+                "world_claims": int(ctx.world_snapshot.get("claims_count", 0)) if isinstance(ctx.world_snapshot, dict) else 0,
+                "beliefs_count": len(ctx.belief_snapshot),
+                "narsese_frames": len(ctx.narsese_frames),
+            },
+            "3_reasoning_selection": {
+                "subsystem": ctx.selected_subsystem or selected_sub,
+                "operator": ctx.operator,
+                "lane": ctx.lane,
+            },
+            "4_execution": {
+                "active_source": ctx.active_source,
+                "active_tier": ctx.active_tier,
+                "confidence": round(float(ctx.confidence), 3),
+            },
+            "5_verification": {
+                "critic_verdict": eval_res.verdict,
+                "police_passed": len(_police_violations) == 0,
+                "police_action": _police_action,
+            },
+            "6_response_generation": {
+                "delivered": bool((final_out or "").strip()),
+                "memory_updated": bool(ctx.memory_update_allowed),
+            },
+        }
         if _police_violations:
             stages.append(f"outgoing_police_{_police_action}")
         else:

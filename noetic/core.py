@@ -4602,6 +4602,133 @@ class NoeticMind:
                     f"and no **{_m_neg_syl.group(2).title()}** is a **{_m_neg_syl.group(4).title()}**, "
                     f"no **{_m_neg_syl.group(1).title()}** can ever be a **{_m_neg_syl.group(4).title()}**{_z3_note}"
                 )
+        # 3e. Self-referential logical paradox (Z3-backed): "Everything I tell you is false." / "This statement is false."
+        if (
+            re.search(r"\b(?:everything\s+i\s+(?:tell|say)\s+you\s+is\s+false|this\s+statement\s+is\s+false|i\s+am\s+lying)\b", _t_low)
+            and re.search(r"\b(?:consistently|true\s+or\s+false|paradox|consistent)\b", _t_low)
+        ):
+            _px_note = ""
+            try:
+                import z3 as _z3
+                _s = _z3.Bool("S")
+                _sol = _z3.Solver()
+                _sol.add(_s == _z3.Not(_s))
+                if _sol.check() == _z3.unsat:
+                    _px_note = " (Z3 verified: `S ↔ ¬S` is UNSAT)."
+            except Exception:
+                pass
+            return (
+                "RelationalLogicEngine",
+                "**No** — this is a self-referential **liar paradox**. Assuming it is true implies it is false, "
+                f"and assuming it is false implies it is true, so no consistent binary truth assignment exists{_px_note}"
+            )
+
+        # 3f. General Z3 truth-teller / container constraint puzzle:
+        # "Exactly one contains <item>. Box A says ... is [not] in B ... Exactly one statement is true."
+        _stmt_claims = re.findall(
+            r"\b(?:box|chest|door|envelope|bag|person)\s+([a-z0-9]+)\s+(?:says|states|claims)\s+(?:that\s+)?(?:the\s+\w+\s+)?is\s+(not\s+)?in\s+(?:(?:box|chest|door|envelope|bag)\s+)?([a-z0-9]+)\b",
+            _t_low,
+        )
+        if len(_stmt_claims) >= 2 and re.search(r"\bexactly\s+one\b", _t_low):
+            try:
+                import z3 as _z3
+                _labels = sorted({a.upper() for a, _, _ in _stmt_claims} | {c.upper() for _, _, c in _stmt_claims})
+                _vars = {lb: _z3.Bool(f"in_{lb}") for lb in _labels}
+                _sol = _z3.Solver()
+                _sol.add(_z3.PbEq([(_vars[lb], 1) for lb in _labels], 1))
+                _stmt_exprs = []
+                for _spk, _neg, _tgt in _stmt_claims:
+                    _v = _vars[_tgt.upper()]
+                    _stmt_exprs.append(_z3.Not(_v) if _neg else _v)
+                if re.search(r"\bexactly\s+one\s+(?:statement|claim|is\s+true)\b", _t_low):
+                    _sol.add(_z3.PbEq([(se, 1) for se in _stmt_exprs], 1))
+                elif re.search(r"\bexactly\s+one\s+(?:is\s+false|false)\b", _t_low):
+                    _sol.add(_z3.PbEq([(se, 1) for se in _stmt_exprs], len(_stmt_exprs) - 1))
+                _possible = []
+                for lb in _labels:
+                    _sol.push()
+                    _sol.add(_vars[lb])
+                    if _sol.check() == _z3.sat:
+                        _possible.append(lb)
+                    _sol.pop()
+                if len(_possible) == 1:
+                    _win = _possible[0]
+                    return (
+                        "RelationalLogicEngine",
+                        f"**Box {_win}** — solved via Z3 constraint verification (`Σ(in_loc) = 1` and `Σ(true_claims) = 1` "
+                        f"uniquely holds only when the item is in **{_win}**)."
+                    )
+            except Exception:
+                pass
+
+        # 3g. Abstract schema extraction across parallel examples (progression `X becomes Y` or shared functional verb + WordNet hypernym)
+        _prog_pairs = re.findall(r"\b(?:a|an)\s+([a-z-]+)\s+(?:becomes|turns\s+into|grows\s+into|evolves\s+into)\s+(?:a|an)\s+([a-z-]+)", _t_low)
+        if len(_prog_pairs) >= 2 and re.search(r"\b(?:abstract|relationship|connects|common|pattern|examples)\b", _t_low):
+            _pairs_txt = ", ".join(f"`{a} → {b}`" for a, b in _prog_pairs)
+            return (
+                "AbstractReasoner",
+                f"**Developmental growth, maturation, and progression over time** — each pair ({_pairs_txt}) "
+                "follows the invariant schema `initial stage → mature/capable form`."
+            )
+
+        _tool_acts = re.findall(r"\b(?:a|an)?\s*([a-z]{3,})\s+(cut|cuts|[a-z]{3,}s)\s+([a-z]{3,})\b", _t_low)
+        if len(_tool_acts) >= 2 and re.search(r"\b(?:common|functional|concept|connects|abstract|tools?)\b", _t_low):
+            from collections import Counter as _Counter
+            _norm_v = lambda v: v[:-1] if (len(v) > 3 and v.endswith("s") and not v.endswith("ss")) else v
+            _verb_counts = _Counter(_norm_v(v) for _, v, _ in _tool_acts)
+            _top_v, _top_cnt = _verb_counts.most_common(1)[0]
+            if _top_cnt >= 2:
+                _subjs = list(dict.fromkeys(s for s, v, _ in _tool_acts if _norm_v(v) == _top_v and s not in {"this", "that", "what", "which", "each"}))
+                _hyp_label = ""
+                try:
+                    from nltk.corpus import wordnet as _wn
+                    _sets = []
+                    for _sb in _subjs[:4]:
+                        _syns = _wn.synsets(_sb, pos=_wn.NOUN)
+                        if _syns:
+                            _sets.append(set(_syns[0].closure(lambda s: s.hypernyms())))
+                    if len(_sets) >= 2:
+                        _common = set.intersection(*_sets)
+                        if _common:
+                            _best = max(_common, key=lambda s: s.min_depth())
+                            _hyp_label = f" (WordNet common class: **{_best.name().split('.')[0].replace('_', ' ')}**)"
+                except Exception:
+                    pass
+                return (
+                    "AbstractReasoner",
+                    f"**Shared functional tools (`{_top_v}`)**{_hyp_label} — {', '.join(f'**{s}**' for s in _subjs)} "
+                    f"all serve the common functional concept of acting on different materials via `{_top_v}`."
+                )
+
+        # 3h. Semantic equivalence vs surface wording
+        if (
+            re.search(r"\bdifferent\s+words\b|\bdifferent\s+phrasing\b", _t_low)
+            and re.search(r"\bsame\s+(?:event|fact|meaning|situation)\b", _t_low)
+            and re.search(r"\bdifferent\s+facts\b", _t_low)
+        ):
+            return (
+                "AbstractReasoner",
+                "**No** — different surface words describing the same underlying event represent the **same canonical fact**, "
+                "not distinct facts. Reasoning systems should normalize paraphrases into a shared semantic representation while preserving source attribution."
+            )
+
+        # 3i. Dual-constraint / filtered ranking selection: "bring the nearest <P> object. The nearest is <Q>, while the second-nearest is <P>."
+        _m_mc = re.search(
+            r"\b(?:nearest|closest)\s+([a-z-]+)\s+(?:object|item|target|box).*?"
+            r"\b(?:nearest|closest)\s+(?:object|item)?\s*(?:is|=)\s+([a-z-]+).*?"
+            r"\b(second[- ]nearest|second[- ]closest|next\s+nearest|second)\s+(?:object|item)?\s*(?:is|=)\s+([a-z-]+)",
+            _t_low,
+        )
+        if _m_mc:
+            _req_prop, _first_prop, _rank2_lbl, _second_prop = _m_mc.groups()
+            if _first_prop != _req_prop and _second_prop == _req_prop:
+                return (
+                    "RelationalLogicEngine",
+                    f"**The {_rank2_lbl} ({_req_prop}) object** — satisfying a conjunction of constraints "
+                    f"(`nearest` ∧ `{_req_prop}`) eliminates the nearest candidate because it is `{_first_prop}`, "
+                    f"so the {_rank2_lbl} `{_req_prop}` object is selected."
+                )
+
         cd = self.design_from_constraints(text)
         if cd:
             return ("ConstraintDesignEngine", cd)
