@@ -579,13 +579,23 @@ class OpinionEngine:
                         f"Both options are **tied** on expected reliability "
                         f"(`{a}/{b}` = `{pct1:.1f}%`, `{c}/{d}` = `{pct2:.1f}%`)."
                     )
+                if w_pct > l_pct and w_b > l_b:
+                    _why = "It has both a higher success rate and a larger sample size."
+                elif w_pct > l_pct and w_b < l_b:
+                    _why = (
+                        f"It wins on a higher success rate (`{w_pct:.1f}%` vs `{l_pct:.1f}%`), "
+                        f"though the other option has a larger sample size (`{l_b}` vs `{w_b}`) "
+                        f"and slightly higher confidence (`{l_tv.confidence:.2f}` vs `{w_tv.confidence:.2f}`)."
+                    )
+                elif w_pct > l_pct:
+                    _why = "It wins on a higher success rate with an equal sample size."
+                else:
+                    _why = "Larger independent sample size increases evidential confidence."
                 return (
                     f"**{winner.capitalize()} is more reliable** (`{w_a}/{w_b}` = `{w_pct:.1f}%`, "
                     f"confidence `{w_tv.confidence:.2f}`, expectation `{w_tv.expectation():.3f}`) "
                     f"compared to {loser} (`{l_a}/{l_b}` = `{l_pct:.1f}%`, "
-                    f"confidence `{l_tv.confidence:.2f}`, expectation `{l_tv.expectation():.3f}`). "
-                    + ("It has both a higher success rate and a larger sample size." if (w_pct > l_pct and w_b > l_b)
-                       else "Larger independent sample size increases evidential confidence.")
+                    f"confidence `{l_tv.confidence:.2f}`, expectation `{l_tv.expectation():.3f}`). {_why}"
                 )
 
         # 2. Source independence vs duplicated/repeated evidence
