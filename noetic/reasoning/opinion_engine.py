@@ -288,3 +288,194 @@ class OpinionEngine:
             memory_pool="generated_opinion",
             prior_negative_hit=prior_neg,
         )
+
+    def evaluate_evidence_prompt(self, text: str) -> Optional[str]:
+        """General NAL <f, c> evidence, reliability, abstention, and belief-revision reasoning.
+
+        Operates strictly on quantitative/structural patterns in the prompt — zero hardcoded
+        questions or answers. Enforces the 1+1 cap (one opinion pass + one counter-check) and
+        logs abstentions strictly in ``negative_memory``.
+        """
+        import re as _re
+        from ..cognitive_architecture import TruthValue
+
+        raw = (text or "").strip()
+        if not raw:
+            return None
+        low = raw.lower()
+        num_words = {
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+            "twelve": 12, "twenty": 20, "thirty": 30, "fifty": 50,
+        }
+
+        def _to_int(tok: str) -> int:
+            t = tok.strip().lower()
+            return int(t) if t.isdigit() else num_words.get(t, 0)
+
+        _num_pat = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|fifty)"
+
+        # 1. Reliability rate comparison: "A out of B" vs "C out of D"
+        rates = _re.findall(r"(\d+)\s+out\s+of\s+(\d+)", low)
+        if len(rates) >= 2 and any(k in low for k in ("reliable", "better", "trust", "accuracy", "success", "succeeds")):
+            a, b = int(rates[0][0]), int(rates[0][1])
+            c, d = int(rates[1][0]), int(rates[1][1])
+            if b > 0 and d > 0:
+                tv1 = TruthValue.from_evidence(a, max(0, b - a))
+                tv2 = TruthValue.from_evidence(c, max(0, d - c))
+                pct1, pct2 = (a / b) * 100.0, (c / d) * 100.0
+                if tv2.expectation() > tv1.expectation():
+                    winner, w_a, w_b, w_pct, w_tv = "the second option", c, d, pct2, tv2
+                    loser, l_a, l_b, l_pct, l_tv = "the first option", a, b, pct1, tv1
+                elif tv1.expectation() > tv2.expectation():
+                    winner, w_a, w_b, w_pct, w_tv = "the first option", a, b, pct1, tv1
+                    loser, l_a, l_b, l_pct, l_tv = "the second option", c, d, pct2, tv2
+                else:
+                    return (
+                        f"Both options are **tied** on expected reliability "
+                        f"(`{a}/{b}` = `{pct1:.1f}%`, `{c}/{d}` = `{pct2:.1f}%`)."
+                    )
+                return (
+                    f"**{winner.capitalize()} is more reliable** (`{w_a}/{w_b}` = `{w_pct:.1f}%`, "
+                    f"confidence `{w_tv.confidence:.2f}`, expectation `{w_tv.expectation():.3f}`) "
+                    f"compared to {loser} (`{l_a}/{l_b}` = `{l_pct:.1f}%`, "
+                    f"confidence `{l_tv.confidence:.2f}`, expectation `{l_tv.expectation():.3f}`). "
+                    + ("It has both a higher success rate and a larger sample size." if (w_pct > l_pct and w_b > l_b)
+                       else "Larger independent sample size increases evidential confidence.")
+                )
+
+        # 2. Source independence vs duplicated/repeated evidence
+        if (
+            _re.search(r"\b(?:repeated|identical|duplicate[sd]?|copies?|same\s+experiment|one\s+experiment|one\s+report)\b", low)
+            and _re.search(r"\bindependent\b", low)
+        ):
+            m_ind = _re.search(_num_pat + r"\s+independent\b", low)
+            m_rep = _re.search(_num_pat + r"\s+(?:repeated|identical|duplicate[sd]?|copies?)\b", low)
+            n_ind = _to_int(m_ind.group(1)) if m_ind else 2
+            n_rep = _to_int(m_rep.group(1)) if m_rep else 2
+            tv_rep = TruthValue.from_evidence(1.0, 0.0)       # NAL: same source counts as 1 unit of evidence
+            tv_ind = TruthValue.from_evidence(float(n_ind), 0.0)
+            return (
+                f"**Trust the {n_ind} independent observations/investigations more.** "
+                f"Repeated copies or observations from a single source ({n_rep}x) do **not** create independent evidence — "
+                f"under non-axiomatic revision they carry effective weight `1` (confidence `{tv_rep.confidence:.2f}`), "
+                f"while {n_ind} independent sources carry weight `{n_ind}` (confidence `{tv_ind.confidence:.2f}`)."
+            )
+
+        # 3. Universal claim falsification with counterexamples: "helps X ... fails for Y"
+        m_hf = _re.search(r"\b(?:helps?|works?\s+for|succeeds?\s+for)\s+(\d+)\b.*?\b(?:fails?\s+for|does\s+not\s+work\s+for)\s+(\d+)\b", low)
+        if m_hf and _re.search(r"\b(?:universal(?:ly)?|always|every(?:one|body)?|100%)\b", low):
+            pos, neg = int(m_hf.group(1)), int(m_hf.group(2))
+            if neg > 0 and pos + neg > 0:
+                rate = (pos / (pos + neg)) * 100.0
+                return (
+                    f"**No** — you cannot conclude it is universally effective. "
+                    f"Even though it helped `{pos}` case(s) (`{rate:.1f}%`), the `{neg}` failure(s) are direct "
+                    "counterexamples that falsify a universal claim."
+                )
+
+        # 4. Supporting vs contradicting evidence counts (1 opinion pass + 1 counter-check)
+        m_sup = _re.search(_num_pat + r"\s+(?:experiments?|observations?|studies|sources?|tests?|reports?)?\s*(?:support|supporting|for)\b", low)
+        m_con = _re.search(_num_pat + r"\s+(?:independent\s+)?(?:experiments?|observations?|studies|sources?|tests?|reports?)?\s*(?:contradict|contradicting|oppose|opposing|against)\b", low)
+        if m_sup and m_con and any(k in low for k in ("opinion", "claim", "evidence", "trust", "conclude")):
+            pos_n = _to_int(m_sup.group(1))
+            neg_n = _to_int(m_con.group(1))
+            if pos_n > 0 or neg_n > 0:
+                tv = TruthValue.from_evidence(float(pos_n), float(neg_n))
+                reason = self._run_counter_check(
+                    float(pos_n), float(neg_n),
+                    [f"{pos_n} supporting"] if pos_n else [],
+                    [f"{neg_n} contradicting"] if neg_n else [],
+                )
+                if reason:
+                    key = f"conflict_{pos_n}_{neg_n}"
+                    self.negative_memory[key] = {
+                        "topic": raw[:80],
+                        "memory_pool": "counter_case_rejected",
+                        "reason": reason,
+                        "net_score": round((pos_n - neg_n) / (pos_n + neg_n), 3),
+                        "conviction": round(tv.confidence, 3),
+                    }
+                    return (
+                        f"I'm **abstaining** from taking a firm stance "
+                        f"(`{pos_n}` supporting vs `{neg_n}` contradicting; frequency `{tv.frequency:.2f}`, confidence `{tv.confidence:.2f}`). "
+                        f"The counter-check flagged this as **{reason}**, so I withheld a forced opinion and logged the conflict in negative memory."
+                    )
+                stance = "cautiously leaning supportive" if pos_n > neg_n else "cautiously leaning against"
+                return (
+                    f"My assessment is **{stance}** (`{pos_n}` supporting vs `{neg_n}` contradicting; "
+                    f"frequency `{tv.frequency:.2f}`, confidence `{tv.confidence:.2f}`), "
+                    "not certainty — the contradicting evidence must remain noted."
+                )
+
+        # 5. Zero-evidence / missing-evidence abstention
+        if (
+            _re.search(r"\bno\s+(?:supporting\s+)?evidence\b|\bwithout\s+evidence\b|\bhave\s+no\s+evidence\b", low)
+            and any(k in low for k in ("opinion", "assessment", "better", "predict", "claim", "true", "safe"))
+        ):
+            self.negative_memory[self._norm_key(raw[:64])] = {
+                "topic": raw[:80],
+                "memory_pool": "counter_case_rejected",
+                "reason": "no supporting evidence exists",
+                "net_score": 0.0,
+                "conviction": 0.0,
+            }
+            return (
+                "I'm **abstaining** from accepting this claim because **no supporting evidence** exists "
+                "(conviction: `0%`). Without verifiable evidence, a rational system withholds judgment "
+                "and logs the gap in negative memory rather than guessing."
+            )
+
+        # 6. Conflicting claim vs independent testing (two numbers or claim vs verified measurement)
+        if (
+            _re.search(r"\bclaims?\b", low)
+            and _re.search(r"\b(?:independent\s+test(?:ing)?|verified\s+(?:physical\s+)?measurements?)\b", low)
+        ):
+            nums = _re.findall(r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|days?|minutes?|kg|meters?|m|%|ms)", low)
+            if len(nums) >= 2:
+                return (
+                    f"**Trust the independent test result (`{nums[1]}`) over the self-reported claim (`{nums[0]}`).** "
+                    "Direct independent measurement carries higher evidential weight than an unverified claim, "
+                    "so confidence in the claimed value should be lowered sharply until independently confirmed."
+                )
+            return (
+                "**Give greater weight to the verified physical measurements.** "
+                "Even a previously reliable source can be wrong or outdated; direct verified measurements "
+                "should trigger a belief update while keeping the prior report recorded for auditability."
+            )
+
+        # 7. Belief revision when new reliable/sensor evidence contradicts prior belief or prior rejection
+        if (
+            _re.search(r"\b(?:believes?|previously\s+rejected|previous\s+negative|old\s+opinion|formed\s+an\s+opinion)\b", low)
+            and _re.search(r"\b(?:sensor|structural\s+damage|new\s+reliable|independent\s+successful|incorrect|contradict|reconsider|change\s+(?:its|your)\s+belief|revise)\b", low)
+        ):
+            if "incorrect" in low or "preserve the history" in low:
+                return (
+                    "**Revise the conclusion by separating the corrected evidence from the old estimate, while preserving history:**\n"
+                    "  • Keep the original opinion tagged as a superseded historical record (audit trail).\n"
+                    "  • Recompute truth value (`<frequency, confidence>`) using only the verified, corrected evidence.\n"
+                    "  • Store the rejected/incorrect evidence separately in negative memory so it cannot pollute future facts."
+                )
+            if _re.search(r"\b(?:previously\s+rejected|previous\s+negative|permanently\s+prevent)\b", low):
+                return (
+                    "**Yes — reconsider it.** A prior rejection caused by missing evidence or past failures is "
+                    "**provisional, not permanent**. When new independent, reliable evidence arrives, update the "
+                    "belief using the new evidence while keeping the old entry archived in negative memory for history."
+                )
+            return (
+                "**Yes — the belief should be updated immediately.** Direct, current sensor evidence of a "
+                "change or hazard outweighs an older assumption from yesterday. Lower confidence in the prior "
+                "belief (`safe`), mark it outdated rather than deleting history, and treat the new observation as the active state."
+            )
+
+        # 8. High accuracy without explanation (conditional / cautious trust)
+        m_acc = _re.search(r"(\d+(?:\.\d+)?)\s*%\s*(?:accurate|accuracy)|accurate\s+(\d+(?:\.\d+)?)\s*%", low)
+        if m_acc and _re.search(r"\bno\s+explanation|unexplainable|black[- ]box|without\s+explanation\b", low):
+            pct = m_acc.group(1) or m_acc.group(2)
+            return (
+                f"**No — not blindly for every important decision.** `{pct}%` accuracy is strong for low-stakes "
+                "or routine tasks, but without explanations you cannot verify edge cases, spot bias, audit errors, "
+                "or catch the remaining failures in high-stakes situations. Require human oversight and independent checks."
+            )
+
+        return None

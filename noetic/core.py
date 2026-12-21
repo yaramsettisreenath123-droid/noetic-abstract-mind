@@ -1017,6 +1017,14 @@ class NoeticMind:
                 self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
                 return reply
 
+        # General NAL <frequency, confidence> evidence, reliability, abstention, and belief-revision reasoning.
+        # Runs BEFORE subjective-opinion/dictionary definition fallbacks so prompts are reasoned over, never dumped.
+        if getattr(self, "opinion_engine", None) is not None and "\n" not in raw and len(raw) >= 24:
+            _ev_ans = self.opinion_engine.evaluate_evidence_prompt(raw)
+            if _ev_ans:
+                self._submit_core_response(_ev_ans, "nars_evidence_reasoner", 0.94)
+                return _ev_ans
+
         # Offline live clock / date queries.
         _clk_clean = lower.strip()
         if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):
@@ -2269,13 +2277,31 @@ class NoeticMind:
                         dom = (getattr(node, "domain", "") or "").lower()
                         if dom in {"provenance", "epistemic_evidence"}:
                             continue
-                        lbl = str(getattr(node, "label", "") or "")
-                        if any(re.search(rf"\b{re.escape(t)}\b", lbl.lower()) for t in terms):
+                        lbl = str(getattr(node, "label", "") or "").strip()
+                        lbl_low = lbl.lower()
+                        # Never dump polluted prompt/test records as "stored facts".
+                        if (
+                            not lbl
+                            or len(lbl) > 80
+                            or "?" in lbl
+                            or "created by" in lbl_low
+                            or "how many remain" in lbl_low
+                            or "what is the result" in lbl_low
+                        ):
+                            continue
+                        if any(re.search(rf"\b{re.escape(t)}\b", lbl_low) for t in terms):
                             defn = str(getattr(node, "definition", "") or "").strip()
                             entry = f"{lbl}: {defn}" if defn else lbl
                             if entry.lower() not in seen_f:
                                 seen_f.add(entry.lower())
                                 found_facts.append(entry)
+            if re.search(r"\bno\s+(?:supporting\s+)?evidence\b", lower):
+                reply = (
+                    "I'm **abstaining** from forming a positive opinion here because no supporting evidence is available "
+                    "(conviction: `0%`). I logged this as an unverified/insufficient-evidence case in my negative memory instead of guessing."
+                )
+                self._submit_core_response(reply, "opinion_engine_abstain", 0.9)
+                return reply
             if found_facts:
                 reply = (
                     "That's a **subjective** question, so I can't pick a winner or declare one the best.\n\n"

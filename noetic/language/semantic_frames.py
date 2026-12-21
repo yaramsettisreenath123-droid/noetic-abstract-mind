@@ -161,6 +161,8 @@ class SemanticFrameExtractor:
             conf = 0.94
         elif (
             external_disruptions
+            and not re.search(r"\b(?:believes?|belief|change\s+(?:its|their|his|her)\s+belief|revise\s+(?:its|their|the)\s+belief)\b", low)
+            and any(k in low for k in ("route", "delivery", "deliveries", "earthquake", "storm", "flood", "outage", "delay", "shipment", "supply chain"))
             and ("question:" in low or "year 1" in low or "should " in low or "mean " in low or "does this show" in low)
             and not any(k in low for k in ("launch failed", "pilot failed", "what lesson should be stored", "reevaluate"))
         ):
