@@ -111,13 +111,14 @@
     .msg.ai { align-self: flex-start; background: rgba(255,255,255,0.06); border: 1px solid var(--border); }
     .quick-prompts { padding: 7px 10px; display: flex; gap: 6px; overflow-x: auto; border-top: 1px solid var(--border); }
     .qp-btn { white-space: nowrap; background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--cyan); font-size: 0.68rem; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
-    .chat-input-bar { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
-    .chat-input-bar input {
+    .chat-input-bar { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); align-items: flex-end; }
+    .chat-input-bar textarea {
       flex: 1; min-width: 0; background: rgba(255,255,255,0.07); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); outline: none;
+      font-family: inherit; font-size: 0.85rem; line-height: 1.4; resize: vertical; min-height: 36px; max-height: 180px; white-space: pre-wrap;
     }
-    .chat-input-bar input:focus { border-color: var(--cyan); }
+    .chat-input-bar textarea:focus { border-color: var(--cyan); }
     .chat-input-bar button {
-      background: var(--accent); color: white; border: 0; border-radius: 6px; padding: 0 14px; cursor: pointer;
+      background: var(--accent); color: white; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer;
     }
 
     /* Center Canvas: Visual Brain */
@@ -252,7 +253,7 @@
         <button class="qp-btn" onclick="sendQuick('z3: x &gt; 3 and x &lt; 8')">Z3</button>
       </div>
       <form class="chat-input-bar" onsubmit="event.preventDefault(); sendMessage();">
-        <input type="text" id="chatInput" placeholder="Ask, teach, or explore…" aria-label="Message Noetic">
+        <textarea id="chatInput" rows="1" placeholder="Ask, teach, or paste multiline code… (Enter=send, Shift+Enter=newline)" aria-label="Message Noetic"></textarea>
         <button type="submit">Send</button>
       </form>
     </aside>
@@ -674,9 +675,11 @@
 
     async function sendMessage() {
       const input = document.getElementById('chatInput');
-      const text = input.value.trim();
-      if (!text) return;
+      // Preserve internal newlines and leading indentation; only trim empty outer blank lines.
+      const text = input.value.replace(/^\r?\n+|\s+$/g, '');
+      if (!text.trim()) return;
       input.value = '';
+      input.style.height = 'auto';
       input.disabled = true;
       appendMessage(text, 'user');
       try {
@@ -704,6 +707,19 @@
       document.getElementById('chatInput').value = prompt;
       sendMessage();
     }
+
+    // Enter sends, Shift+Enter inserts a newline; auto-grow while keeping pasted indentation/newlines intact.
+    const _chatBoxEl = document.getElementById('chatInput');
+    _chatBoxEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    _chatBoxEl.addEventListener('input', () => {
+      _chatBoxEl.style.height = 'auto';
+      _chatBoxEl.style.height = Math.min(_chatBoxEl.scrollHeight, 180) + 'px';
+    });
 
     // Startup
     loadGraph();
