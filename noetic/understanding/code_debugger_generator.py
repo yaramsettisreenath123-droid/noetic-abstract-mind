@@ -532,9 +532,112 @@ class OfflineCodeDebuggerGenerator:
         m = re.match(r"^```(?:python|py)?\s*\n?(.*?)\n?\s*```$", text, flags=re.IGNORECASE | re.DOTALL)
         return m.group(1).strip() if m else text
 
+    @classmethod
+    def _recover_pasted_code(cls, source_code: str) -> str:
+        """Recover Python code pasted on a single line (collapsed newlines) or with a trailing command word.
+
+        Never alters code that already parses cleanly with ``ast.parse``.
+        """
+        code = cls._strip_code_fence(source_code)
+        if not code:
+            return code
+        try:
+            ast.parse(code)
+            return code
+        except SyntaxError:
+            pass
+
+        def _try_parse(candidate: str) -> bool:
+            try:
+                ast.parse(candidate)
+                return True
+            except SyntaxError:
+                return False
+
+        # 1. Strip a stray trailing command word (e.g. "... debug", "... fix", "... revive", "... run").
+        _trailing_re = re.compile(r"\s+(?:debug|fix|review|revive|run|execute|check|please|now|it)[.!?]*$", re.IGNORECASE)
+        stripped_variants = [code]
+        s1 = _trailing_re.sub("", code).strip()
+        if s1 and s1 != code:
+            if _try_parse(s1):
+                return s1
+            stripped_variants.insert(0, s1)
+
+        # 2. Reconstruct newlines & indentation for single-line collapsed pastes.
+        for var in stripped_variants:
+            if "\n" in var:
+                continue
+            # Split on 2+ spaces while preserving exact run length as an indentation hint.
+            parts = re.split(r"( {2,})", var)
+            chunks: List[Tuple[int, str]] = []
+            pending_spaces = 0
+            for tok in parts:
+                if not tok:
+                    continue
+                if tok.startswith(" "):
+                    pending_spaces = len(tok)
+                else:
+                    # Also break inline `stmt1 print(...)` / `print(...) print(...)` at single space.
+                    sub_stmts = re.split(
+                        r"(?<=[)\]}'\"0-9a-zA-Z_])\s+(?=(?:def|async\s+def|class|return|print|if|elif|else:|for|while|try:|except|finally:|with|import|from|raise|assert|pass)\b)",
+                        tok.strip(),
+                    )
+                    for idx, st in enumerate(sub_stmts):
+                        st = st.strip()
+                        if st:
+                            chunks.append((pending_spaces if idx == 0 else -1, st))
+                    pending_spaces = 0
+
+            # Build indented lines from chunk spacing + colon nesting.
+            out_lines: List[str] = []
+            indent_stack: List[int] = [0]
+            block_expected = False
+            for sp, st in chunks:
+                if block_expected:
+                    # First statement after ':' increases indentation level.
+                    lvl = indent_stack[-1] + 4
+                    indent_stack.append(lvl)
+                    block_expected = False
+                elif sp >= 0 and len(indent_stack) > 1:
+                    # Heuristic dedent based on collapsed space count vs previous indent.
+                    if sp <= 2:
+                        indent_stack = [0]
+                    elif sp < indent_stack[-1]:
+                        target = (sp // 4) * 4
+                        while len(indent_stack) > 1 and indent_stack[-1] > target:
+                            indent_stack.pop()
+                elif sp == -1 and len(indent_stack) > 1:
+                    # Inline statement after a completed `return` / `print` usually returns to top-level.
+                    if st.startswith(("print(", "def ", "class ", "import ", "from ", "assert ")):
+                        indent_stack = [0]
+
+                cur_indent = indent_stack[-1]
+                # `else:` / `elif` / `except` / `finally:` always dedent one level.
+                if re.match(r"^(?:elif\b|else\s*:|except\b|finally\s*:)", st) and len(indent_stack) > 1:
+                    indent_stack.pop()
+                    cur_indent = indent_stack[-1]
+                out_lines.append((" " * cur_indent) + st)
+                if st.rstrip().endswith(":"):
+                    block_expected = True
+
+            candidate = "\n".join(out_lines)
+            if _try_parse(candidate):
+                return candidate
+
+            # Simpler fallback: flat top-level newlines (for sequences like `x = 1 print(x)`).
+            flat = re.sub(
+                r"(?<=[)\]}'\"0-9a-zA-Z_])\s+(?=(?:def|class|return|print|if|for|while|import|from|raise|assert)\b)",
+                "\n",
+                var,
+            )
+            if _try_parse(flat):
+                return flat
+
+        return stripped_variants[0]
+
     def explain_code(self, source_code: str) -> str:
         """Explain code structure, signatures, docstrings, complexity, and risks via AST."""
-        code = self._strip_code_fence(source_code)
+        code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `explain code:` and I will break down its structure, complexity, and risks."
         try:
@@ -596,7 +699,7 @@ class OfflineCodeDebuggerGenerator:
 
     def review_code(self, source_code: str) -> str:
         """Combined deep review: structure explanation + static bug/security audit + sandbox safety check."""
-        code = self._strip_code_fence(source_code)
+        code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `review code:` for a full structure, bug, and security review."
         exp = self.explain_code(code)
@@ -612,7 +715,7 @@ class OfflineCodeDebuggerGenerator:
         return f"{exp}\n\n{dbg}{safety_note}"
 
     def debug_code(self, source_code: str) -> str:
-        code = self._strip_code_fence(source_code)
+        code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `debug code:` and I will inspect it for bugs and fixes."
 
@@ -890,7 +993,7 @@ class OfflineCodeDebuggerGenerator:
 
     def fix_code(self, source_code: str) -> str:
         """Apply safe AST fixes for mutable defaults and bare except clauses."""
-        code = re.sub(r"^```(?:python)?\s*|\s*```$", "", source_code.strip(), flags=re.IGNORECASE).strip()
+        code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `fix code:` and I will apply safe mechanical fixes."
         # Safe mechanical fixes for division-by-len(seq) and binary-search off-by-one loops

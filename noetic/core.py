@@ -931,7 +931,7 @@ class NoeticMind:
                 self._submit_core_response(reply, "ast_code_reviewer", 0.97)
                 return reply
             if _cmd in ("run code", "execute code"):
-                _clean_py = self.code_engine._strip_code_fence(_payload) if hasattr(self.code_engine, "_strip_code_fence") else _payload
+                _clean_py = self.code_engine._recover_pasted_code(_payload) if hasattr(self.code_engine, "_recover_pasted_code") else _payload
                 _sb_res = self.sandbox.run(_clean_py)
                 reply = _sb_res.format_english()
                 self._submit_core_response(reply, "offline_code_sandbox", 0.97)
