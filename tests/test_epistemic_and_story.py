@@ -2457,6 +2457,63 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             self.assertIn("git_status", log_out)
             self.assertIn("replace_text", log_out)
 
+    def test_opinion_counter_check_abstention_and_isolated_pools(self):
+        from noetic.reasoning.opinion_engine import MAX_OPINION_PASSES, MAX_COUNTER_CHECKS
+
+        m = NoeticMind(test_mode=True)
+        oe = m.opinion_engine
+        self.assertEqual(MAX_OPINION_PASSES, 1)
+        self.assertEqual(MAX_COUNTER_CHECKS, 1)
+
+        # 1. Missing concept abstains cleanly & logs strictly in negative_memory (no forced guess)
+        r_miss = oe.form_opinion("unknown_topic_xyz")
+        self.assertTrue(r_miss.abstained)
+        self.assertEqual(r_miss.stance, "Abstained")
+        self.assertEqual(r_miss.passes_used, 1)
+        self.assertEqual(r_miss.counter_checks_used, 1)
+        self.assertEqual(r_miss.memory_pool, "counter_case_rejected")
+        self.assertIn("unknown_topic_xyz", oe.negative_memory)
+        self.assertNotIn("unknown_topic_xyz", oe.opinion_memory)
+
+        # Repeating checks prior negative memory without creating duplicates
+        r_miss2 = oe.form_opinion("unknown_topic_xyz")
+        self.assertTrue(r_miss2.prior_negative_hit)
+        self.assertEqual(len(oe.negative_memory), 1)
+
+        # 2. Nearly tied conflicting evidence abstains instead of forcing a balanced guess
+        m.perceive_concept("debate_x", "Debate X", domain="general")
+        m.perceive_concept("benefit_x", "Efficiency", domain="general")
+        m.perceive_concept("cost_x", "Latency", domain="general")
+        m.memory.lattice.add_edge("debate_x", "benefit_x", "enables", weight=1.0)
+        m.memory.lattice.add_edge("debate_x", "cost_x", "inhibits", weight=1.0)
+        r_tie = oe.form_opinion("debate_x")
+        self.assertTrue(r_tie.abstained)
+        self.assertIn("unresolved conflict", r_tie.counter_reason)
+        self.assertIn("debate_x", oe.negative_memory)
+
+        # 3. Strong unambiguous support survives counter-check & stays in opinion_memory ONLY
+        m.perceive_concept("good_y", "Clean Energy", domain="energy")
+        m.perceive_concept("ben_1", "Stability", domain="energy")
+        m.perceive_concept("ben_2", "Savings", domain="energy")
+        m.memory.lattice.add_edge("good_y", "ben_1", "causes", weight=0.9)
+        m.memory.lattice.add_edge("good_y", "ben_2", "enables", weight=0.9)
+        # Duplicate edge must NOT inflate conviction
+        m.memory.lattice.add_edge("good_y", "ben_1", "causes", weight=0.9)
+        r_ok = oe.form_opinion("good_y")
+        self.assertFalse(r_ok.abstained)
+        self.assertEqual(r_ok.stance, "Strongly Supportive")
+        self.assertEqual(r_ok.memory_pool, "generated_opinion")
+        self.assertIn("good_y", oe.opinion_memory)
+        self.assertNotIn("good_y", oe.negative_memory)
+        self.assertAlmostEqual(r_ok.conviction, 1.8 / 4.0, places=3)
+
+        # Verify pool snapshot tags are strictly separated
+        snap = oe.pool_snapshot()
+        self.assertEqual(snap["opinion_memory_tag"], "generated_opinion")
+        self.assertEqual(snap["negative_memory_tag"], "counter_case_rejected")
+        self.assertEqual(snap["max_opinion_passes"], 1)
+        self.assertEqual(snap["max_counter_checks"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

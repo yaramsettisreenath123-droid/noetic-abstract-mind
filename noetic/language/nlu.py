@@ -451,7 +451,7 @@ class NaturalLanguageCortex:
             _now = _dt.now()
             return self._record_turn(
                 text,
-                f"It's **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}).",
+                f"It's currently **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}).",
             )
         if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", lower):
             from datetime import datetime as _dt
