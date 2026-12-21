@@ -2639,6 +2639,41 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         finally:
             m.dispatch_user_turn = orig_dispatch
 
+    def test_deep_math_temporal_and_z3_logic_fixes(self):
+        m = NoeticMind(test_mode=True)
+
+        # Problem 1: Mathematics connected to Core (rates with intervening words, pp diff, %, work-rate, inverse linear)
+        r_rate = m.converse("Machine A answers 84 questions correctly out of 120. Machine B answers 63 correctly out of 75. Is A more accurate?")
+        self.assertIn("84.0%", r_rate)
+        self.assertIn("70.0%", r_rate)
+        self.assertIn("14.0", r_rate)
+
+        r_pct = m.converse("A retailer increases a price by 20% and then decreases the new price by 20%. Does it return to the original price?")
+        self.assertIn("**No**", r_pct)
+        self.assertIn("-4.00%", r_pct)
+
+        r_work = m.converse("4 printers produce 120 pages in 3 hours. How many pages can 6 printers produce in 2 hours?")
+        self.assertIn("120", r_work)
+
+        r_inv = m.converse("A number is tripled, increased by 6, and then divided by 3. The result is 7. What was the original number?")
+        self.assertIn("**5**", r_inv)
+
+        # Problem 2: Temporal reasoning (weekday intermediate query + planned future move ignored + multi-word room preserved)
+        r_wd = m.converse("A parcel was in Depot A on Monday, moved to Depot B on Wednesday, and returned to Depot A on Friday. Where was it on Thursday?")
+        self.assertIn("Depot B", r_wd)
+
+        r_plan = m.converse("At 3 PM, Nina plans to move the tablet into her office tomorrow. At 4 PM, she leaves the tablet in the living room. Where is the tablet at 4 PM?")
+        self.assertIn("living room", r_plan.lower())
+        self.assertNotIn("office", r_plan.lower())
+
+        # Problem 3: Symbolic logic (Z3-backed implication consistency + negated transitive syllogism)
+        r_imp = m.converse("If a rule states that whenever P occurs, Q must follow, and Q occurs without P, does that violate the rule?")
+        self.assertIn("**No**", r_imp)
+        self.assertIn("satisfiable", r_imp.lower())
+
+        r_neg = m.converse("If every Zorp is a Mip and no Mip is a Targ, could a Zorp ever be a Targ?")
+        self.assertIn("**No**", r_neg)
+
 
 if __name__ == "__main__":
     unittest.main()

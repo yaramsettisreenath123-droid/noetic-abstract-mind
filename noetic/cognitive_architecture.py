@@ -844,11 +844,22 @@ class StateTransitionEngine:
                 m_d = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", sl)
                 m_l = re.search(r"\b(?:stored|placed|moved|transferred|in|at|into)\s+(?:the\s+|a\s+|an\s+)?([a-z]+(?:\s+[a-z0-9]+)?)\b", sl)
                 if m_d and m_l and "report" not in sl and "describes" not in sl:
-                    dn = _days[m_d.group(1)]
-                    # Find last location phrase in sentence
-                    m_loc = re.findall(r"\b(?:in|into|inside|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", s)
-                    if m_loc:
-                        events_t.append((dn, m_loc[-1].strip().rstrip(".,;!?")))
+                    # Extract ALL (location, weekday) pairs when multiple transitions share one sentence.
+                    multi_pairs = list(
+                        re.finditer(
+                            r"\b(?:in|into|inside|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+                            s,
+                            re.IGNORECASE,
+                        )
+                    )
+                    if len(multi_pairs) >= 2:
+                        for mp in multi_pairs:
+                            events_t.append((_days[mp.group(2).lower()], mp.group(1).strip().rstrip(".,;!?")))
+                    else:
+                        dn = _days[m_d.group(1)]
+                        m_loc = re.findall(r"\b(?:in|into|inside|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", s)
+                        if m_loc:
+                            events_t.append((dn, m_loc[-1].strip().rstrip(".,;!?")))
                 # Report clauses describing prior days ("had been in Depot B on Tuesday and Depot C on Wednesday")
                 elif "report" in sl or "explains" in sl or "had been" in sl:
                     for m_rl in re.finditer(r"\b(?:in|at|into)\s+(?:the\s+|a\s+)?([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(?i:(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", s):
@@ -882,17 +893,38 @@ class StateTransitionEngine:
 
         # AM/PM timeline ("8 AM Archive X, 11 AM Archive Y, 2 PM Archive Z. Where at noon, and after 2 PM?")
         if re.search(r"\bwhere\b", low) and len(re.findall(r"\b\d{1,2}\s*(?:am|pm)\b", low)) >= 2:
+            # Exclude planned/future moves and repeated/hearsay reports from completed state transitions.
+            _skip_tm_re = r"\b(?:reports?|reported|repeats?|repeated|claims?|plans?\s+to|will\s+move|going\s+to|scheduled|tomorrow|earlier)\b"
+            _wd_map = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
             t_evs: List[tuple] = []
+            wd_evs: List[tuple] = []
             for s in sents[:-1]:
                 sl = s.lower()
-                m_tm = re.search(r"\b(\d{1,2})\s*(am|pm)\b", sl)
-                if not m_tm or re.search(r"\b(?:reports?|reported|claims?|earlier)\b", sl):
+                if re.search(_skip_tm_re, sl):
                     continue
-                hr = int(m_tm.group(1)) % 12 + (12 if m_tm.group(2) == "pm" else 0)
                 m_loc = re.findall(r"\b(?:in|into|at|to)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+(?:[A-Z0-9][A-Za-z0-9_-]*|room|table|office|drawer|study|closet|shelf|locker|cabinet|garage|kitchen|bedroom|hall|yard|box|bag|desk))?)", s)
                 locs_clean = [x for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x, re.IGNORECASE)]
-                if locs_clean:
-                    t_evs.append((hr, locs_clean[-1].strip().rstrip(".,;!?")))
+                if not locs_clean:
+                    continue
+                loc_val = locs_clean[-1].strip().rstrip(".,;!?")
+                m_tm = re.search(r"\b(\d{1,2})\s*(am|pm)\b", sl)
+                if m_tm:
+                    hr = int(m_tm.group(1)) % 12 + (12 if m_tm.group(2) == "pm" else 0)
+                    t_evs.append((hr, loc_val))
+                else:
+                    # Weekday clause(s) (can contain multiple "in X on Monday, moved to Y on Wednesday")
+                    for m_wd in re.finditer(r"(?:in|into|to|at)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", s, re.IGNORECASE):
+                        wd_evs.append((_wd_map[m_wd.group(2).lower()], m_wd.group(1).strip().rstrip(".,;!?")))
+            if wd_evs and not t_evs:
+                wd_evs.sort(key=lambda x: x[0])
+                q_s = sents[-1].lower()
+                m_qwd = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", q_s)
+                if m_qwd:
+                    q_idx = _wd_map[m_qwd.group(1).lower()]
+                    prior = [loc for d, loc in wd_evs if d <= q_idx]
+                    if prior:
+                        return f"On {m_qwd.group(1).title()}: **{prior[-1]}**."
+                return f"After latest move: **{wd_evs[-1][1]}**."
             if t_evs:
                 t_evs.sort(key=lambda x: x[0])
                 q_s = sents[-1].lower()

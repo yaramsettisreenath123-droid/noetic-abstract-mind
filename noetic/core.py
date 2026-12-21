@@ -4502,6 +4502,106 @@ class NoeticMind:
                     return ("OfflineCalculator", str(_cal))
             except Exception:
                 pass
+        # 3b. General math word-problem solver (percent change, work-rate scaling, reverse linear equation)
+        _t_low = (text or "").lower()
+        # (a) Increase by X% then decrease by X% (or vice versa)
+        _m_pct2 = re.search(r"(?:increase[sd]?|raise[sd]?)\s+.*?(\d+(?:\.\d+)?)\s*%.*?(?:decrease[sd]?|reduce[sd]?|drop[sd]?)\s+.*?(\d+(?:\.\d+)?)\s*%", _t_low)
+        if _m_pct2:
+            _p1, _p2 = float(_m_pct2.group(1)), float(_m_pct2.group(2))
+            _net = (1.0 + _p1 / 100.0) * (1.0 - _p2 / 100.0)
+            _delta = (_net - 1.0) * 100.0
+            if abs(_delta) < 1e-9:
+                return ("AdvancedMathEngine", "**Yes** — it returns to the original value (`0.0%` net change).")
+            return (
+                "AdvancedMathEngine",
+                f"**No** — after `+{_p1:g}%` then `-{_p2:g}%`, the multiplier is `{_net:.4f}` "
+                f"(`{_delta:+.2f}%` net change from the original value), because the decrease applies to the new larger base."
+            )
+        # (b) Constant work-rate scaling: "M1 machines produce K items in H1 hours ... M2 machines ... H2 hours"
+        _m_rate = re.search(
+            r"(\d+(?:\.\d+)?)\s+(?:machines?|workers?|printers?|bots?|pumps?)\s+(?:produce|make|build|process|complete|print)\s+(\d+(?:\.\d+)?)\s+\w+\s+in\s+(\d+(?:\.\d+)?)\s+(hours?|minutes?|days?).*?(\d+(?:\.\d+)?)\s+(?:machines?|workers?|printers?|bots?|pumps?).*?in\s+(\d+(?:\.\d+)?)\s+(hours?|minutes?|days?)",
+            _t_low,
+        )
+        if _m_rate:
+            _m1, _k1, _t1 = float(_m_rate.group(1)), float(_m_rate.group(2)), float(_m_rate.group(3))
+            _m2, _t2 = float(_m_rate.group(5)), float(_m_rate.group(6))
+            if _m1 > 0 and _t1 > 0:
+                _unit_rate = _k1 / (_m1 * _t1)
+                _ans = _unit_rate * _m2 * _t2
+                _ans_s = str(int(_ans)) if abs(_ans - round(_ans)) < 1e-9 else f"{_ans:.2f}"
+                return (
+                    "AdvancedMathEngine",
+                    f"**{_ans_s}** items — each unit produces `{_unit_rate:g}` per { _m_rate.group(4).rstrip('s') }, "
+                    f"so `{_m2:g} × {_t2:g} × {_unit_rate:g} = {_ans_s}`."
+                )
+        # (c) Reverse linear arithmetic: "A number is doubled, increased by B, and then divided by C. The result is R."
+        _m_rev = re.search(
+            r"number\s+is\s+(doubled|tripled|halved).*?(?:increased|added)\s+by\s+(\d+(?:\.\d+)?).*?divided\s+by\s+(\d+(?:\.\d+)?).*?result\s+is\s+(-?\d+(?:\.\d+)?)",
+            _t_low,
+        )
+        if _m_rev:
+            _mul = {"doubled": 2.0, "tripled": 3.0, "halved": 0.5}[_m_rev.group(1)]
+            _add, _div, _res = float(_m_rev.group(2)), float(_m_rev.group(3)), float(_m_rev.group(4))
+            _x = ((_res * _div) - _add) / _mul
+            _x_s = str(int(_x)) if abs(_x - round(_x)) < 1e-9 else f"{_x:.2f}"
+            return (
+                "AdvancedMathEngine",
+                f"**{_x_s}** — solving `({_mul:g}x + {_add:g}) / {_div:g} = {_res:g}` gives `x = {_x_s}`."
+            )
+        # 3c. Symbolic logic implication consistency (Z3-backed): "whenever P ..., Q ... and Q ... without P"
+        _m_imp = re.search(
+            r"\bwhenever\s+([a-z][a-z0-9_]*)\s+[^,.]*,\s*([a-z][a-z0-9_]*)\s+must\s+follow.*?\b\2\b.*?\bwithout\s+\1\b",
+            _t_low,
+        )
+        if _m_imp and ("violate" in _t_low or "contradict" in _t_low):
+            _p_nm, _q_nm = _m_imp.group(1).upper(), _m_imp.group(2).upper()
+            _sat_note = ""
+            try:
+                import z3 as _z3
+                _zp, _zq = _z3.Bool(_p_nm), _z3.Bool(_q_nm)
+                _s = _z3.Solver()
+                _s.add(_z3.Implies(_zp, _zq), _zq, _z3.Not(_zp))
+                if _s.check() == _z3.sat:
+                    _sat_note = " (Z3 verified: `Implies(P, Q) ∧ Q ∧ ¬P` is satisfiable)."
+            except Exception:
+                pass
+            return (
+                "RelationalLogicEngine",
+                f"**No** — it does **not** violate the rule. `{_p_nm} → {_q_nm}` only forbids `{_p_nm}` without `{_q_nm}`; "
+                f"`{_q_nm}` occurring without `{_p_nm}` is logically consistent{_sat_note}"
+            )
+        # 3d. Negative transitive universal syllogism (Z3-backed):
+        # "If every/all A is/are [a] B and no B is/are [a] C, could/can [a] A [ever] be [a] C?"
+        _m_neg_syl = re.search(
+            r"\b(?:if\s+)?(?:every|all|each)\s+([a-z][a-z0-9_-]*)\s+(?:is|are)\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)\s*(?:\.|,|and)\s*no\s+([a-z][a-z0-9_-]*)\s+(?:is|are)\s+(?:a|an)?\s*([a-z][a-z0-9_-]*).*?(?:could|can|is|would|might)\s+(?:a|an|every|any)?\s*([a-z][a-z0-9_-]*)\s+(?:ever\s+)?be\s+(?:a|an)?\s*([a-z][a-z0-9_-]*)",
+            _t_low,
+        )
+        if _m_neg_syl:
+            _a, _b, _b2, _c, _qa, _qc = [_m_neg_syl.group(i).rstrip("s") for i in range(1, 7)]
+            if _b == _b2 and _qa == _a and _qc == _c:
+                _z3_note = ""
+                try:
+                    import z3 as _z3
+                    _x = _z3.Const("x", _z3.DeclareSort("Entity"))
+                    _A = _z3.Function("A", _x.sort(), _z3.BoolSort())
+                    _B = _z3.Function("B", _x.sort(), _z3.BoolSort())
+                    _C = _z3.Function("C", _x.sort(), _z3.BoolSort())
+                    _s = _z3.Solver()
+                    _s.add(
+                        _z3.ForAll([_x], _z3.Implies(_A(_x), _B(_x))),
+                        _z3.ForAll([_x], _z3.Implies(_B(_x), _z3.Not(_C(_x)))),
+                        _z3.Exists([_x], _z3.And(_A(_x), _C(_x))),
+                    )
+                    if _s.check() == _z3.unsat:
+                        _z3_note = " (Z3 verified: `∀x(A→B) ∧ ∀x(B→¬C) ∧ ∃x(A∧C)` is UNSAT)."
+                except Exception:
+                    pass
+                return (
+                    "RelationalLogicEngine",
+                    f"**No** — because every **{_m_neg_syl.group(1).title()}** is a **{_m_neg_syl.group(2).title()}** "
+                    f"and no **{_m_neg_syl.group(2).title()}** is a **{_m_neg_syl.group(4).title()}**, "
+                    f"no **{_m_neg_syl.group(1).title()}** can ever be a **{_m_neg_syl.group(4).title()}**{_z3_note}"
+                )
         cd = self.design_from_constraints(text)
         if cd:
             return ("ConstraintDesignEngine", cd)

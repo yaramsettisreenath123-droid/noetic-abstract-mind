@@ -121,7 +121,11 @@ class OpinionEngine:
                 supporting.append(s)
 
         # Structured quantitative & structural evidence
-        rates = [(int(a), int(b)) for a, b in _re.findall(r"(\d+)\s+out\s+of\s+(\d+)", low) if int(b) > 0]
+        rates = [
+            (int(a), int(b))
+            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?out\s+of\s+(\d+)", low)
+            if int(b) > 0
+        ]
         m_ind = _re.search(num_pat + r"\s+independent\b", low)
         m_rep = _re.search(num_pat + r"\s+(?:repeated|identical|duplicate[sd]?|copies?|same|unverified|second[- ]hand)\b", low)
         n_ind = _to_int(m_ind.group(1)) if m_ind else 0
@@ -185,7 +189,7 @@ class OpinionEngine:
         )
 
         # Classify reasoning type from extracted features (NOT raw keyword hacks)
-        if len(rates) >= 2 and any(k in low for k in ("reliable", "better", "trust", "accuracy", "success", "succeeds", "choose", "prefer")):
+        if len(rates) >= 2 and any(k in low for k in ("reliable", "better", "trust", "accuracy", "accurate", "success", "succeeds", "choose", "prefer", "percentage", "valid", "greater", "correct")):
             rtype = "RELIABILITY_COMPARISON"
         elif has_ind_vs_rep:
             rtype = "SOURCE_INDEPENDENCE"
@@ -568,6 +572,7 @@ class OpinionEngine:
                 tv1 = TruthValue.from_evidence(a, max(0, b - a))
                 tv2 = TruthValue.from_evidence(c, max(0, d - c))
                 pct1, pct2 = (a / b) * 100.0, (c / d) * 100.0
+                diff_pp = abs(pct2 - pct1)
                 if tv2.expectation() > tv1.expectation():
                     winner, w_a, w_b, w_pct, w_tv = "the second option", c, d, pct2, tv2
                     loser, l_a, l_b, l_pct, l_tv = "the first option", a, b, pct1, tv1
@@ -580,15 +585,15 @@ class OpinionEngine:
                         f"(`{a}/{b}` = `{pct1:.1f}%`, `{c}/{d}` = `{pct2:.1f}%`)."
                     )
                 if w_pct > l_pct and w_b > l_b:
-                    _why = "It has both a higher success rate and a larger sample size."
+                    _why = f"It has both a higher success rate (by **`{diff_pp:.1f}` percentage points**) and a larger sample size."
                 elif w_pct > l_pct and w_b < l_b:
                     _why = (
-                        f"It wins on a higher success rate (`{w_pct:.1f}%` vs `{l_pct:.1f}%`), "
-                        f"though the other option has a larger sample size (`{l_b}` vs `{w_b}`) "
-                        f"and slightly higher confidence (`{l_tv.confidence:.2f}` vs `{w_tv.confidence:.2f}`)."
+                        f"It wins on a higher success rate (`{w_pct:.1f}%` vs `{l_pct:.1f}%`, "
+                        f"by **`{diff_pp:.1f}` percentage points**), though the other option has a larger sample size "
+                        f"(`{l_b}` vs `{w_b}`) and slightly higher confidence (`{l_tv.confidence:.2f}` vs `{w_tv.confidence:.2f}`)."
                     )
                 elif w_pct > l_pct:
-                    _why = "It wins on a higher success rate with an equal sample size."
+                    _why = f"It wins on a higher success rate (by **`{diff_pp:.1f}` percentage points**) with an equal sample size."
                 else:
                     _why = "Larger independent sample size increases evidential confidence."
                 return (
