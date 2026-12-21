@@ -2262,17 +2262,23 @@ class NoeticMind:
                                 if claim_txt.lower() not in seen_f:
                                     seen_f.add(claim_txt.lower())
                                     found_facts.append(claim_txt)
-                # 2. Structured user facts in dialogue_state
+                _generic_opinion_terms = {
+                    "better", "worse", "best", "worst", "good", "bad", "new", "old", "existing",
+                    "opinion", "claim", "evidence", "system", "systems", "technology", "technologies",
+                    "form", "unfamiliar", "called", "more", "less", "most", "should", "trust",
+                }
+                _specific_terms = [t for t in terms if t not in _generic_opinion_terms and len(t) >= 3]
+                # 2. Structured user facts in dialogue_state (specific topic nouns only)
                 sfacts = (self.language.dialogue_state.get("structured_facts") or {}) if hasattr(self, "language") else {}
                 for meta in sfacts.values():
-                    if isinstance(meta, dict):
+                    if isinstance(meta, dict) and _specific_terms:
                         disp = str(meta.get("disp", "")).strip()
-                        if disp and any(re.search(rf"\b{re.escape(t)}\b", disp.lower()) for t in terms):
+                        if disp and any(re.search(rf"\b{re.escape(t)}\b", disp.lower()) for t in _specific_terms):
                             if disp.lower() not in seen_f:
                                 seen_f.add(disp.lower())
                                 found_facts.append(disp)
-                # 3. Semantic lattice concepts (non-provenance/evidence)
-                if hasattr(self, "memory") and hasattr(self.memory, "lattice"):
+                # 3. Semantic lattice concepts (non-provenance/evidence, specific topic nouns only)
+                if hasattr(self, "memory") and hasattr(self.memory, "lattice") and _specific_terms:
                     for node in self.memory.lattice.all_nodes():
                         dom = (getattr(node, "domain", "") or "").lower()
                         if dom in {"provenance", "epistemic_evidence"}:
@@ -2289,7 +2295,7 @@ class NoeticMind:
                             or "what is the result" in lbl_low
                         ):
                             continue
-                        if any(re.search(rf"\b{re.escape(t)}\b", lbl_low) for t in terms):
+                        if any(re.search(rf"\b{re.escape(t)}\b", lbl_low) for t in _specific_terms):
                             defn = str(getattr(node, "definition", "") or "").strip()
                             entry = f"{lbl}: {defn}" if defn else lbl
                             if entry.lower() not in seen_f:

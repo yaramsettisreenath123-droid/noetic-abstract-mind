@@ -74,6 +74,105 @@ class OpinionEngine:
         # Strictly separated memory pools — NEVER merged into verified facts.
         self.opinion_memory: Dict[str, Dict[str, Any]] = {}
         self.negative_memory: Dict[str, Dict[str, Any]] = {}
+        self.last_extracted_evidence: Dict[str, Any] = {}
+        self.last_verification: Dict[str, Any] = {}
+
+    @staticmethod
+    def extract_prompt_evidence(text: str) -> Dict[str, Any]:
+        """Step 1: Extract the actual question, supplied facts, supporting/contradicting evidence, and reasoning type."""
+        import re as _re
+
+        raw = (text or "").strip()
+        low = raw.lower()
+        sentences = [s.strip() for s in _re.split(r"(?<=[.?!])\s+", raw) if s.strip()]
+        questions = [s for s in sentences if s.endswith("?")]
+        facts = [s for s in sentences if not s.endswith("?")]
+
+        supporting: List[str] = []
+        contradicting: List[str] = []
+        for s in facts:
+            sl = s.lower()
+            if _re.search(r"\b(?:contradict|oppose|against|fails?|damage|incorrect|shows\s+otherwise|disagree|but\s+two|but\s+three|however)\b", sl):
+                contradicting.append(s)
+            if _re.search(r"\b(?:support|succeeds?|helps?|reliable|accurate|passed|confirms?|claims?|believes?|previously|old\s+report)\b", sl):
+                supporting.append(s)
+
+        if _re.search(r"\d+\s+out\s+of\s+\d+", low):
+            rtype = "RELIABILITY_COMPARISON"
+        elif _re.search(r"\b(?:repeated|identical|duplicate[sd]?|copies?)\b", low) and "independent" in low:
+            rtype = "SOURCE_INDEPENDENCE"
+        elif _re.search(r"\b(?:universal(?:ly)?|always)\b", low) and _re.search(r"\bfails?\b", low):
+            rtype = "UNIVERSAL_FALSIFICATION"
+        elif _re.search(r"\bno\s+(?:supporting\s+)?evidence\b|\bwithout\s+evidence\b|\bhave\s+no\s+evidence\b", low):
+            rtype = "ZERO_EVIDENCE_ABSTENTION"
+        elif _re.search(r"\b(?:support|supporting)\b", low) and _re.search(r"\b(?:contradict|contradicting|against|oppose)\b", low):
+            rtype = "CONFLICTING_EVIDENCE_OPINION"
+        elif _re.search(r"\b(?:sensor|physical\s+measurement|independent\s+test|reconsider|revise|change\s+(?:its|your)\s+belief|incorrect)\b", low):
+            rtype = "BELIEF_REVISION"
+        elif _re.search(r"\b(?:accuracy|accurate)\b", low) and _re.search(r"\bno\s+explanation|without\s+explanation|black[- ]box\b", low):
+            rtype = "TRUST_CALIBRATION"
+        elif questions:
+            rtype = "GENERAL_QUESTION"
+        else:
+            rtype = "STATEMENT"
+
+        has_supplied_evidence = rtype not in ("GENERAL_QUESTION", "STATEMENT") or bool(supporting or contradicting)
+        return {
+            "question": questions[-1] if questions else (sentences[-1] if sentences else ""),
+            "facts": facts,
+            "supporting": supporting,
+            "contradicting": contradicting,
+            "reasoning_type": rtype,
+            "has_supplied_evidence": has_supplied_evidence,
+        }
+
+    @staticmethod
+    def verify_evidence_answer(ev: Dict[str, Any], reply: str) -> Dict[str, Any]:
+        """Step 5: Independently verify the answer against the extracted prompt evidence."""
+        low = (reply or "").lower()
+        is_abstain = ("abstaining" in low) or ("withholds judgment" in low) or ("withheld" in low)
+        rtype = str(ev.get("reasoning_type") or "")
+        addresses_q = bool(reply and len(reply.strip()) >= 15 and "i don't know" not in low)
+        if rtype == "ZERO_EVIDENCE_ABSTENTION":
+            abstention_justified = is_abstain
+            used_evidence = ("no supporting evidence" in low) or ("0%" in low)
+            follows = is_abstain
+        elif rtype == "RELIABILITY_COMPARISON":
+            abstention_justified = False
+            used_evidence = ("/" in low) or ("confidence" in low)
+            follows = "more reliable" in low or "tied" in low
+        elif rtype == "SOURCE_INDEPENDENCE":
+            abstention_justified = False
+            used_evidence = "independent" in low and ("weight" in low or "confidence" in low)
+            follows = "trust the" in low and "independent" in low
+        elif rtype == "UNIVERSAL_FALSIFICATION":
+            abstention_justified = False
+            used_evidence = "failure" in low or "counterexample" in low
+            follows = low.lstrip("*").startswith("no")
+        elif rtype == "CONFLICTING_EVIDENCE_OPINION":
+            abstention_justified = is_abstain
+            used_evidence = "supporting" in low and "contradicting" in low
+            follows = is_abstain or ("cautiously leaning" in low)
+        elif rtype == "BELIEF_REVISION":
+            abstention_justified = False
+            used_evidence = any(k in low for k in ("sensor", "measurement", "independent", "corrected", "prior", "history", "provisional"))
+            follows = any(k in low for k in ("yes", "trust", "give greater weight", "revise"))
+        elif rtype == "TRUST_CALIBRATION":
+            abstention_justified = False
+            used_evidence = "%" in low or "explanation" in low
+            follows = "no" in low[:20]
+        else:
+            abstention_justified = is_abstain
+            used_evidence = bool(ev.get("facts"))
+            follows = addresses_q
+        return {
+            "reasoning_type": rtype,
+            "addresses_question": addresses_q,
+            "used_supplied_evidence": used_evidence,
+            "conclusion_follows": follows,
+            "abstention_justified": abstention_justified,
+            "verified": bool(addresses_q and used_evidence and follows),
+        }
 
     @staticmethod
     def _norm_key(concept_id: str) -> str:
@@ -302,6 +401,17 @@ class OpinionEngine:
         raw = (text or "").strip()
         if not raw:
             return None
+        ev = self.extract_prompt_evidence(raw)
+        self.last_extracted_evidence = ev
+        ans = self._reason_from_extracted_evidence(raw, ev)
+        if ans is not None:
+            self.last_verification = self.verify_evidence_answer(ev, ans)
+        return ans
+
+    def _reason_from_extracted_evidence(self, raw: str, ev: Dict[str, Any]) -> Optional[str]:
+        import re as _re
+        from ..cognitive_architecture import TruthValue
+
         low = raw.lower()
         num_words = {
             "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,

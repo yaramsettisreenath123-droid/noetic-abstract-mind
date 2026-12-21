@@ -2514,6 +2514,45 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(snap["max_opinion_passes"], 1)
         self.assertEqual(snap["max_counter_checks"], 1)
 
+    def test_five_step_evidence_pipeline_and_independent_verifier(self):
+        m = NoeticMind(test_mode=True)
+        oe = m.opinion_engine
+
+        # Seed unrelated polluted warehouse fact to prove isolation
+        m.perceive_concept("wh_noise", "warehouse operation called kelving removes boxes created by newly", domain="general")
+
+        # 1. Reliability comparison: extracted evidence -> Core -> NAL math -> independent verifier
+        r1 = m.converse("A pump succeeds in 8 out of 10 runs. Another succeeds in 92 out of 100 runs. Which is more reliable?")
+        self.assertIn("second option", r1.lower())
+        self.assertNotIn("kelving", r1.lower())
+        self.assertEqual(oe.last_extracted_evidence["reasoning_type"], "RELIABILITY_COMPARISON")
+        self.assertTrue(oe.last_extracted_evidence["has_supplied_evidence"])
+        self.assertTrue(oe.last_verification["verified"])
+        self.assertTrue(oe.last_verification["addresses_question"])
+        self.assertTrue(oe.last_verification["used_supplied_evidence"])
+        self.assertTrue(oe.last_verification["conclusion_follows"])
+
+        # 2. Zero-evidence abstention verified independently + zero warehouse leakage
+        r2 = m.converse("Is a brand new system called SolarCore better than existing systems? You have no evidence about it. Form your opinion.")
+        self.assertIn("abstaining", r2.lower())
+        self.assertNotIn("kelving", r2.lower())
+        self.assertEqual(oe.last_extracted_evidence["reasoning_type"], "ZERO_EVIDENCE_ABSTENTION")
+        self.assertTrue(oe.last_verification["verified"])
+        self.assertTrue(oe.last_verification["abstention_justified"])
+
+        # 3. Tied conflicting evidence abstains and logs to negative_memory
+        r3 = m.converse("A device has 4 supporting tests and 4 contradicting tests. What opinion should you form?")
+        self.assertIn("abstaining", r3.lower())
+        self.assertEqual(oe.last_extracted_evidence["reasoning_type"], "CONFLICTING_EVIDENCE_OPINION")
+        self.assertTrue(oe.last_verification["verified"])
+        self.assertTrue(oe.last_verification["abstention_justified"])
+
+        # 4. Belief revision from sensor evidence (no exogenous earthquake hijack)
+        r4 = m.converse("A drone believes a runway is clear because it checked yesterday. Today, a sensor reports structural damage. Should the drone change its belief?")
+        self.assertIn("yes", r4.lower())
+        self.assertNotIn("earthquake", r4.lower())
+        self.assertTrue(oe.last_verification["verified"])
+
 
 if __name__ == "__main__":
     unittest.main()
