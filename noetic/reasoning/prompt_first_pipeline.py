@@ -307,7 +307,42 @@ class PromptFirstPipeline:
                 stages.append("abstract_thinking")
             except Exception:
                 pass
-        # Stage 5: Single Unified Pipeline (Core Dispatch -> NaturalLanguageCortex -> Reasoning/Retrieval Fallback)
+        # Stage 4b: NLU Understanding FIRST -> emit canonical packet into TurnContext BEFORE Core decides.
+        _nlu_packet: Dict[str, Any] = {
+            "raw_text": text,
+            "lane": sec.lane,
+            "frame_type": getattr(f0, "frame_type", "GENERAL_QUERY"),
+            "question_type": getattr(qtype_res, "question_type", "GENERAL"),
+            "operator": getattr(qtype_res, "operator", "Commonsense Operator"),
+            "recommended_subsystem": selected_sub,
+            "has_supplied_evidence": False,
+            "reasoning_type": "GENERAL_QUESTION",
+            "question": text,
+            "facts": [],
+            "supporting": [],
+            "contradicting": [],
+        }
+        _oe_nlu = getattr(mind, "opinion_engine", None)
+        if _oe_nlu is not None and hasattr(_oe_nlu, "extract_prompt_evidence"):
+            try:
+                _pev_nlu = _oe_nlu.extract_prompt_evidence(text)
+                _nlu_packet.update(
+                    {
+                        "has_supplied_evidence": bool(_pev_nlu.get("has_supplied_evidence")),
+                        "reasoning_type": str(_pev_nlu.get("reasoning_type") or "GENERAL_QUESTION"),
+                        "question": str(_pev_nlu.get("question") or text),
+                        "facts": list(_pev_nlu.get("facts") or []),
+                        "supporting": list(_pev_nlu.get("supporting") or []),
+                        "contradicting": list(_pev_nlu.get("contradicting") or []),
+                    }
+                )
+            except Exception:
+                pass
+        ctx.stage_outputs["nlu_packet"] = _nlu_packet
+        mind.last_nlu_packet = _nlu_packet
+        stages.append("nlu_understanding")
+
+        # Stage 5: Core Reasoning THROUGH the NLU packet -> NaturalLanguageCortex fallback -> Answer.
         if mind.active_task_model.get("status") == "active":
             mind.active_task_model["turn_age"] = int(mind.active_task_model.get("turn_age", 0)) + 1
         mind.cognitive_critic.observe_user_input(text)
