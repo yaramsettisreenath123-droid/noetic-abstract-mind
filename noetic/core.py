@@ -1018,10 +1018,11 @@ class NoeticMind:
                 return reply
 
         # General NAL <frequency, confidence> evidence, reliability, abstention, and belief-revision reasoning.
-        # Runs BEFORE subjective-opinion/dictionary definition fallbacks and supports multiline input.
+        # Runs on single prompts and individual batch items, NEVER swallowing a whole multi-question numbered batch.
+        _is_numbered_batch = len(re.findall(r"(?m)^\s*\d+[.)]\s+", raw)) >= 2
         if (
             getattr(self, "opinion_engine", None) is not None
-            and selected_subsystem not in ("BatchItem", "MultiLineLine")
+            and not _is_numbered_batch
             and len(raw) >= 20
             and not re.match(r"^(?:prove|check\s+entailment|debug\s+code|fix\s+code|review\s+code|explain\s+code|run\s+code|parse\s+code|call\s+tool)\s*:", lower)
         ):
