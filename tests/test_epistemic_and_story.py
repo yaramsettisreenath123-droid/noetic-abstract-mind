@@ -2600,6 +2600,45 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertFalse(v_leak["verified"])
         self.assertIn("unrelated_memory_or_template_leak", v_leak["failure_reasons"])
 
+    def test_outgoing_response_police_blocks_bad_outputs(self):
+        m = NoeticMind(test_mode=True)
+
+        # Normal clean turn passes police with action="allow"
+        m.converse("What is 2 + 2?")
+        stages = (m.pipeline_trace() or {}).get("stages_executed", [])
+        self.assertIn("outgoing_police_allow", stages)
+
+        # Fault-inject a bad subsystem output (definition dump + polluted leak) directly from dispatch_user_turn
+        orig_dispatch = m.dispatch_user_turn
+        try:
+            # 1. Definition dump on supplied-evidence prompt is intercepted & repaired
+            m.dispatch_user_turn = lambda *a, **kw: "An opinion is a subjective judgment that cannot be settled."
+            out1 = m.converse("Three experiments support the claim and three contradict it. What is your opinion?")
+            self.assertNotIn("subjective judgment", out1.lower())
+            self.assertIn("abstaining", out1.lower())
+            self.assertIn("outgoing_police_intercepted", (m.pipeline_trace() or {}).get("stages_executed", []))
+
+            # 2. Polluted stored-facts dump is blocked (by Core relevance gate or exit police)
+            m.dispatch_user_turn = lambda *a, **kw: "**Stored facts I have:**\n- kelving created by newly"
+            out2 = m.converse("Tell me about widgets.")
+            self.assertNotIn("kelving", out2.lower())
+            self.assertTrue("abstaining" in out2.lower() or "i don't know" in out2.lower(), out2)
+
+            # 3. Unprompted earthquake template hijack is intercepted
+            m.dispatch_user_turn = lambda *a, **kw: "The delay was caused by a major earthquake damaging a key bridge."
+            out3 = m.converse("A robot believes a bridge is safe. Today a sensor reports structural damage. Should it change its belief?")
+            self.assertNotIn("earthquake", out3.lower())
+            self.assertIn("updated", out3.lower())
+
+            # 4. Internal classifier tag leak never reaches user (stripped by clean_final_output or exit police)
+            m.dispatch_user_turn = lambda *a, **kw: "Right now I'm focused on **(Likely): [conversational_learning]**."
+            out4 = m.converse("Status check please.")
+            self.assertNotIn("[conversational_learning]", out4)
+            _st4 = (m.pipeline_trace() or {}).get("stages_executed", [])
+            self.assertTrue(any(s.startswith("outgoing_police_") for s in _st4), _st4)
+        finally:
+            m.dispatch_user_turn = orig_dispatch
+
 
 if __name__ == "__main__":
     unittest.main()

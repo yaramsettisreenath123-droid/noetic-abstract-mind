@@ -915,6 +915,62 @@ class PromptFirstPipeline:
             final_out = mind.response_generator.adapt_to_user_style(final_out, style=u_style)
         if hasattr(mind, "verbalizer") and hasattr(mind.verbalizer, "clean_final_output"):
             final_out = mind.verbalizer.clean_final_output(final_out)
+
+        # Final Outgoing Response Police: single mandatory checkpoint before ANY reply reaches the user.
+        _police_violations: List[str] = []
+        _police_action = "allow"
+        if ctx.active_tier != "SAFETY_SECURITY" and final_out:
+            _out_low = final_out.lower()
+            # Policy 1: Never leak raw internal classifier labels like "(Likely): [conversational_learning]".
+            if re.search(r"\(likely\)\s*:\s*\[[^\]]+\]", _out_low):
+                final_out = re.sub(r"\*\*\(Likely\):\s*\[[^\]]+\]\*\*|\(Likely\):\s*\[[^\]]+\]", "active reasoning", final_out, flags=re.IGNORECASE)
+                _police_violations.append("internal_classifier_tag_leak")
+                _police_action = "sanitized"
+                _out_low = final_out.lower()
+            # Policy 2: Never dump polluted stored facts ("created by", raw questions) to the user.
+            if "stored facts i have:" in _out_low and any(m in _out_low for m in ("created by", "how many remain", "what is the result", "what is a you doing")):
+                final_out = "I'm abstaining here because I don't have clean, relevant evidence to support a conclusion."
+                _police_violations.append("polluted_memory_dump")
+                _police_action = "intercepted"
+                _out_low = final_out.lower()
+            # Policy 3: Never ship the unprompted earthquake/bridge template hijack.
+            if "earthquake damaging a key bridge" in _out_low and "earthquake" not in (text or "").lower():
+                _oe = getattr(mind, "opinion_engine", None)
+                _repaired = _oe.evaluate_evidence_prompt(text) if _oe is not None else None
+                final_out = _repaired or "I intercepted an unrelated template response and am abstaining rather than guessing."
+                _police_violations.append("unrelated_earthquake_template_hijack")
+                _police_action = "intercepted"
+                _out_low = final_out.lower()
+            # Policy 4: Verify supplied-evidence turns — block definition dumps & unjustified IDKs.
+            _oe = getattr(mind, "opinion_engine", None)
+            if _oe is not None and hasattr(_oe, "extract_prompt_evidence") and hasattr(_oe, "verify_evidence_answer"):
+                _pev = _oe.extract_prompt_evidence(text)
+                if _pev.get("has_supplied_evidence"):
+                    _pver = _oe.verify_evidence_answer(_pev, final_out)
+                    if _pver.get("is_definition_dump") or _pver.get("is_leak") or "unjustified_idk_with_supplied_evidence" in (_pver.get("failure_reasons") or []):
+                        _repaired = _oe.evaluate_evidence_prompt(text)
+                        if _repaired:
+                            final_out = _repaired
+                            _police_action = "intercepted"
+                        else:
+                            final_out = "I withheld an unverified answer because it did not properly use the supplied evidence."
+                            _police_action = "intercepted"
+                        _police_violations.extend(_pver.get("failure_reasons") or ["evidence_policy_failed"])
+            # Policy 5: Never ship empty or whitespace-only replies.
+            if not (final_out or "").strip():
+                final_out = "I don't know — I couldn't produce a verified answer for that request."
+                _police_violations.append("empty_response")
+                _police_action = "intercepted"
+        ctx.stage_outputs["outgoing_police"] = {
+            "passed": len(_police_violations) == 0,
+            "action": _police_action,
+            "violations": _police_violations,
+        }
+        if _police_violations:
+            stages.append(f"outgoing_police_{_police_action}")
+        else:
+            stages.append("outgoing_police_allow")
+
         if getattr(mind, "task_context_path", None):
             mind.save_active_context(mind.task_context_path)
 
