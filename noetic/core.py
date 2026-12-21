@@ -4458,7 +4458,44 @@ class NoeticMind:
         return rep.to_dict()
 
     def reason_from_prompt_fallback(self, text: str) -> Optional[Tuple[str, str]]:
-        """Control-system recovery: when retrieval fails, try independent prompt-based reasoning engines."""
+        """Control-system recovery: when retrieval fails, try ALL independent prompt-based reasoning engines."""
+        # 1. NAL evidence, reliability, abstention, and belief-revision reasoning (core-level)
+        if getattr(self, "opinion_engine", None) is not None and hasattr(self.opinion_engine, "evaluate_evidence_prompt"):
+            try:
+                _ev = self.opinion_engine.evaluate_evidence_prompt(text)
+                if _ev and (self.opinion_engine.last_verification or {}).get("verified", True):
+                    return ("NarsEvidenceReasoner", _ev)
+            except Exception:
+                pass
+        # 2. Theory of mind / false belief
+        if hasattr(self, "false_belief") and self.false_belief is not None:
+            try:
+                _fb = self.false_belief.answer_if_applicable(text) if hasattr(self.false_belief, "answer_if_applicable") else None
+                if _fb:
+                    return ("FalseBeliefReasoner", _fb)
+            except Exception:
+                pass
+        # 3. Advanced math / multi-step arithmetic / offline calculator
+        if hasattr(self, "advanced_math") and self.advanced_math is not None:
+            try:
+                _am = self.advanced_math.solve(text) if hasattr(self.advanced_math, "solve") else None
+                if _am:
+                    return ("AdvancedMathEngine", str(_am))
+            except Exception:
+                pass
+        if hasattr(self, "calculator") and self.calculator is not None:
+            try:
+                _cal = None
+                for _fn_name in ("try_calculate", "evaluate", "solve", "calculate"):
+                    _fn = getattr(self.calculator, _fn_name, None)
+                    if callable(_fn):
+                        _cal = _fn(text)
+                        if _cal:
+                            break
+                if _cal:
+                    return ("OfflineCalculator", str(_cal))
+            except Exception:
+                pass
         cd = self.design_from_constraints(text)
         if cd:
             return ("ConstraintDesignEngine", cd)
