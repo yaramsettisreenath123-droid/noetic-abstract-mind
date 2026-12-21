@@ -905,6 +905,38 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
+        # Direct Core routing for advanced offline coding, debugging, review, and sandbox execution.
+        _code_cmd_m = re.match(
+            r"^(debug\s+code|find\s+bugs|fix\s+code|auto\s+fix|explain\s+code|analyze\s+code|review\s+code|run\s+code|execute\s+code)\s*:\s*(.*)$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if _code_cmd_m:
+            _cmd = re.sub(r"\s+", " ", _code_cmd_m.group(1).lower()).strip()
+            _payload = _code_cmd_m.group(2).strip()
+            if _cmd in ("debug code", "find bugs"):
+                reply = self.code_engine.debug_code(_payload)
+                self._submit_core_response(reply, "ast_code_debugger", 0.97)
+                return reply
+            if _cmd in ("fix code", "auto fix"):
+                reply = self.code_engine.fix_code(_payload)
+                self._submit_core_response(reply, "ast_code_fixer", 0.96)
+                return reply
+            if _cmd == "explain code":
+                reply = self.code_engine.explain_code(_payload)
+                self._submit_core_response(reply, "ast_code_explainer", 0.97)
+                return reply
+            if _cmd in ("review code", "analyze code"):
+                reply = self.code_engine.review_code(_payload)
+                self._submit_core_response(reply, "ast_code_reviewer", 0.97)
+                return reply
+            if _cmd in ("run code", "execute code"):
+                _clean_py = self.code_engine._strip_code_fence(_payload) if hasattr(self.code_engine, "_strip_code_fence") else _payload
+                _sb_res = self.sandbox.run(_clean_py)
+                reply = _sb_res.format_english()
+                self._submit_core_response(reply, "offline_code_sandbox", 0.97)
+                return reply
+
         # Offline live clock / date queries.
         _clk_clean = lower.strip()
         if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):

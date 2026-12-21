@@ -38,6 +38,13 @@ class SandboxResult:
         return f"🧪 **Sandbox Execution Failed:**\n```text\n{err}\n```"
 
 
+_BLOCKED_ATTRS: Set[str] = {
+    "__subclasses__", "__bases__", "__mro__", "__globals__",
+    "__builtins__", "__code__", "__closure__", "__dict__",
+    "__import__", "__class__",
+}
+
+
 class OfflineCodeSandbox:
     """AST-guarded, timeout-enforced subprocess sandbox for Python snippets."""
 
@@ -62,9 +69,18 @@ class OfflineCodeSandbox:
                     if root in _BLOCKED_MODULES:
                         return f"Blocked import from `{root}` inside sandbox."
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                if node.func.id in ("eval", "exec", "__import__", "open"):
+                if node.func.id in ("eval", "exec", "__import__", "open", "compile", "getattr", "setattr", "delattr", "globals", "locals", "vars"):
                     return f"Blocked builtin `{node.func.id}()` inside sandbox."
+            elif isinstance(node, ast.Attribute) and node.attr in _BLOCKED_ATTRS:
+                return f"Blocked attribute access `{node.attr}` inside sandbox."
         return ""
+
+    def run_with_tests(self, code: str, test_code: str = "") -> SandboxResult:
+        """Execute ``code`` optionally followed by assertion-based ``test_code`` in isolation."""
+        combined = code.strip()
+        if test_code.strip():
+            combined = f"{combined}\n\n# --- Verification Tests ---\n{test_code.strip()}\n"
+        return self.run(combined)
 
     def run(self, code: str) -> SandboxResult:
         cleaned = code.strip()

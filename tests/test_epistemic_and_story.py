@@ -2191,6 +2191,91 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("security gate refusal", inj)
         self.assertTrue(isinstance(trace, dict))
 
+    def test_advanced_coder_debugger_reviewer_and_sandbox(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Deep static debugger catches security, async, OOP, loop mutation, unused import, shadowing, and typo hints
+        buggy = (
+            "import math\n"
+            "import time\n"
+            "import subprocess\n"
+            "list = [1, 2, 3]\n"
+            "api_key = 'supersecretvalue123'\n"
+            "class Worker:\n"
+            "    def __init__(self):\n"
+            "        return 1\n"
+            "    def bad_method():\n"
+            "        pass\n"
+            "async def fetch():\n"
+            "    time.sleep(1)\n"
+            "def process(items, *, cache=set()):\n"
+            "    unused_val = 42\n"
+            "    if items == None:\n"
+            "        return eval('1+1')\n"
+            "    subprocess.run('ls', shell=True)\n"
+            "    for x in items:\n"
+            "        items.remove(x)\n"
+            "    try:\n"
+            "        return itms\n"
+            "    except Exception:\n"
+            "        pass\n"
+        )
+        dbg = m.converse(f"debug code:\n```python\n{buggy}\n```").lower()
+        for expected in (
+            "unused import `math`",
+            "shadows python builtin `list`",
+            "hardcoded secret",
+            "missing `self`",
+            "__init__",
+            "time.sleep()",
+            "mutable default",
+            "unused local variable `unused_val`",
+            "is none",
+            "eval()",
+            "shell=true",
+            "mutating `items`",
+            "did you mean `items`",
+            "silently swallowed",
+        ):
+            self.assertIn(expected, dbg, f"Missing {expected!r} in:\n{dbg}")
+
+        # 2. Auto-fixer applies safe AST fixes and emits unified diff
+        fix_in = (
+            "def add(x, buf=[]):\n"
+            "    try:\n"
+            "        if x == None:\n"
+            "            return buf\n"
+            "        buf.append(x)\n"
+            "        return buf\n"
+            "    except:\n"
+            "        return []\n"
+        )
+        fixed = m.converse(f"fix code:\n{fix_in}")
+        self.assertIn("buf=None", fixed)
+        self.assertIn("is None", fixed)
+        self.assertIn("except Exception:", fixed)
+        self.assertIn("--- before.py", fixed)
+        self.assertIn("+++ after.py", fixed)
+
+        # 3. Explain & review code through Core
+        rev = m.converse("review code:\ndef greet(name):\n    \"\"\"Say hi.\"\"\"\n    return f'hi {name}'\n")
+        self.assertIn("Code Analysis", rev)
+        self.assertIn("def greet(name)", rev)
+        self.assertIn("complexity=1", rev)
+        self.assertIn("Passed AST isolation checks", rev)
+
+        # 4. Sandbox runs safe code, runs tests, and blocks dunder escapes
+        run_ok = m.converse("run code:\nprint(6 * 7)")
+        self.assertIn("42", run_ok)
+        run_blk = m.converse("run code:\nprint(().__class__.__subclasses__())")
+        self.assertIn("Sandbox Blocked", run_blk)
+        sb_t = m.sandbox.run_with_tests(
+            "def double(n):\n    return n * 2\n",
+            "assert double(5) == 10\nprint('TESTS_OK')",
+        )
+        self.assertTrue(sb_t.success)
+        self.assertIn("TESTS_OK", sb_t.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

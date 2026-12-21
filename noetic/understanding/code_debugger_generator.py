@@ -515,13 +515,107 @@ class OfflineCodeDebuggerGenerator:
             self.pending_spec_parts.append(spec.strip())
         self.pending_language = language or self.pending_language
 
+    @staticmethod
+    def _cyclomatic_complexity(node: ast.AST) -> int:
+        """Compute approximate cyclomatic complexity for a function or method."""
+        complexity = 1
+        for sub in ast.walk(node):
+            if isinstance(sub, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.With, ast.AsyncWith, ast.comprehension)):
+                complexity += 1
+            elif isinstance(sub, ast.BoolOp):
+                complexity += max(1, len(sub.values) - 1)
+        return complexity
+
+    @staticmethod
+    def _strip_code_fence(source_code: str) -> str:
+        text = (source_code or "").strip()
+        m = re.match(r"^```(?:python|py)?\s*\n?(.*?)\n?\s*```$", text, flags=re.IGNORECASE | re.DOTALL)
+        return m.group(1).strip() if m else text
+
+    def explain_code(self, source_code: str) -> str:
+        """Explain code structure, signatures, docstrings, complexity, and risks via AST."""
+        code = self._strip_code_fence(source_code)
+        if not code:
+            return "Paste Python code after `explain code:` and I will break down its structure, complexity, and risks."
+        try:
+            tree = ast.parse(code)
+        except SyntaxError as e:
+            return (
+                f"Cannot explain invalid syntax (line {e.lineno}, col {e.offset}): "
+                f"`{e.msg}` near `{(e.text or '').strip()}`."
+            )
+
+        imports: List[str] = []
+        classes: List[str] = []
+        functions: List[str] = []
+        high_cx: List[str] = []
+
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                imports.extend(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                imports.extend(f"{mod}.{a.name}" for a in node.names)
+            elif isinstance(node, ast.ClassDef):
+                methods = [
+                    f"`{m.name}()` (cc={self._cyclomatic_complexity(m)})"
+                    for m in node.body
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                ]
+                doc = (ast.get_docstring(node) or "").splitlines()[0] if ast.get_docstring(node) else ""
+                desc = f"**`class {node.name}`**" + (f" — {doc}" if doc else "")
+                if methods:
+                    desc += f" | methods: {', '.join(methods[:6])}"
+                classes.append(desc)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                args = [a.arg for a in node.args.args]
+                cc = self._cyclomatic_complexity(node)
+                doc = (ast.get_docstring(node) or "").splitlines()[0] if ast.get_docstring(node) else ""
+                prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+                desc = f"**`{prefix} {node.name}({', '.join(args)})`** (complexity={cc})" + (f" — {doc}" if doc else "")
+                functions.append(desc)
+                if cc >= 10:
+                    high_cx.append(f"`{node.name}` (complexity={cc})")
+
+        lines = [f"Code Analysis (`{len(code.splitlines())}` line(s)):"]
+        if imports:
+            lines.append(f"  • **Imports ({len(imports)}):** {', '.join(f'`{i}`' for i in imports[:10])}")
+        if classes:
+            lines.append(f"  • **Classes ({len(classes)}):**")
+            lines.extend(f"    - {c}" for c in classes[:8])
+        if functions:
+            lines.append(f"  • **Functions ({len(functions)}):**")
+            lines.extend(f"    - {f}" for f in functions[:10])
+        if high_cx:
+            lines.append(f"  • **Complexity warning:** Consider splitting {', '.join(high_cx)}.")
+        if not imports and not classes and not functions:
+            lines.append("  • Top-level script with no class or function definitions.")
+
+        self.mind.ast_layer.parse_source_code(code, module_name="explained_snippet")
+        return "\n".join(lines)
+
+    def review_code(self, source_code: str) -> str:
+        """Combined deep review: structure explanation + static bug/security audit + sandbox safety check."""
+        code = self._strip_code_fence(source_code)
+        if not code:
+            return "Paste Python code after `review code:` for a full structure, bug, and security review."
+        exp = self.explain_code(code)
+        dbg = self.debug_code(code)
+        safety_note = ""
+        if getattr(self.mind, "sandbox", None) is not None:
+            blocked = self.mind.sandbox._check_ast_safety(code)
+            safety_note = (
+                f"\n\n**Sandbox Safety:** Blocked (`{blocked}`)"
+                if blocked
+                else "\n\n**Sandbox Safety:** Passed AST isolation checks."
+            )
+        return f"{exp}\n\n{dbg}{safety_note}"
+
     def debug_code(self, source_code: str) -> str:
-        code = source_code.strip()
+        code = self._strip_code_fence(source_code)
         if not code:
             return "Paste Python code after `debug code:` and I will inspect it for bugs and fixes."
 
-        # Strip markdown fences if present
-        code = re.sub(r"^```(?:python)?\s*|\s*```$", "", code, flags=re.IGNORECASE).strip()
         findings: List[str] = []
 
         # 1. Syntax check
@@ -534,32 +628,120 @@ class OfflineCodeDebuggerGenerator:
                 f"  • **Fix:** Check for missing colons (`:`), unclosed parentheses/quotes, or mismatched indentation."
             )
 
-        # 2. Walk functions & classes for semantic / runtime bug patterns
-        builtins_set: Set[str] = set(dir(__builtins__)) if isinstance(__builtins__, dict) else set(dir(__builtins__))
+        # 2. Gather module-level names and imports
+        import builtins as _builtins_mod
+        builtins_set: Set[str] = set(dir(_builtins_mod))
+        common_shadow_builtins = {
+            "list", "dict", "set", "tuple", "str", "int", "float", "bool",
+            "sum", "min", "max", "len", "id", "type", "input", "filter", "map", "object",
+        }
         module_defs: Set[str] = set()
+        imported_names: Dict[str, int] = {}
+        loaded_names: Set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                loaded_names.add(node.id)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                loaded_names.add(node.value.id)
+
         for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 module_defs.add(node.name)
             elif isinstance(node, ast.Assign):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
                         module_defs.add(t.id)
+                        if t.id in common_shadow_builtins:
+                            findings.append(
+                                f"**Line {node.lineno}:** Shadows Python builtin `{t.id}`. Rename variable to avoid breaking builtin calls."
+                            )
+                        if (
+                            re.search(r"(?:api[_-]?key|secret|password|token)", t.id, re.IGNORECASE)
+                            and isinstance(node.value, ast.Constant)
+                            and isinstance(node.value.value, str)
+                            and len(node.value.value) >= 8
+                        ):
+                            findings.append(
+                                f"**Line {node.lineno} (Security):** Possible hardcoded secret in `{t.id}`. Move to an environment variable."
+                            )
             elif isinstance(node, ast.Import):
                 for a in node.names:
-                    module_defs.add(a.asname or a.name.split(".")[0])
+                    nm = a.asname or a.name.split(".")[0]
+                    module_defs.add(nm)
+                    imported_names[nm] = node.lineno
             elif isinstance(node, ast.ImportFrom):
                 for a in node.names:
-                    module_defs.add(a.asname or a.name)
+                    if a.name == "*":
+                        findings.append(f"**Line {node.lineno}:** Wildcard import (`from {node.module} import *`) obscures namespaces.")
+                        continue
+                    nm = a.asname or a.name
+                    module_defs.add(nm)
+                    imported_names[nm] = node.lineno
+
+        # Unused imports (skip __future__ / typing conventions / underscore)
+        for imp_name, imp_line in imported_names.items():
+            if not imp_name.startswith("_") and imp_name not in loaded_names:
+                findings.append(f"**Line {imp_line}:** Unused import `{imp_name}`.")
+
+        # 3. Walk classes, functions, loops, security & correctness patterns
+        class_methods: Set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        class_methods.add(id(item))
+                        decs = {
+                            (d.id if isinstance(d, ast.Name) else (d.attr if isinstance(d, ast.Attribute) else ""))
+                            for d in item.decorator_list
+                        }
+                        if "staticmethod" not in decs and "classmethod" not in decs and "property" not in decs:
+                            if not item.args.args:
+                                findings.append(
+                                    f"**Line {item.lineno} (`{node.name}.{item.name}`):** Instance method is missing `self` parameter."
+                                )
+                        if item.name == "__init__":
+                            for sub in ast.walk(item):
+                                if isinstance(sub, ast.Return) and sub.value is not None:
+                                    findings.append(
+                                        f"**Line {sub.lineno} (`{node.name}.__init__`):** `__init__` should return `None`, not a value."
+                                    )
 
         for node in ast.walk(tree):
-            # Mutable default arguments
-            if isinstance(node, ast.FunctionDef):
-                for default in node.args.defaults:
-                    if isinstance(default, (ast.List, ast.Dict, ast.Set)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # Positional & keyword-only mutable defaults (incl. set())
+                def _is_mut_default(val: Optional[ast.expr]) -> bool:
+                    return isinstance(val, (ast.List, ast.Dict, ast.Set)) or (
+                        isinstance(val, ast.Call) and isinstance(val.func, ast.Name) and val.func.id == "set" and not val.args
+                    )
+
+                for default in list(node.args.defaults) + [d for d in node.args.kw_defaults if d is not None]:
+                    if _is_mut_default(default):
                         findings.append(
-                            f"**Line {node.lineno} (`{node.name}`):** Mutable default argument (`[]`/`{{}}`). "
+                            f"**Line {node.lineno} (`{node.name}`):** Mutable default argument (`[]`/`{{}}`/`set()`). "
                             f"Use `None` as default and initialize inside the function."
                         )
+                        break
+
+                # High cyclomatic complexity
+                cc = self._cyclomatic_complexity(node)
+                if cc >= 10:
+                    findings.append(
+                        f"**Line {node.lineno} (`{node.name}`):** High cyclomatic complexity (`{cc}`). Consider decomposing into helper functions."
+                    )
+
+                # Async blocking sleep
+                if isinstance(node, ast.AsyncFunctionDef):
+                    for sub in ast.walk(node):
+                        if (
+                            isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Attribute)
+                            and isinstance(sub.func.value, ast.Name)
+                            and sub.func.value.id == "time"
+                            and sub.func.attr == "sleep"
+                        ):
+                            findings.append(
+                                f"**Line {sub.lineno} (`{node.name}`):** Blocking `time.sleep()` inside `async def`. Use `await asyncio.sleep()`."
+                            )
 
                 # Check infinite recursion (calls itself without an if/return base case)
                 calls_self = any(
@@ -583,7 +765,7 @@ class OfflineCodeDebuggerGenerator:
                         )
                         break
 
-                # Undefined name check inside function
+                # Undefined name check with did-you-mean suggestions
                 parameters = list(node.args.posonlyargs) + list(node.args.args) + list(node.args.kwonlyargs)
                 if node.args.vararg:
                     parameters.append(node.args.vararg)
@@ -593,23 +775,101 @@ class OfflineCodeDebuggerGenerator:
                 for sub in ast.walk(node):
                     if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
                         local_vars.add(sub.id)
+                    elif isinstance(sub, ast.ExceptHandler) and sub.name:
+                        local_vars.add(sub.name)
+                    elif isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and sub is not node:
+                        local_vars.add(sub.name)
+                known_pool = sorted(local_vars | module_defs | builtins_set)
                 for sub in ast.walk(node):
                     if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
                         if sub.id not in local_vars and sub.id not in module_defs and sub.id not in builtins_set:
+                            hint_list = difflib.get_close_matches(sub.id, known_pool, n=1, cutoff=0.72)
+                            hint = f" Did you mean `{hint_list[0]}`?" if hint_list else ""
                             findings.append(
-                                f"**Line {sub.lineno} (`{node.name}`):** Possible `NameError` — `{sub.id}` is used before assignment."
+                                f"**Line {sub.lineno} (`{node.name}`):** Possible `NameError` — `{sub.id}` is used before assignment.{hint}"
                             )
 
-            # Bare except
-            elif isinstance(node, ast.ExceptHandler) and node.type is None:
-                findings.append(
-                    f"**Line {node.lineno}:** Bare `except:` clause catches system interrupts. Use `except Exception as e:` instead."
-                )
+                # Unused local variables (assigned directly inside function, never loaded, not starting with '_')
+                local_loads = {
+                    sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load)
+                }
+                for stmt in node.body:
+                    if isinstance(stmt, ast.Assign):
+                        for t in stmt.targets:
+                            if isinstance(t, ast.Name) and not t.id.startswith("_") and t.id not in local_loads:
+                                findings.append(
+                                    f"**Line {stmt.lineno} (`{node.name}`):** Unused local variable `{t.id}`."
+                                )
+
+            # Bare except / silent swallowing
+            elif isinstance(node, ast.ExceptHandler):
+                if node.type is None:
+                    findings.append(
+                        f"**Line {node.lineno}:** Bare `except:` clause catches system interrupts. Use `except Exception as e:` instead."
+                    )
+                elif len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                    findings.append(
+                        f"**Line {node.lineno}:** Exception silently swallowed with `pass`. Log or handle the error explicitly."
+                    )
+
+            # Comparison to None/True/False using == or !=
+            elif isinstance(node, ast.Compare):
+                for op, comp in zip(node.ops, node.comparators):
+                    if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(comp, ast.Constant):
+                        if comp.value is None:
+                            fix_op = "is None" if isinstance(op, ast.Eq) else "is not None"
+                            findings.append(
+                                f"**Line {node.lineno}:** Use `{fix_op}` instead of `== None`/`!= None`."
+                            )
+                        elif isinstance(comp.value, bool):
+                            findings.append(
+                                f"**Line {node.lineno}:** Use `is {comp.value}` (or truthiness check) instead of `== {comp.value}`."
+                            )
+
+            # Mutating sequence while iterating over it directly
+            elif isinstance(node, ast.For) and isinstance(node.iter, ast.Name):
+                iter_name = node.iter.id
+                for sub in ast.walk(ast.Module(body=node.body, type_ignores=[])):
+                    if (
+                        isinstance(sub, ast.Call)
+                        and isinstance(sub.func, ast.Attribute)
+                        and isinstance(sub.func.value, ast.Name)
+                        and sub.func.value.id == iter_name
+                        and sub.func.attr in ("append", "remove", "pop", "clear", "extend")
+                    ):
+                        findings.append(
+                            f"**Line {sub.lineno}:** Mutating `{iter_name}` via `.{sub.func.attr}()` while iterating over it can skip items. Iterate over `{iter_name}[:]`."
+                        )
+                        break
 
             # Division by literal zero
             elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)):
                 if isinstance(node.right, ast.Constant) and node.right.value == 0:
                     findings.append(f"**Line {node.lineno}:** `ZeroDivisionError` — division/modulo by literal `0`.")
+
+            # Security checks: eval/exec/pickle.loads/shell=True/yaml.load
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec"):
+                    findings.append(
+                        f"**Line {node.lineno} (Security):** Dangerous call to `{node.func.id}()`. Avoid executing untrusted input (use `ast.literal_eval()` for data)."
+                    )
+                elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                    if node.func.value.id == "pickle" and node.func.attr in ("load", "loads"):
+                        findings.append(
+                            f"**Line {node.lineno} (Security):** `pickle.{node.func.attr}()` can execute arbitrary code on untrusted data."
+                        )
+                    elif node.func.value.id == "subprocess":
+                        for kw in node.keywords:
+                            if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                                findings.append(
+                                    f"**Line {node.lineno} (Security):** `subprocess.{node.func.attr}(..., shell=True)` risks command injection. Pass an argument list instead."
+                                )
+                    elif node.func.value.id == "yaml" and node.func.attr == "load":
+                        has_loader = any(kw.arg == "Loader" for kw in node.keywords)
+                        if not has_loader:
+                            findings.append(
+                                f"**Line {node.lineno} (Security):** `yaml.load()` without `Loader=yaml.SafeLoader` is unsafe. Use `yaml.safe_load()`."
+                            )
 
         # Integrate into AST & Episodic Memory
         self.mind.ast_layer.parse_source_code(code, module_name="debugged_snippet")
@@ -621,13 +881,12 @@ class OfflineCodeDebuggerGenerator:
         )
 
         if not findings:
-            summary = "✅ **Offline AST Debugger:** Syntax and static checks found no issues in the checked patterns."
-            return summary
+            return "✅ **Offline AST Debugger:** Syntax, logic, complexity, and security checks found no issues."
 
         unique = list(dict.fromkeys(findings))
-        bullet_list = "\n".join(f"  • {f}" for f in unique[:8])
-        summary = f"🐞 **Offline Debugger Found {len(unique)} Issue(s):**\n{bullet_list}"
-        return summary
+        bullet_list = "\n".join(f"  • {f}" for f in unique[:25])
+        extra = f"\n  • ... (+{len(unique) - 25} more)" if len(unique) > 25 else ""
+        return f"🐞 **Offline Debugger Found {len(unique)} Issue(s):**\n{bullet_list}{extra}"
 
     def fix_code(self, source_code: str) -> str:
         """Apply safe AST fixes for mutable defaults and bare except clauses."""
@@ -696,15 +955,43 @@ class OfflineCodeDebuggerGenerator:
                     node.type = ast.Name(id="Exception", ctx=ast.Load())
                 return node
 
+            def visit_Compare(self, node):
+                self.generic_visit(node)
+                new_ops = []
+                for op, comp in zip(node.ops, node.comparators):
+                    if isinstance(comp, ast.Constant) and (comp.value is None or isinstance(comp.value, bool)):
+                        if isinstance(op, ast.Eq):
+                            new_ops.append(ast.Is())
+                            continue
+                        if isinstance(op, ast.NotEq):
+                            new_ops.append(ast.IsNot())
+                            continue
+                    new_ops.append(op)
+                node.ops = new_ops
+                return node
+
+        orig_code = code
         fixed = SafeFixes().visit(tree)
         ast.fix_missing_locations(fixed)
         rewritten = ast.unparse(fixed)
         ast.parse(rewritten)
         self.mind.ast_layer.parse_source_code(rewritten, module_name="fixed_snippet")
+        diff_lines = list(
+            difflib.unified_diff(
+                orig_code.splitlines(),
+                rewritten.splitlines(),
+                fromfile="before.py",
+                tofile="after.py",
+                lineterm="",
+            )
+        )
+        diff_block = ""
+        if diff_lines:
+            diff_block = "\n\n**Diff:**\n```diff\n" + "\n".join(diff_lines[:40]) + "\n```"
         return (
-            "Applied safe mechanical fixes for mutable defaults and bare except clauses where found. "
-            "Review and run the result against your own cases; this tool did not execute the code.\n"
-            f"```python\n{rewritten}\n```"
+            "Applied safe mechanical fixes (mutable defaults, bare `except:`, `== None`/`!= None`/`== bool`, and guarded averages). "
+            "Review and run the result against your own cases; this command did not execute the code.\n"
+            f"```python\n{rewritten}\n```{diff_block}"
         )
 
     def generate_code(self, spec: str, language: Optional[str] = None) -> str:

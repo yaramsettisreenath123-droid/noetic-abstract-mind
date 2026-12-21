@@ -79,9 +79,17 @@ class PromptFirstPipeline:
         t0 = time.perf_counter()
         mind = self.mind
         text = user_text or ""
+        _low_head = text.lstrip().lower()
+        _is_code_cmd = bool(
+            re.match(
+                r"^(?:parse|debug|fix|auto\s+fix|explain|analyze|review|run|execute|find\s+bugs|recreate)\s+code\s*:|^find\s+bugs\s*:",
+                _low_head,
+            )
+        )
         if (
             text
-            and not text.lstrip().lower().startswith("sim:")
+            and not _low_head.startswith("sim:")
+            and not _is_code_cmd
             and "```" not in text
             and "http://" not in text
             and "https://" not in text
