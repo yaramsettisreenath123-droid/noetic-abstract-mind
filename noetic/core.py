@@ -940,6 +940,55 @@ class NoeticMind:
         # Autonomous Software Engineering Loop commands routed through Core (permission-bounded).
         if getattr(self, "project_worker", None) is not None:
             _swe_cmd = lower.strip().rstrip(".!?")
+            if _swe_cmd in ("list tools", "show tools", "available tools"):
+                schemas = self.project_worker.tool_schemas()
+                lines = ["**Available Permission-Gated SWE Tools:**"]
+                for s in schemas:
+                    tag = " [approval required]" if s["destructive"] else ""
+                    lines.append(f"  • `{s['name']}` (perm=`{s['permission']}`{tag})")
+                reply = "\n".join(lines)
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            if _swe_cmd in ("tool log", "show tool log"):
+                logs = self.project_worker.tool_call_log[-10:]
+                if not logs:
+                    reply = "No tool calls recorded yet in this session."
+                else:
+                    reply = "**Recent Tool Calls:**\n" + "\n".join(
+                        f"  • `{r['tool']}` → **{r['status']}**" for r in logs
+                    )
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            _perm_m = re.match(r"^(grant|revoke)\s+permission\s*:\s*([a-z_]+)[.!?]*$", lower.strip())
+            if _perm_m:
+                _act, _pname = _perm_m.group(1), _perm_m.group(2)
+                reply = (
+                    self.project_worker.grant_permission(_pname)
+                    if _act == "grant"
+                    else self.project_worker.revoke_permission(_pname)
+                )
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            _tool_m = re.match(r"^call\s+tool\s*:\s*([a-z_]+)(?:\s+(\{.*\}))?\s*$", raw, re.IGNORECASE | re.DOTALL)
+            if _tool_m:
+                import json as _json_tc
+                _tname = _tool_m.group(1).strip().lower()
+                _targs_raw = (_tool_m.group(2) or "").strip()
+                _targs = {}
+                if _targs_raw:
+                    try:
+                        _parsed = _json_tc.loads(_targs_raw)
+                        if isinstance(_parsed, dict):
+                            _targs = _parsed
+                    except Exception:
+                        reply = f"Invalid JSON arguments for tool `{_tname}`."
+                        self._submit_core_response(reply, "autonomous_swe_loop", 0.9)
+                        return reply
+                _approved = bool(_targs.pop("approved", False))
+                _tc_res = self.project_worker.call_tool(_tname, _targs, mind=self, approved=_approved)
+                reply = f"**Tool `{_tname}` (`{_tc_res['status']}`):**\n{_tc_res['result']}"
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
             if _swe_cmd in ("project repair", "autonomous repair", "repair project", "auto repair project"):
                 reply = self.project_worker.autonomous_repair_cycle(max_attempts=3, mind=self)
                 self._submit_core_response(reply, "autonomous_swe_loop", 0.96)

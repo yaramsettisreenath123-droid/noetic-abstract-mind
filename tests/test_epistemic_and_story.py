@@ -2409,6 +2409,54 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             m2.converse("project rollback")
             self.assertEqual((repo / "stats_util.py").read_text(encoding="utf-8"), orig_util)
 
+    def test_permission_gated_tool_calling_loop(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            m = NoeticMind(test_mode=True)
+            m.project_worker.configure(str(repo), allow_edits=True, allow_test_execution=False)
+
+            tools_out = m.converse("list tools")
+            self.assertIn("autonomous_repair", tools_out)
+            self.assertIn("git_status", tools_out)
+            self.assertIn("approval required", tools_out)
+
+            # Denied before grant
+            denied = m.converse("call tool: git_status {}")
+            self.assertIn("PERMISSION_DENIED", denied)
+
+            # Grant & revoke create permission + create file
+            self.assertIn("Granted permission", m.converse("grant permission: create"))
+            created = m.converse('call tool: create_file {"path": "hello.py", "content": "x = 1\\n"}')
+            self.assertIn("OK", created)
+            self.assertEqual((repo / "hello.py").read_text(encoding="utf-8"), "x = 1\n")
+
+            # Destructive edit blocked without explicit approval
+            needs_ok = m.converse('call tool: replace_text {"path": "hello.py", "old_text": "x = 1", "new_text": "x = 2"}')
+            self.assertIn("APPROVAL_REQUIRED", needs_ok)
+            self.assertEqual((repo / "hello.py").read_text(encoding="utf-8"), "x = 1\n")
+
+            # Approved destructive edit succeeds
+            edited = m.converse('call tool: replace_text {"path": "hello.py", "old_text": "x = 1", "new_text": "x = 2", "approved": true}')
+            self.assertIn("OK", edited)
+            self.assertEqual((repo / "hello.py").read_text(encoding="utf-8"), "x = 2\n")
+
+            # Sandbox tool runs safely without needing edit permission
+            sb = m.converse('call tool: sandbox_run {"code": "print(9 * 9)"}')
+            self.assertIn("81", sb)
+
+            # Revoke edit permission blocks further edits
+            m.converse("revoke permission: edit")
+            rev_blk = m.converse('call tool: replace_text {"path": "hello.py", "old_text": "x = 2", "new_text": "x = 3", "approved": true}')
+            self.assertIn("PERMISSION_DENIED", rev_blk)
+
+            # Audit log records every call
+            log_out = m.converse("tool log")
+            self.assertIn("git_status", log_out)
+            self.assertIn("replace_text", log_out)
+
 
 if __name__ == "__main__":
     unittest.main()

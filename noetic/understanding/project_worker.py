@@ -83,6 +83,193 @@ class SoftwareProjectWorker:
         self._edit_backups: List[Tuple[str, str]] = []
         self.last_repair_report: Dict[str, Any] = {}
         self.experience_log: List[Dict[str, Any]] = []
+        self.tool_call_log: List[Dict[str, Any]] = []
+
+    def tool_schemas(self) -> List[Dict[str, Any]]:
+        """Return structured schemas for all permission-gated coding/SWE tools."""
+        return [
+            {"name": "list_files", "permission": "read", "destructive": False, "args": {}},
+            {"name": "read_file", "permission": "read", "destructive": False, "args": {"path": "str"}},
+            {"name": "search", "permission": "read", "destructive": False, "args": {"query": "str"}},
+            {"name": "create_file", "permission": "create", "destructive": False, "args": {"path": "str", "content": "str"}},
+            {"name": "replace_text", "permission": "edit", "destructive": True, "args": {"path": "str", "old_text": "str", "new_text": "str"}},
+            {"name": "rollback_last_edit", "permission": "edit", "destructive": True, "args": {}},
+            {"name": "run_tests", "permission": "test", "destructive": False, "args": {}},
+            {"name": "diagnose_failures", "permission": "test", "destructive": False, "args": {}},
+            {"name": "autonomous_repair", "permission": "edit+test", "destructive": True, "args": {"max_attempts": "int"}},
+            {"name": "git_status", "permission": "git", "destructive": False, "args": {}},
+            {"name": "git_diff", "permission": "git", "destructive": False, "args": {}},
+            {"name": "sandbox_run", "permission": "sandbox", "destructive": False, "args": {"code": "str"}},
+        ]
+
+    def grant_permission(self, name: str) -> str:
+        """Explicitly grant one workspace capability."""
+        key = (name or "").strip().lower()
+        mapping = {
+            "read": "allow_read",
+            "edit": "allow_edit",
+            "edits": "allow_edit",
+            "create": "allow_create_file",
+            "create_file": "allow_create_file",
+            "test": "allow_test_execution",
+            "tests": "allow_test_execution",
+            "git": "allow_git_ops",
+        }
+        attr = mapping.get(key)
+        if not attr:
+            return f"Unknown permission `{name}`. Valid options: read, edit, create, test, git."
+        if attr != "allow_read" and self.workspace_root is None:
+            return "Configure a workspace root before granting write/test/git permissions."
+        setattr(self.permissions, attr, True)
+        return f"Granted permission `{key}` on workspace `{self.workspace_root}`."
+
+    def revoke_permission(self, name: str) -> str:
+        """Explicitly revoke one workspace capability."""
+        key = (name or "").strip().lower()
+        mapping = {
+            "read": "allow_read",
+            "edit": "allow_edit",
+            "edits": "allow_edit",
+            "create": "allow_create_file",
+            "create_file": "allow_create_file",
+            "test": "allow_test_execution",
+            "tests": "allow_test_execution",
+            "git": "allow_git_ops",
+        }
+        attr = mapping.get(key)
+        if not attr:
+            return f"Unknown permission `{name}`. Valid options: read, edit, create, test, git."
+        setattr(self.permissions, attr, False)
+        return f"Revoked permission `{key}`."
+
+    def git_status(self) -> str:
+        """Run read-only `git status --short` inside the workspace root when git permission is enabled."""
+        if not self.permissions.allow_git_ops:
+            return "Git inspection is disabled; grant `git` permission first."
+        root = self._require_root()
+        try:
+            proc = subprocess.run(
+                ["git", "status", "--short"],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+            )
+            out = (proc.stdout or proc.stderr or "(clean working tree)").strip()
+            return f"**Git Status:**\n```text\n{out[:4000]}\n```"
+        except OSError as exc:
+            return f"Could not run git status: {exc}"
+
+    def git_diff(self) -> str:
+        """Run read-only `git diff --stat` inside the workspace root when git permission is enabled."""
+        if not self.permissions.allow_git_ops:
+            return "Git diff is disabled; grant `git` permission first."
+        root = self._require_root()
+        try:
+            proc = subprocess.run(
+                ["git", "diff", "--stat"],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+            )
+            out = (proc.stdout or proc.stderr or "(no unstaged changes)").strip()
+            return f"**Git Diff Summary:**\n```text\n{out[:4000]}\n```"
+        except OSError as exc:
+            return f"Could not run git diff: {exc}"
+
+    def call_tool(
+        self,
+        tool_name: str,
+        args: Optional[Dict[str, Any]] = None,
+        *,
+        mind: Any = None,
+        approved: bool = False,
+    ) -> Dict[str, Any]:
+        """Single audited, permission-checked tool-calling entrypoint for autonomous SWE."""
+        name = (tool_name or "").strip().lower()
+        params = dict(args or {})
+        schema = next((t for t in self.tool_schemas() if t["name"] == name), None)
+        if schema is None:
+            rec = {"ok": False, "status": "UNKNOWN_TOOL", "tool": name, "result": f"Unknown tool `{name}`."}
+            self.tool_call_log.append(rec)
+            return rec
+
+        perm = schema["permission"]
+        perm_ok = (
+            (perm == "read" and self.permissions.allow_read)
+            or (perm == "edit" and self.permissions.allow_edit)
+            or (perm == "create" and (self.permissions.allow_create_file or self.permissions.allow_edit))
+            or (perm == "test" and self.permissions.allow_test_execution)
+            or (perm == "edit+test" and self.permissions.allow_edit and self.permissions.allow_test_execution)
+            or (perm == "git" and self.permissions.allow_git_ops)
+            or (perm == "sandbox")
+        )
+        if not perm_ok:
+            rec = {
+                "ok": False,
+                "status": "PERMISSION_DENIED",
+                "tool": name,
+                "result": f"Permission `{perm}` is required before calling `{name}`.",
+            }
+            self.tool_call_log.append(rec)
+            return rec
+
+        if schema["destructive"] and self.permissions.require_approval_for_destructive and not approved:
+            rec = {
+                "ok": False,
+                "status": "APPROVAL_REQUIRED",
+                "tool": name,
+                "result": f"Tool `{name}` modifies workspace state and requires explicit approval (`approved=True`).",
+            }
+            self.tool_call_log.append(rec)
+            return rec
+
+        try:
+            if name == "list_files":
+                res = self.list_files()
+            elif name == "read_file":
+                res = self.read_file(str(params.get("path", "")))
+            elif name == "search":
+                res = self.search(str(params.get("query", "")))
+            elif name == "create_file":
+                res = self.create_file(str(params.get("path", "")), str(params.get("content", "")))
+            elif name == "replace_text":
+                res = self.replace_text(
+                    str(params.get("path", "")),
+                    str(params.get("old_text", "")),
+                    str(params.get("new_text", "")),
+                )
+            elif name == "rollback_last_edit":
+                res = self.rollback_last_edit()
+            elif name == "run_tests":
+                res = self.run_tests()
+            elif name == "diagnose_failures":
+                diags = self.diagnose_failures()
+                res = "\n".join(
+                    f"- `{d['file']}:{d['line']}` ({d['function']}): `{d['exception']}`" for d in diags
+                ) or "No failing tests detected."
+            elif name == "autonomous_repair":
+                res = self.autonomous_repair_cycle(max_attempts=int(params.get("max_attempts", 3)), mind=mind)
+            elif name == "git_status":
+                res = self.git_status()
+            elif name == "git_diff":
+                res = self.git_diff()
+            elif name == "sandbox_run":
+                if mind is not None and getattr(mind, "sandbox", None) is not None:
+                    res = mind.sandbox.run(str(params.get("code", ""))).format_english()
+                else:
+                    from .sandbox import OfflineCodeSandbox
+                    res = OfflineCodeSandbox().run(str(params.get("code", ""))).format_english()
+            else:
+                res = f"Tool `{name}` not implemented."
+            rec = {"ok": True, "status": "OK", "tool": name, "result": res}
+        except Exception as exc:
+            rec = {"ok": False, "status": "ERROR", "tool": name, "result": f"Tool `{name}` failed: {exc}"}
+        self.tool_call_log.append(rec)
+        return rec
 
     def configure(
         self,

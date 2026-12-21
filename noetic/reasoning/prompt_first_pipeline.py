@@ -82,7 +82,7 @@ class PromptFirstPipeline:
         _low_head = text.lstrip().lower()
         _is_code_cmd = bool(
             re.match(
-                r"^(?:parse|debug|fix|auto\s+fix|explain|analyze|review|run|execute|find\s+bugs|recreate)\s+code\s*:|^find\s+bugs\s*:",
+                r"^(?:parse|debug|fix|auto\s+fix|explain|analyze|review|run|execute|find\s+bugs|recreate)\s+code\s*:|^find\s+bugs\s*:|^call\s+tool\s*:|^(?:grant|revoke)\s+permission\s*:",
                 _low_head,
             )
         )
