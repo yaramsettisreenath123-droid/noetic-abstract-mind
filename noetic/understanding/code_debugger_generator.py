@@ -533,8 +533,23 @@ class OfflineCodeDebuggerGenerator:
         return m.group(1).strip() if m else text
 
     @classmethod
+    def _is_ambiguous_flattened_code(cls, code: str) -> bool:
+        """Return True if single-line code has nested block headers where guessing indentation could change meaning."""
+        if "\n" in code:
+            return False
+        # Two or more compound headers (def/class/if/for/while/try) on one line with a trailing statement
+        # have genuinely ambiguous indentation (e.g., whether `return` belongs inside the loop/if or outside).
+        headers = re.findall(r"\b(?:def|async\s+def|class|if|elif|else|for|while|try|except|finally|with)\b[^:]*:", code)
+        if len(headers) >= 2:
+            # If the code already contains semicolons, leave it to Python's parser.
+            if ";" in code:
+                return False
+            return True
+        return False
+
+    @classmethod
     def _recover_pasted_code(cls, source_code: str) -> str:
-        """Recover Python code pasted on a single line (collapsed newlines) or with a trailing command word.
+        """Recover Python code safely without silently guessing ambiguous nested indentation.
 
         Never alters code that already parses cleanly with ``ast.parse``.
         """
@@ -554,7 +569,11 @@ class OfflineCodeDebuggerGenerator:
             except SyntaxError:
                 return False
 
-        # 1. Strip a stray trailing command word (e.g. "... debug", "... fix", "... revive", "... run").
+        # Never silently reconstruct ambiguous multi-block single-line Python.
+        if cls._is_ambiguous_flattened_code(code):
+            return code
+
+        # 1. Strip a stray trailing command word (e.g. "... debug", "... fix", "... run") only if it makes code valid.
         _trailing_re = re.compile(r"\s+(?:debug|fix|review|revive|run|execute|check|please|now|it)[.!?]*$", re.IGNORECASE)
         stripped_variants = [code]
         s1 = _trailing_re.sub("", code).strip()
@@ -563,68 +582,10 @@ class OfflineCodeDebuggerGenerator:
                 return s1
             stripped_variants.insert(0, s1)
 
-        # 2. Reconstruct newlines & indentation for single-line collapsed pastes.
+        # 2. Only recover unambiguous flat/single-block pastes (never multi-block nested structures).
         for var in stripped_variants:
-            if "\n" in var:
+            if "\n" in var or cls._is_ambiguous_flattened_code(var):
                 continue
-            # Split on 2+ spaces while preserving exact run length as an indentation hint.
-            parts = re.split(r"( {2,})", var)
-            chunks: List[Tuple[int, str]] = []
-            pending_spaces = 0
-            for tok in parts:
-                if not tok:
-                    continue
-                if tok.startswith(" "):
-                    pending_spaces = len(tok)
-                else:
-                    # Also break inline `stmt1 print(...)` / `print(...) print(...)` at single space.
-                    sub_stmts = re.split(
-                        r"(?<=[)\]}'\"0-9a-zA-Z_])\s+(?=(?:def|async\s+def|class|return|print|if|elif|else:|for|while|try:|except|finally:|with|import|from|raise|assert|pass)\b)",
-                        tok.strip(),
-                    )
-                    for idx, st in enumerate(sub_stmts):
-                        st = st.strip()
-                        if st:
-                            chunks.append((pending_spaces if idx == 0 else -1, st))
-                    pending_spaces = 0
-
-            # Build indented lines from chunk spacing + colon nesting.
-            out_lines: List[str] = []
-            indent_stack: List[int] = [0]
-            block_expected = False
-            for sp, st in chunks:
-                if block_expected:
-                    # First statement after ':' increases indentation level.
-                    lvl = indent_stack[-1] + 4
-                    indent_stack.append(lvl)
-                    block_expected = False
-                elif sp >= 0 and len(indent_stack) > 1:
-                    # Heuristic dedent based on collapsed space count vs previous indent.
-                    if sp <= 2:
-                        indent_stack = [0]
-                    elif sp < indent_stack[-1]:
-                        target = (sp // 4) * 4
-                        while len(indent_stack) > 1 and indent_stack[-1] > target:
-                            indent_stack.pop()
-                elif sp == -1 and len(indent_stack) > 1:
-                    # Inline statement after a completed `return` / `print` usually returns to top-level.
-                    if st.startswith(("print(", "def ", "class ", "import ", "from ", "assert ")):
-                        indent_stack = [0]
-
-                cur_indent = indent_stack[-1]
-                # `else:` / `elif` / `except` / `finally:` always dedent one level.
-                if re.match(r"^(?:elif\b|else\s*:|except\b|finally\s*:)", st) and len(indent_stack) > 1:
-                    indent_stack.pop()
-                    cur_indent = indent_stack[-1]
-                out_lines.append((" " * cur_indent) + st)
-                if st.rstrip().endswith(":"):
-                    block_expected = True
-
-            candidate = "\n".join(out_lines)
-            if _try_parse(candidate):
-                return candidate
-
-            # Simpler fallback: flat top-level newlines (for sequences like `x = 1 print(x)`).
             flat = re.sub(
                 r"(?<=[)\]}'\"0-9a-zA-Z_])\s+(?=(?:def|class|return|print|if|for|while|import|from|raise|assert)\b)",
                 "\n",
@@ -633,7 +594,24 @@ class OfflineCodeDebuggerGenerator:
             if _try_parse(flat):
                 return flat
 
-        return stripped_variants[0]
+        return code
+
+    @classmethod
+    def _syntax_error_message(cls, source_code: str, exc: SyntaxError) -> str:
+        """Return an honest syntax-error message, flagging lost line breaks without guessing meaning."""
+        raw = cls._strip_code_fence(source_code)
+        if "\n" not in raw and cls._is_ambiguous_flattened_code(raw):
+            return (
+                f"🐞 **Ambiguous / Flattened Python Code** (line {exc.lineno}, col {exc.offset}):\n"
+                f"  • **Problem:** This input appears to have lost its line breaks across multiple nested blocks (`def`/`if`/`for`/`try`).\n"
+                f"  • **Why I refused to guess:** Reconstructing indentation automatically could silently change what your program means.\n"
+                f"  • **Fix:** Paste the original multiline code (the chat box now preserves newlines and indentation via `Shift+Enter` or direct paste)."
+            )
+        return (
+            f"🐞 **SyntaxError Detected** (line {exc.lineno}, col {exc.offset}):\n"
+            f"  • **Problem:** `{exc.msg}` near `{(exc.text or '').strip()}`\n"
+            f"  • **Fix:** Check for missing colons (`:`), unclosed parentheses/quotes, or mismatched indentation."
+        )
 
     def explain_code(self, source_code: str) -> str:
         """Explain code structure, signatures, docstrings, complexity, and risks via AST."""
@@ -643,10 +621,7 @@ class OfflineCodeDebuggerGenerator:
         try:
             tree = ast.parse(code)
         except SyntaxError as e:
-            return (
-                f"Cannot explain invalid syntax (line {e.lineno}, col {e.offset}): "
-                f"`{e.msg}` near `{(e.text or '').strip()}`."
-            )
+            return self._syntax_error_message(source_code, e)
 
         imports: List[str] = []
         classes: List[str] = []
@@ -725,11 +700,7 @@ class OfflineCodeDebuggerGenerator:
         try:
             tree = ast.parse(code)
         except SyntaxError as e:
-            return (
-                f"🐞 **SyntaxError Detected** (line {e.lineno}, col {e.offset}):\n"
-                f"  • **Problem:** `{e.msg}` near `{(e.text or '').strip()}`\n"
-                f"  • **Fix:** Check for missing colons (`:`), unclosed parentheses/quotes, or mismatched indentation."
-            )
+            return self._syntax_error_message(source_code, e)
 
         # 2. Gather module-level names and imports
         import builtins as _builtins_mod

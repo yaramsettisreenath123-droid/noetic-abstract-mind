@@ -2330,6 +2330,85 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             self.assertIn("Rolled back", rb, rb)
             self.assertEqual((repo / "metrics.py").read_text(encoding="utf-8"), orig_metrics)
 
+    def test_complex_python_ambiguity_refusal_and_cross_file_repair(self):
+        import tempfile
+        from pathlib import Path
+
+        m = NoeticMind(test_mode=True)
+
+        # 1. Complex Python constructs preserved through converse()
+        complex_py = (
+            'class Analyzer:\n'
+            '    """Multi-line docstring\n'
+            '    explaining the analyzer.\n'
+            '    """\n'
+            '    def run(self, items):\n'
+            '        def helper(v):\n'
+            '            return v * 2\n'
+            '        total = 0; count = 0\n'
+            '        for item in items:\n'
+            '            try:\n'
+            '                if item > 0:\n'
+            '                    total += helper(item)\n'
+            '                    count += 1\n'
+            '            except TypeError:\n'
+            '                continue\n'
+            '        return total, count\n'
+        )
+        rev = m.converse(f"review code:\n{complex_py}")
+        self.assertIn("class Analyzer", rev, rev)
+        self.assertIn("run()", rev, rev)
+        self.assertIn("Passed AST isolation checks", rev, rev)
+
+        run_semi = m.converse("run code:\nx = 4; y = 5; print(x * y)")
+        self.assertIn("20", run_semi, run_semi)
+
+        # 2. Ambiguous flattened multi-block Python is refused, NOT silently guessed
+        amb = m.converse("debug code: def f(xs): for x in xs: if x > 0: return x return 0")
+        self.assertIn("Ambiguous / Flattened Python Code", amb, amb)
+        self.assertIn("refused to guess", amb, amb)
+
+        # 3. Real cross-file 3-module buggy repository (test -> service -> stats_util)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "tests").mkdir()
+            orig_util = (
+                "def compute_mean(values):\n"
+                "    return sum(values) / len(values)\n"
+            )
+            (repo / "stats_util.py").write_text(orig_util, encoding="utf-8")
+            (repo / "service.py").write_text(
+                "from stats_util import compute_mean\n"
+                "def summarize_scores(scores):\n"
+                "    return {'mean': compute_mean(scores)}\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "test_service.py").write_text(
+                "import unittest\n"
+                "from service import summarize_scores\n"
+                "class TestService(unittest.TestCase):\n"
+                "    def test_valid(self):\n"
+                "        self.assertEqual(summarize_scores([10, 30])['mean'], 20.0)\n"
+                "    def test_empty(self):\n"
+                "        self.assertEqual(summarize_scores([])['mean'], 0.0)\n",
+                encoding="utf-8",
+            )
+
+            m2 = NoeticMind(test_mode=True)
+            m2.project_worker.configure(str(repo), allow_edits=True, allow_test_execution=True)
+            res = m2.converse("autonomous repair")
+            self.assertIn("FIXED_AND_VERIFIED", res, res)
+            self.assertIn("stats_util.py", res, res)
+            self.assertIn("service.py", res, res)
+            self.assertIn("Call Chain:", res, res)
+            self.assertIn("0 failed / 2 ran", res, res)
+            self.assertGreaterEqual(m2.project_worker.last_repair_report["cross_file_depth"], 2)
+
+            # Verify service.py was untouched while stats_util.py was fixed
+            self.assertIn("compute_mean(scores)", (repo / "service.py").read_text(encoding="utf-8"))
+            m2.converse("project rollback")
+            self.assertEqual((repo / "stats_util.py").read_text(encoding="utf-8"), orig_util)
+
 
 if __name__ == "__main__":
     unittest.main()

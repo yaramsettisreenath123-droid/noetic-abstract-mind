@@ -419,6 +419,22 @@ class SoftwareProjectWorker:
             app_frames = [
                 f for f in frames if f[0].relative_to(root).parts[0].lower() != "tests"
             ]
+            call_chain = [
+                {
+                    "file": str(fp.relative_to(root)),
+                    "line": ln,
+                    "function": fn,
+                }
+                for fp, ln, fn in frames
+            ]
+            app_chain = [
+                {
+                    "file": str(fp.relative_to(root)),
+                    "line": ln,
+                    "function": fn,
+                }
+                for fp, ln, fn in app_frames
+            ]
             target_file = ""
             target_line = 0
             target_fn = ""
@@ -444,6 +460,9 @@ class SoftwareProjectWorker:
                     "line": target_line,
                     "function": target_fn,
                     "snippet": snippet,
+                    "call_chain": call_chain,
+                    "app_chain": app_chain,
+                    "cross_file_depth": len({c["file"] for c in app_chain}),
                 }
             )
         return records
@@ -617,15 +636,34 @@ class SoftwareProjectWorker:
             if not cur_failures:
                 break
             f_item = cur_failures[0]
-            rel_path = f_item.get("file") or ""
-            if not rel_path:
-                break
-            abs_path = self._resolve_file(rel_path, must_exist=True)
-            original_src = abs_path.read_text(encoding="utf-8")
-            patched_src, reason = self._propose_general_repair(original_src, f_item)
+            # Cross-file root-cause selection: walk deepest -> shallowest application frame
+            # to locate the exact module where a safe repair applies.
+            chain_candidates = list(reversed(f_item.get("app_chain") or [])) or [
+                {"file": f_item.get("file") or "", "line": f_item.get("line") or 0, "function": f_item.get("function") or ""}
+            ]
+            chosen_frame = None
+            patched_src = None
+            reason = "No safe automatic patch matched this failure; root cause located for human review."
+            original_src = ""
+            abs_path: Optional[Path] = None
+            for cand in chain_candidates:
+                c_rel = cand.get("file") or ""
+                if not c_rel:
+                    continue
+                c_abs = self._resolve_file(c_rel, must_exist=True)
+                c_src = c_abs.read_text(encoding="utf-8")
+                c_item = dict(f_item, file=c_rel, line=cand.get("line", 0), function=cand.get("function", ""))
+                c_patch, c_reason = self._propose_general_repair(c_src, c_item)
+                if c_patch is not None and c_patch != c_src:
+                    chosen_frame = cand
+                    patched_src, reason = c_patch, c_reason
+                    original_src = c_src
+                    abs_path = c_abs
+                    break
             strategies.append(reason)
-            if patched_src is None or patched_src == original_src:
+            if chosen_frame is None or abs_path is None or patched_src is None:
                 break
+            rel_path = chosen_frame.get("file") or ""
 
             trace.append("CODE")
             self._backup_and_write(abs_path, patched_src)
@@ -663,11 +701,16 @@ class SoftwareProjectWorker:
 
         trace.append("COMPLETE")
         status = "FIXED_AND_VERIFIED" if final_rc == 0 else ("ROLLED_BACK" if rolled_back else "UNRESOLVED")
+        call_chain_str = " -> ".join(
+            f"{c['file']}:{c['line']}({c['function']})" for c in (primary.get("call_chain") or [])
+        )
         self.last_repair_report = {
             "status": status,
             "stages": trace,
             "target": target_rel,
             "exception": primary.get("exception"),
+            "call_chain": primary.get("call_chain") or [],
+            "cross_file_depth": primary.get("cross_file_depth", 1),
             "strategies": strategies,
             "tests_ran": final_ran,
             "failures_before": fail0,
@@ -688,10 +731,11 @@ class SoftwareProjectWorker:
                 pass
 
         diff_section = f"\n  • **Patch Diff:**\n```diff\n{diffs[0]}\n```" if diffs and not rolled_back else ""
+        chain_line = f"\n  • **Call Chain:** `{call_chain_str}`" if call_chain_str else ""
         return (
             f"**Autonomous SWE Loop — {status}**\n"
             f"  • **Stages:** `{' -> '.join(trace)}`\n"
-            f"  • **Located:** {diag_summary}\n"
+            f"  • **Located:** {diag_summary}{chain_line}\n"
             f"  • **Strategy:** {strategies[0] if strategies else 'none'}\n"
             f"  • **Tests:** {fail0} failed / {ran0} ran  →  {final_fail} failed / {final_ran} ran"
             + (" (rolled back to clean checkpoint)" if rolled_back else "")
