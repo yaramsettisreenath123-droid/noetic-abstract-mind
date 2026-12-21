@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+import difflib
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 _IGNORED_DIRECTORIES = {
@@ -55,6 +56,22 @@ class ProjectWorkerPermissions:
     allow_read: bool = False
     allow_edit: bool = False
     allow_test_execution: bool = False
+    allow_create_file: bool = False
+    allow_git_ops: bool = False
+    require_approval_for_destructive: bool = True
+
+
+AUTONOMOUS_SWE_STAGES: tuple = (
+    "UNDERSTAND",
+    "PLAN",
+    "DESIGN",
+    "CODE",
+    "EXECUTE",
+    "DEBUG",
+    "VERIFY",
+    "REVISE",
+    "COMPLETE",
+)
 
 
 class SoftwareProjectWorker:
@@ -63,6 +80,9 @@ class SoftwareProjectWorker:
     def __init__(self) -> None:
         self.workspace_root: Optional[Path] = None
         self.permissions = ProjectWorkerPermissions()
+        self._edit_backups: List[Tuple[str, str]] = []
+        self.last_repair_report: Dict[str, Any] = {}
+        self.experience_log: List[Dict[str, Any]] = []
 
     def configure(
         self,
@@ -70,6 +90,8 @@ class SoftwareProjectWorker:
         *,
         allow_edits: bool = False,
         allow_test_execution: bool = False,
+        allow_create_file: bool = False,
+        allow_git_ops: bool = False,
     ) -> None:
         root = Path(workspace_root).expanduser().resolve(strict=True)
         if not root.is_dir():
@@ -79,6 +101,9 @@ class SoftwareProjectWorker:
             allow_read=True,
             allow_edit=allow_edits,
             allow_test_execution=allow_test_execution,
+            allow_create_file=allow_create_file,
+            allow_git_ops=allow_git_ops,
+            require_approval_for_destructive=True,
         )
 
     def status(self) -> str:
@@ -88,7 +113,11 @@ class SoftwareProjectWorker:
             f"Project workspace: `{self.workspace_root}`\n"
             f"Read files: {'enabled' if self.permissions.allow_read else 'disabled'}; "
             f"edit files: {'enabled' if self.permissions.allow_edit else 'disabled'}; "
-            f"run project tests: {'enabled' if self.permissions.allow_test_execution else 'disabled'}.\n"
+            f"create files: {'enabled' if self.permissions.allow_create_file else 'disabled'}; "
+            f"run project tests: {'enabled' if self.permissions.allow_test_execution else 'disabled'}; "
+            f"git ops: {'enabled' if self.permissions.allow_git_ops else 'disabled'}.\n"
+            f"Rollback checkpoints: {len(self._edit_backups)} | "
+            f"Destructive action approval: {'required' if self.permissions.require_approval_for_destructive else 'off'}.\n"
             "Network access is not granted by this worker."
         )
 
@@ -276,6 +305,398 @@ class SoftwareProjectWorker:
             if temporary_path is not None and temporary_path.exists():
                 temporary_path.unlink()
         return f"Applied one exact replacement in `{path.relative_to(self._require_root())}`."
+
+    def create_file(self, relative_path: str, content: str) -> str:
+        """Create a new file strictly inside the workspace root when create permission is granted."""
+        if not (self.permissions.allow_create_file or self.permissions.allow_edit):
+            return "File creation is disabled; grant create/edit permission to the configured workspace first."
+        try:
+            path = self._resolve_file(relative_path, must_exist=False)
+            if path.exists():
+                return f"Refused: `{relative_path}` already exists. Use `replace_text` to modify existing files."
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except (OSError, ValueError, PermissionError) as exc:
+            return f"Could not create project file: {exc}"
+        return f"Created `{path.relative_to(self._require_root())}` ({len(content)} byte(s))."
+
+    def _backup_and_write(self, path: Path, new_content: str) -> None:
+        """Snapshot original bytes in memory and write updated content atomically."""
+        root = self._require_root()
+        original = path.read_text(encoding="utf-8")
+        rel = str(path.relative_to(root))
+        self._edit_backups.append((rel, original))
+        temporary_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(path.parent),
+                prefix=f".{path.name}.",
+                suffix=".noetic-tmp",
+                delete=False,
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(new_content)
+            os.replace(temporary_path, path)
+        finally:
+            if temporary_path is not None and temporary_path.exists():
+                temporary_path.unlink()
+
+    def rollback_last_edit(self) -> str:
+        """Restore the most recent file modified by the autonomous loop."""
+        if not self._edit_backups:
+            return "No rollback checkpoints available."
+        if not self.permissions.allow_edit:
+            return "Rollback requires edit permission on the configured workspace."
+        rel, original = self._edit_backups.pop()
+        path = self._resolve_file(rel, must_exist=False)
+        path.write_text(original, encoding="utf-8")
+        return f"Rolled back `{rel}` to its previous checkpoint."
+
+    def rollback_all(self) -> str:
+        """Restore all files in reverse order back to their initial checkpoint."""
+        if not self._edit_backups:
+            return "No rollback checkpoints available."
+        count = 0
+        while self._edit_backups:
+            self.rollback_last_edit()
+            count += 1
+        return f"Rolled back {count} edit checkpoint(s)."
+
+    def _run_tests_raw(self) -> Tuple[int, str, int, int]:
+        """Run `unittest discover -s tests` and return (exit_code, output, ran, failed)."""
+        root = self._require_root()
+        tests_dir = self._resolve_file("tests", must_exist=True)
+        if not tests_dir.is_dir():
+            return (2, "No `tests` directory exists in the configured project workspace.", 0, 0)
+        command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests"]
+        completed = subprocess.run(
+            command,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=_TEST_TIMEOUT_SECONDS,
+            shell=False,
+        )
+        output = self._redact_sensitive_text(
+            "\n".join(part for part in (completed.stdout, completed.stderr) if part)
+        )
+        ran_m = re.search(r"Ran\s+(\d+)\s+tests?", output)
+        ran = int(ran_m.group(1)) if ran_m else 0
+        fail_m = re.search(r"failures=(\d+)", output)
+        err_m = re.search(r"errors=(\d+)", output)
+        failed = (int(fail_m.group(1)) if fail_m else 0) + (int(err_m.group(1)) if err_m else 0)
+        return (completed.returncode, output, ran, failed)
+
+    def diagnose_failures(self, output: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Extract structured failure records (test, error, application file:line, snippet)."""
+        root = self._require_root()
+        if output is None:
+            if not self.permissions.allow_test_execution:
+                return []
+            _, output, _, _ = self._run_tests_raw()
+        failures = list(_TEST_FAILURE_HEADER.finditer(output))
+        records: List[Dict[str, Any]] = []
+        for index, failure in enumerate(failures[:10]):
+            end = failures[index + 1].start() if index + 1 < len(failures) else len(output)
+            block = output[failure.start():end]
+            exception = next(
+                (line.strip() for line in reversed(block.splitlines()) if _EXCEPTION_LINE.match(line.strip())),
+                "",
+            )
+            frames: List[Tuple[Path, int, str]] = []
+            for frame in _TRACE_FRAME.finditer(block):
+                fp = Path(frame.group(1))
+                if not fp.is_absolute():
+                    fp = root / fp
+                try:
+                    fp = fp.resolve(strict=True)
+                except OSError:
+                    continue
+                if self._is_inside(root, fp) and not self._is_secret(fp):
+                    frames.append((fp, int(frame.group(2)), frame.group(3)))
+            app_frames = [
+                f for f in frames if f[0].relative_to(root).parts[0].lower() != "tests"
+            ]
+            target_file = ""
+            target_line = 0
+            target_fn = ""
+            snippet = ""
+            if frames:
+                src_path, line_no, fn_name = (app_frames or frames)[-1]
+                target_file = str(src_path.relative_to(root))
+                target_line = line_no
+                target_fn = fn_name
+                try:
+                    src_lines = src_path.read_text(encoding="utf-8").splitlines()
+                    start = max(1, line_no - 3)
+                    finish = min(len(src_lines), line_no + 3)
+                    snippet = "\n".join(f"{n}: {src_lines[n - 1]}" for n in range(start, finish + 1))
+                except (OSError, UnicodeError):
+                    pass
+            records.append(
+                {
+                    "kind": failure.group(1),
+                    "test": failure.group(2),
+                    "exception": exception,
+                    "file": target_file,
+                    "line": target_line,
+                    "function": target_fn,
+                    "snippet": snippet,
+                }
+            )
+        return records
+
+    @staticmethod
+    def _propose_general_repair(source: str, failure: Dict[str, Any]) -> Tuple[Optional[str], str]:
+        """Generate a conservative, general (non-hardcoded) repair for common real Python bugs."""
+        exc = str(failure.get("exception") or "")
+        line_no = int(failure.get("line") or 0)
+        lines = source.splitlines()
+
+        # 1. ZeroDivisionError on `sum(seq) / len(seq)` or `num / len(seq)`
+        if "ZeroDivisionError" in exc and 1 <= line_no <= len(lines):
+            orig_line = lines[line_no - 1]
+            m_sum = re.match(
+                r"^(\s*return\s+)(sum\(([a-zA-Z_][a-zA-Z0-9_]*)\)\s*/\s*len\(\3\))(.*)$",
+                orig_line,
+            )
+            if m_sum:
+                lines[line_no - 1] = f"{m_sum.group(1)}({m_sum.group(2)}) if {m_sum.group(3)} else 0.0{m_sum.group(4)}"
+                return ("\n".join(lines) + ("\n" if source.endswith("\n") else ""), "Guarded empty-sequence ZeroDivisionError on sum/len.")
+            m_div = re.match(r"^(\s*return\s+)(.+?)\s*/\s*(len\(([a-zA-Z_][a-zA-Z0-9_]*)\))(.*)$", orig_line)
+            if m_div:
+                lines[line_no - 1] = f"{m_div.group(1)}({m_div.group(2)} / {m_div.group(3)}) if {m_div.group(4)} else 0.0{m_div.group(5)}"
+                return ("\n".join(lines) + ("\n" if source.endswith("\n") else ""), "Guarded empty-sequence ZeroDivisionError on division by len().")
+
+        # 2. Safe AST repairs (mutable default args, bare except:, == None / == bool)
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return (None, "SyntaxError requires manual inspection or explicit syntax repair.")
+
+        changed = False
+
+        class _RepairTransformer(ast.NodeTransformer):
+            def visit_FunctionDef(self, node: ast.FunctionDef):
+                nonlocal changed
+                self.generic_visit(node)
+                params = list(node.args.posonlyargs) + list(node.args.args)
+                offset = len(params) - len(node.args.defaults)
+                prefix = []
+                for i, val in enumerate(node.args.defaults):
+                    if isinstance(val, (ast.List, ast.Dict, ast.Set)):
+                        prefix.append((params[offset + i].arg, val))
+                        node.args.defaults[i] = ast.Constant(None)
+                        changed = True
+                if prefix:
+                    guards = [
+                        ast.If(
+                            test=ast.Compare(left=ast.Name(id=n, ctx=ast.Load()), ops=[ast.Is()], comparators=[ast.Constant(None)]),
+                            body=[ast.Assign(targets=[ast.Name(id=n, ctx=ast.Store())], value=v)],
+                            orelse=[],
+                        )
+                        for n, v in prefix
+                    ]
+                    node.body[0:0] = guards
+                return node
+
+            def visit_ExceptHandler(self, node: ast.ExceptHandler):
+                nonlocal changed
+                self.generic_visit(node)
+                if node.type is None:
+                    node.type = ast.Name(id="Exception", ctx=ast.Load())
+                    changed = True
+                return node
+
+            def visit_Compare(self, node: ast.Compare):
+                nonlocal changed
+                self.generic_visit(node)
+                new_ops = []
+                for op, comp in zip(node.ops, node.comparators):
+                    if isinstance(comp, ast.Constant) and (comp.value is None or isinstance(comp.value, bool)):
+                        if isinstance(op, ast.Eq):
+                            new_ops.append(ast.Is())
+                            changed = True
+                            continue
+                        if isinstance(op, ast.NotEq):
+                            new_ops.append(ast.IsNot())
+                            changed = True
+                            continue
+                    new_ops.append(op)
+                node.ops = new_ops
+                return node
+
+        new_tree = _RepairTransformer().visit(tree)
+        if changed:
+            ast.fix_missing_locations(new_tree)
+            candidate = ast.unparse(new_tree) + "\n"
+            ast.parse(candidate)
+            return (candidate, "Applied safe AST repair (mutable defaults / bare except / identity comparison).")
+
+        return (None, "No safe automatic patch matched this failure; root cause located for human review.")
+
+    def autonomous_repair_cycle(self, max_attempts: int = 3, mind: Any = None) -> str:
+        """Execute the 9-stage Autonomous Software Engineering Loop on the configured repo.
+
+        UNDERSTAND -> PLAN -> DESIGN -> CODE -> EXECUTE -> DEBUG -> VERIFY -> REVISE -> COMPLETE
+        Automatically rolls back any edit that fails verification or introduces regressions.
+        """
+        trace: List[str] = []
+        if self.workspace_root is None or not self.permissions.allow_read or not self.permissions.allow_test_execution:
+            return (
+                "Autonomous repair requires a configured workspace with `allow_read=True` "
+                "and `allow_test_execution=True` (plus `allow_edit=True` to apply patches)."
+            )
+        root = self._require_root()
+        trace.append("UNDERSTAND")
+        trace.append("PLAN")
+
+        rc0, out0, ran0, fail0 = self._run_tests_raw()
+        trace.append("EXECUTE")
+        if rc0 == 0:
+            trace.append("VERIFY")
+            trace.append("COMPLETE")
+            self.last_repair_report = {
+                "status": "ALREADY_PASSING",
+                "stages": trace,
+                "tests_ran": ran0,
+                "failures_before": 0,
+                "failures_after": 0,
+                "rolled_back": False,
+            }
+            return (
+                f"**Autonomous SWE Loop — COMPLETE (Already Passing)**\n"
+                f"  • **Stages:** `{' -> '.join(trace)}`\n"
+                f"  • **Result:** All {ran0} test(s) passed with 0 failures. No edits required."
+            )
+
+        failures = self.diagnose_failures(out0)
+        trace.append("DEBUG")
+        if not failures:
+            trace.append("COMPLETE")
+            return (
+                f"**Autonomous SWE Loop — NEEDS REVIEW**\n"
+                f"  • **Stages:** `{' -> '.join(trace)}`\n"
+                f"  • **Baseline:** {ran0} test(s) ran, {fail0} failure(s), but no traceback frame mapped inside workspace."
+            )
+
+        primary = failures[0]
+        target_rel = primary.get("file") or ""
+        diag_summary = (
+            f"Located `{target_rel}:{primary.get('line')}` in `{primary.get('function')}` "
+            f"— `{primary.get('exception')}`"
+        )
+        trace.append("DESIGN")
+
+        if not self.permissions.allow_edit or not target_rel:
+            trace.append("COMPLETE")
+            self.last_repair_report = {
+                "status": "DIAGNOSED_ONLY",
+                "stages": trace,
+                "target": target_rel,
+                "exception": primary.get("exception"),
+                "tests_ran": ran0,
+                "failures_before": fail0,
+            }
+            return (
+                f"**Autonomous SWE Loop — DIAGNOSED (Read-Only Mode)**\n"
+                f"  • **Stages:** `{' -> '.join(trace)}`\n"
+                f"  • **Root cause evidence:** {diag_summary}\n"
+                f"  • **Baseline:** {ran0} ran, {fail0} failed. Grant `allow_edit=True` to apply safe verified fixes."
+            )
+
+        diffs: List[str] = []
+        strategies: List[str] = []
+        rolled_back = False
+        final_rc, final_ran, final_fail = rc0, ran0, fail0
+
+        for attempt in range(1, max(1, int(max_attempts)) + 1):
+            cur_failures = self.diagnose_failures(out0 if attempt == 1 else out_last)
+            if not cur_failures:
+                break
+            f_item = cur_failures[0]
+            rel_path = f_item.get("file") or ""
+            if not rel_path:
+                break
+            abs_path = self._resolve_file(rel_path, must_exist=True)
+            original_src = abs_path.read_text(encoding="utf-8")
+            patched_src, reason = self._propose_general_repair(original_src, f_item)
+            strategies.append(reason)
+            if patched_src is None or patched_src == original_src:
+                break
+
+            trace.append("CODE")
+            self._backup_and_write(abs_path, patched_src)
+            diff_lines = list(
+                difflib.unified_diff(
+                    original_src.splitlines(),
+                    patched_src.splitlines(),
+                    fromfile=f"a/{rel_path}",
+                    tofile=f"b/{rel_path}",
+                    lineterm="",
+                )
+            )
+            diffs.append("\n".join(diff_lines[:40]))
+
+            trace.append("EXECUTE")
+            rc_new, out_last, ran_new, fail_new = self._run_tests_raw()
+            trace.append("VERIFY")
+
+            if rc_new == 0:
+                final_rc, final_ran, final_fail = rc_new, ran_new, fail_new
+                break
+            if fail_new > final_fail or ran_new < final_ran:
+                # Regression detected -> rollback immediately!
+                self.rollback_last_edit()
+                rolled_back = True
+                trace.append("REVISE")
+                break
+            final_rc, final_ran, final_fail = rc_new, ran_new, fail_new
+            if fail_new == fail0:
+                # No improvement -> rollback cleanly
+                self.rollback_last_edit()
+                rolled_back = True
+                trace.append("REVISE")
+                break
+
+        trace.append("COMPLETE")
+        status = "FIXED_AND_VERIFIED" if final_rc == 0 else ("ROLLED_BACK" if rolled_back else "UNRESOLVED")
+        self.last_repair_report = {
+            "status": status,
+            "stages": trace,
+            "target": target_rel,
+            "exception": primary.get("exception"),
+            "strategies": strategies,
+            "tests_ran": final_ran,
+            "failures_before": fail0,
+            "failures_after": final_fail,
+            "rolled_back": rolled_back,
+            "diff": "\n\n".join(diffs),
+        }
+        self.experience_log.append(dict(self.last_repair_report))
+        if mind is not None and hasattr(mind, "experience_episode"):
+            try:
+                mind.experience_episode(
+                    context_cue=f"Autonomous SWE repair ({status}): {target_rel}",
+                    narrative=f"{diag_summary} | before={fail0} failed, after={final_fail} failed",
+                    focal_concepts=["software_engineering"],
+                    emotional_valence=0.6 if status == "FIXED_AND_VERIFIED" else -0.2,
+                )
+            except Exception:
+                pass
+
+        diff_section = f"\n  • **Patch Diff:**\n```diff\n{diffs[0]}\n```" if diffs and not rolled_back else ""
+        return (
+            f"**Autonomous SWE Loop — {status}**\n"
+            f"  • **Stages:** `{' -> '.join(trace)}`\n"
+            f"  • **Located:** {diag_summary}\n"
+            f"  • **Strategy:** {strategies[0] if strategies else 'none'}\n"
+            f"  • **Tests:** {fail0} failed / {ran0} ran  →  {final_fail} failed / {final_ran} ran"
+            + (" (rolled back to clean checkpoint)" if rolled_back else "")
+            + diff_section
+        )
 
     def _format_test_failures(self, output: str, root: Path) -> str:
         failures = list(_TEST_FAILURE_HEADER.finditer(output))

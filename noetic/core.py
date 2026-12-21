@@ -937,6 +937,37 @@ class NoeticMind:
                 self._submit_core_response(reply, "offline_code_sandbox", 0.97)
                 return reply
 
+        # Autonomous Software Engineering Loop commands routed through Core (permission-bounded).
+        if getattr(self, "project_worker", None) is not None:
+            _swe_cmd = lower.strip().rstrip(".!?")
+            if _swe_cmd in ("project repair", "autonomous repair", "repair project", "auto repair project"):
+                reply = self.project_worker.autonomous_repair_cycle(max_attempts=3, mind=self)
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            if _swe_cmd in ("project rollback", "rollback project", "undo project edit"):
+                reply = self.project_worker.rollback_last_edit()
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            if _swe_cmd in ("project status", "workspace status"):
+                reply = self.project_worker.status()
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            if _swe_cmd in ("project tests", "run project tests"):
+                reply = self.project_worker.run_tests()
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+            if _swe_cmd in ("project diagnose", "diagnose project"):
+                diags = self.project_worker.diagnose_failures()
+                if not diags:
+                    reply = "No failing tests detected (or workspace/test permission not configured)."
+                else:
+                    lines = ["**Project Failure Diagnosis:**"]
+                    for d in diags[:8]:
+                        lines.append(f"  • `{d['file']}:{d['line']}` in `{d['function']}` — `{d['exception']}` (`{d['test']}`)")
+                    reply = "\n".join(lines)
+                self._submit_core_response(reply, "autonomous_swe_loop", 0.96)
+                return reply
+
         # Offline live clock / date queries.
         _clk_clean = lower.strip()
         if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+(?:is\s+it|now|right\s+now))?[?.!]*$", _clk_clean):

@@ -2276,6 +2276,60 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(sb_t.success)
         self.assertIn("TESTS_OK", sb_t.stdout)
 
+    def test_milestone1_autonomous_swe_loop_on_real_buggy_repo(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "tests").mkdir()
+            orig_metrics = (
+                "def mean_score(values):\n"
+                "    return sum(values) / len(values)\n"
+            )
+            (repo / "metrics.py").write_text(orig_metrics, encoding="utf-8")
+            (repo / "tests" / "test_metrics.py").write_text(
+                "import unittest\n"
+                "from metrics import mean_score\n"
+                "class TestMetrics(unittest.TestCase):\n"
+                "    def test_normal(self):\n"
+                "        self.assertEqual(mean_score([10, 20]), 15.0)\n"
+                "    def test_empty(self):\n"
+                "        self.assertEqual(mean_score([]), 0.0)\n",
+                encoding="utf-8",
+            )
+
+            m = NoeticMind(test_mode=True)
+            m.project_worker.configure(
+                str(repo),
+                allow_edits=True,
+                allow_test_execution=True,
+                allow_create_file=True,
+            )
+
+            # Permission boundaries: secret files and outside paths remain blocked
+            self.assertIn("blocked", m.project_worker.create_file(".env", "SECRET=123").lower())
+            self.assertIn("outside", m.project_worker.create_file("../escape.py", "x=1").lower())
+
+            # Full 9-stage autonomous repair loop via Core converse()
+            out = m.converse("autonomous repair")
+            self.assertIn("FIXED_AND_VERIFIED", out, out)
+            self.assertIn("metrics.py:2", out, out)
+            self.assertIn("ZeroDivisionError", out, out)
+            self.assertIn("0 failed / 2 ran", out, out)
+            self.assertIn("UNDERSTAND -> PLAN -> EXECUTE -> DEBUG -> DESIGN -> CODE -> EXECUTE -> VERIFY -> COMPLETE", out, out)
+            self.assertEqual(m.project_worker.last_repair_report["status"], "FIXED_AND_VERIFIED")
+            self.assertEqual(len(m.project_worker.experience_log), 1)
+
+            # Second run detects already passing
+            out2 = m.converse("autonomous repair")
+            self.assertIn("Already Passing", out2, out2)
+
+            # Rollback restores exact original file
+            rb = m.converse("project rollback")
+            self.assertIn("Rolled back", rb, rb)
+            self.assertEqual((repo / "metrics.py").read_text(encoding="utf-8"), orig_metrics)
+
 
 if __name__ == "__main__":
     unittest.main()

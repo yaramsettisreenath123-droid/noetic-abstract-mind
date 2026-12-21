@@ -125,6 +125,7 @@ class ConflictResolutionHierarchy:
         "ast_code_fixer": "VERIFIED_FACT",
         "ast_code_explainer": "VERIFIED_FACT",
         "ast_code_reviewer": "VERIFIED_FACT",
+        "autonomous_swe_loop": "VERIFIED_FACT",
         "offline_code_sandbox": "SAFETY_SECURITY",
         "local_clock": "VERIFIED_FACT",
         "offline_search_notice": "VERIFIED_FACT",
