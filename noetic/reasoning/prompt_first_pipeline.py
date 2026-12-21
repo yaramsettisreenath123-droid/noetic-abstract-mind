@@ -977,8 +977,10 @@ class PromptFirstPipeline:
                 _police_action = "intercepted"
                 _out_low = final_out.lower()
             # Policy 4: Verify supplied-evidence turns — block definition dumps & unjustified IDKs.
+            # Never run single-prompt evidence replacement over a multi-question numbered batch.
             _oe = getattr(mind, "opinion_engine", None)
-            if _oe is not None and hasattr(_oe, "extract_prompt_evidence") and hasattr(_oe, "verify_evidence_answer"):
+            _is_batch_text = len(re.findall(r"(?m)^\s*\d+[.)]\s+", text or "")) >= 2
+            if _oe is not None and not _is_batch_text and hasattr(_oe, "extract_prompt_evidence") and hasattr(_oe, "verify_evidence_answer"):
                 _pev = _oe.extract_prompt_evidence(text)
                 if _pev.get("has_supplied_evidence"):
                     _pver = _oe.verify_evidence_answer(_pev, final_out)
