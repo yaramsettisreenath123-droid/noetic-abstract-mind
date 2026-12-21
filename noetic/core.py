@@ -763,7 +763,12 @@ class NoeticMind:
             self._submit_core_response(reply, "structured_user_facts", 0.98)
             return reply
 
-        if getattr(self, "state_transition_engine", None) is not None and hasattr(self.state_transition_engine, "handle_conversational_learning"):
+        _is_batch_top = len(re.findall(r"(?m)^\s*\d+[.)]\s+", raw)) >= 2
+        if (
+            not _is_batch_top
+            and getattr(self, "state_transition_engine", None) is not None
+            and hasattr(self.state_transition_engine, "handle_conversational_learning")
+        ):
             learn_reply = self.state_transition_engine.handle_conversational_learning(raw)
             if learn_reply:
                 self._submit_core_response(learn_reply, "state_transition_engine", 0.94)

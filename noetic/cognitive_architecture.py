@@ -889,7 +889,7 @@ class StateTransitionEngine:
                 if not m_tm or re.search(r"\b(?:reports?|reported|claims?|earlier)\b", sl):
                     continue
                 hr = int(m_tm.group(1)) % 12 + (12 if m_tm.group(2) == "pm" else 0)
-                m_loc = re.findall(r"\b(?:in|into|at|to)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)", s)
+                m_loc = re.findall(r"\b(?:in|into|at|to)\s+(?:the\s+|a\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+(?:[A-Z0-9][A-Za-z0-9_-]*|room|table|office|drawer|study|closet|shelf|locker|cabinet|garage|kitchen|bedroom|hall|yard|box|bag|desk))?)", s)
                 locs_clean = [x for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x, re.IGNORECASE)]
                 if locs_clean:
                     t_evs.append((hr, locs_clean[-1].strip().rstrip(".,;!?")))
