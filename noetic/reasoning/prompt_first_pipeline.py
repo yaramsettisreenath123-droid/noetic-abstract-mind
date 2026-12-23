@@ -76,6 +76,14 @@ class PromptFirstPipeline:
         self._language: Any = None
 
     def run(self, user_text: str) -> str:
+        _prev_in_core = bool(getattr(self.mind, "_in_core_cycle", False))
+        self.mind._in_core_cycle = True
+        try:
+            return self._run_core_governed(user_text)
+        finally:
+            self.mind._in_core_cycle = _prev_in_core
+
+    def _run_core_governed(self, user_text: str) -> str:
         t0 = time.perf_counter()
         mind = self.mind
         text = user_text or ""
@@ -271,11 +279,11 @@ class PromptFirstPipeline:
                 mind.working_context.finish_turn(refusal, critic_verdict="BLOCK", confidence=0.99)
             return refusal
 
-        # Stage 4b: Unified Hypothesis Simulation & Autonomous Decision Consultation
+        # Stage 4b: Advisory-only Simulation / Decision consultation (strictly gated; NO unsolicited module thinking).
         if (
-            sec.lane in ("GOVERNANCE_SIMULATION", "ABSTRACT_REASONING")
-            or selected_sub in ("SimulationWorld", "AutonomousDecisionEngine", "CausalReasoningEngine")
-            or re.search(r"\b(?:simulate|hypothesis|hypotheses|decide|decision)\b", low)
+            sec.lane == "GOVERNANCE_SIMULATION"
+            or selected_sub in ("SimulationWorld", "AutonomousDecisionEngine")
+            or re.search(r"^\s*sim:|\bsimulate\b", low)
         ):
             if getattr(mind, "simulation", None) is not None and mind.permissions.allow_hypothesis_generation:
                 try:
@@ -287,7 +295,7 @@ class PromptFirstPipeline:
                     pass
             if getattr(mind, "decision_engine", None) is not None and (
                 selected_sub == "AutonomousDecisionEngine"
-                or re.search(r"\b(?:decide|decision|what\s+should)\b", low)
+                or re.search(r"\b(?:decide\s+to|make\s+a\s+decision|autonomous\s+decision|decision\s*:)\b", low)
             ):
                 try:
                     mind.last_decision_trace = mind.decision_engine.decide(goal_or_topic=text[:80])
@@ -300,7 +308,6 @@ class PromptFirstPipeline:
         if getattr(mind, "run_abstract_thinking_cycle", None) is not None and (
             selected_sub in ("AbstractReasoner", "AbstractReasoning")
             or sec.lane == "ABSTRACT_REASONING"
-            or re.search(r"\b(?:analogy|analogous|similar\s+to|abstract|metaphor|relates?\s+to|blend)\b", low)
         ):
             try:
                 mind.run_abstract_thinking_cycle(text, selected_subsystem=selected_sub)
@@ -444,12 +451,14 @@ class PromptFirstPipeline:
             )
         stages.append("prompt_first_reasoning_or_fallback")
 
-        # Stage 5b: Meta Reasoner pre-Critic retry loop (Did I answer? Definition vs Action? Refusal?)
+        # Stage 5b: Meta Reasoner pre-Critic retry loop (strictly subordinate: NEVER overrides VERIFIED/CORE decisions).
+        _core_protected_tiers = ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE", "VERIFIED_FACT")
+        _core_protected_sources = ("opinion_engine_abstain", "nars_evidence_reasoner", "ControlFlowSecurityGate", "single_line_batch", "multiline_sequential")
         if (
             getattr(mind, "meta_cognition_layer", None) is not None
             and hasattr(mind.meta_cognition_layer, "retry_loop")
-            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
-            and ctx.active_tier not in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
+            and ctx.active_source not in _core_protected_sources
+            and ctx.active_tier not in _core_protected_tiers
         ):
             loop_res = mind.meta_cognition_layer.retry_loop(text, candidate or "", max_retries=2)
             ctx.stage_outputs["meta_reasoner_retry"] = {
@@ -467,7 +476,7 @@ class PromptFirstPipeline:
                     confidence=win_conf,
                     resolver=resolver,
                     reason=f"meta_reasoner_retry:{loop_res.get('strategy', 'retry')}",
-                    allow_replace_refusal=True,
+                    allow_replace_refusal=False,
                 ):
                     candidate = ctx.candidate_reply
                     selected_sub = ctx.active_source
@@ -475,14 +484,14 @@ class PromptFirstPipeline:
                     mind.last_confidence = ctx.confidence
                     stages.append("meta_reasoner_retry")
 
-        # Stage 5c: Bounded deterministic self-healing controller (detect -> locate -> recover -> verify -> log unresolved)
+        # Stage 5c: Bounded deterministic self-healing controller (subordinate: NEVER overrides VERIFIED/CORE decisions).
         sh = getattr(mind, "self_healer", None)
         if (
             sh is not None
             and getattr(sh, "enabled", False)
             and hasattr(sh, "heal_turn")
-            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
-            and ctx.active_tier not in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
+            and ctx.active_source not in _core_protected_sources
+            and ctx.active_tier not in _core_protected_tiers
         ):
             heal_res = sh.heal_turn(
                 text,
@@ -505,7 +514,7 @@ class PromptFirstPipeline:
                     confidence=0.85,
                     resolver=resolver,
                     reason="self_healing_bounded_recovery",
-                    allow_replace_refusal=True,
+                    allow_replace_refusal=False,
                 ):
                     candidate = ctx.candidate_reply
                     selected_sub = ctx.active_source
@@ -761,17 +770,7 @@ class PromptFirstPipeline:
                     stages.append("decision_feedback")
                 except Exception:
                     pass
-            if (
-                not getattr(mind, "test_mode", False)
-                and self.runs_count > 0
-                and self.runs_count % 12 == 0
-                and hasattr(mind, "dream_and_consolidate")
-            ):
-                try:
-                    mind.dream_and_consolidate(lightweight=True)
-                    stages.append("dream_consolidation")
-                except Exception:
-                    pass
+        # Note: Unsolicited automatic background dreaming removed; dreaming only runs when Core is explicitly invoked.
         if hasattr(mind, "social_emotional"):
             mind.social_emotional.record_conversation_turn(text, final_out)
             stages.append("long_context_tracking")
@@ -998,6 +997,14 @@ class PromptFirstPipeline:
                 final_out = "I don't know — I couldn't produce a verified answer for that request."
                 _police_violations.append("empty_response")
                 _police_action = "intercepted"
+        ctx.stage_outputs["core_obedience"] = {
+            "central_authority": "NoeticMind.Core",
+            "module_bypass_blocked": True,
+            "independent_module_thinking_disabled": True,
+            "active_source": ctx.active_source,
+            "active_tier": ctx.active_tier,
+            "unsolicited_auto_dream_disabled": True,
+        }
         ctx.stage_outputs["outgoing_police"] = {
             "passed": len(_police_violations) == 0,
             "action": _police_action,

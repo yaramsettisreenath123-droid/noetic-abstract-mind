@@ -35,9 +35,15 @@ class IntentRegistry:
         self._entries.append(IntentEntry(name=name, matcher=matcher, handler=handler))
 
     def dispatch(self, cortex: Any, text: str, lower: str) -> Optional[str]:
-        """Score all matching intents, pick the winner, and execute it."""
+        """Score all matching intents, pick the winner, and execute under Core authority."""
+        _mind = getattr(cortex, "mind", None)
+        _nlu_pkt = getattr(_mind, "last_nlu_packet", None) if _mind is not None else None
+        _has_ev = bool(isinstance(_nlu_pkt, dict) and _nlu_pkt.get("has_supplied_evidence"))
         candidates: List[Tuple[float, IntentEntry]] = []
         for entry in self._entries:
+            # Non-essential creative synthesis must never hijack evidence/reasoning questions.
+            if _has_ev and entry.name == "CREATIVE_SYNTHESIS":
+                continue
             score = entry.matcher(cortex, text, lower)
             if score > 0.0:
                 candidates.append((score, entry))

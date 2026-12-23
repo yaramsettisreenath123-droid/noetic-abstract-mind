@@ -807,8 +807,14 @@ class NaturalLanguageCortex:
         return None
 
     def converse(self, text: str) -> str:
-        """Run the new ordered NLU pipeline."""
+        """Run the ordered NLU pipeline strictly under Core authority."""
         raw = str(text or "").strip()
+        if (
+            self.mind is not None
+            and not getattr(self.mind, "_in_core_cycle", False)
+            and callable(getattr(self.mind, "converse", None))
+        ):
+            return self.mind.converse(text)
         if not raw:
             return self._record_turn("", "I'm listening. What would you like to explore?")
 

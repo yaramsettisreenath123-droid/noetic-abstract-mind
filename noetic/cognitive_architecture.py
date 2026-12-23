@@ -365,8 +365,8 @@ class TurnContext:
             })
             return True
 
-        # Same-tier replacement or filling a refusal gap from a non-protected tier.
-        is_protected_cur = self.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE")
+        # Same-tier replacement or filling a refusal gap only when current decision is NOT Core-verified/protected.
+        is_protected_cur = self.active_tier in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE", "VERIFIED_FACT")
         if (
             allow_replace_refusal
             and not is_protected_cur
