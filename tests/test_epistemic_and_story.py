@@ -2832,6 +2832,100 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertGreater(rep["modules_scanned"], 100)
         self.assertGreater(rep["lines_of_code"], 30000)
 
+    def test_propositional_z3_inverse_algebra_temporal_belief_and_no_stale_rag(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Z3 inverse algebraic chain (novel numbers/operations)
+        r_inv1 = m.converse(
+            "A system doubles an unknown number, adds 4, triples the result, and subtracts 6 to obtain 54. What was the original number?"
+        )
+        self.assertIn("8", r_inv1, r_inv1)
+
+        r_inv2 = m.converse(
+            "A tank originally held an unknown quantity of fuel. Half was removed, 12 liters were added, and the resulting quantity was 30 liters. How much water was originally present?"
+        )
+        self.assertIn("36", r_inv2, r_inv2)
+
+        # 2. Disjunctive syllogism via Z3
+        r_disj = m.converse(
+            "A siren activates whenever either the smoke sensor or gas sensor detects danger. "
+            "The siren is active, but the smoke sensor reports normal conditions. What can you conclude, assuming both sensors work correctly?"
+        )
+        self.assertIn("gas sensor", r_disj.lower(), r_disj)
+
+        # 3. Quantifier contrapositive (not hijacked by ConstraintDesignEngine)
+        r_syl = m.converse(
+            "Every object classified as a Blim is conductive. No conductive object is wooden. "
+            "A newly discovered object is wooden. Can it be a Blim? Explain."
+        )
+        self.assertIn("no", r_syl.lower(), r_syl)
+        self.assertNotIn("Strengths / Abundant Factors", r_syl, r_syl)
+
+        # 4. Affirming the consequent fallacy via Z3
+        r_aff = m.converse(
+            "A beacon flashes whenever its battery fails. The beacon flashes, but no battery failure has been observed. "
+            "Does this prove that the battery failed?"
+        )
+        self.assertIn("no", r_aff.lower(), r_aff)
+
+        # 5. Multiple sufficient causes ambiguity
+        r_amb = m.converse(
+            "A pump shuts down after its valve closes. However, the valve can close because of either a relay fault or clogged line. "
+            "Can you determine the exact cause of the shutdown?"
+        )
+        self.assertIn("no", r_amb.lower(), r_amb)
+
+        # 6. Conjunctive necessary prerequisite missing
+        r_conj = m.converse(
+            "A workflow requires conditions P and Q. Condition P is satisfied, but Q is unknown. "
+            "Can the system conclude that the workflow will succeed?"
+        )
+        self.assertIn("no", r_conj.lower(), r_conj)
+
+        # 7. Compound-sentence AM/PM temporal parsing + conflicting report
+        r_tmp = m.converse(
+            "A courier moves a crate from Bay A to Bay B at 8 AM, then from Bay B to Bay C at 11 AM. "
+            "At 9 AM, another courier reports seeing the crate in Bay A. "
+            "Where was the crate at 9 AM, according to the movement records, and how should the conflicting report be handled?"
+        )
+        self.assertIn("At 9 AM: **Bay B**", r_tmp, r_tmp)
+        self.assertIn("Bay C", r_tmp, r_tmp)
+        self.assertIn("Conflicting Report Handling", r_tmp, r_tmp)
+
+        # 8. Unexecuted plan vs current state
+        r_plan = m.converse(
+            "A drone plans to move a parcel to Depot Z tomorrow. Currently, the parcel is in Depot X. "
+            "Where is the parcel now, and where will it be tomorrow if the plan is never executed?"
+        )
+        self.assertIn("Depot X", r_plan, r_plan)
+
+        # 9. Ordinal agent false belief + observation verb + located trailing word
+        r_fb = m.converse(
+            "A technician observes a badge inside a locker. Another technician moves the badge into a cabinet "
+            "while the first technician is absent. Where will the first technician believe the badge is, and where is it actually located?"
+        )
+        self.assertIn("locker", r_fb.lower(), r_fb)
+        self.assertIn("cabinet", r_fb.lower(), r_fb)
+
+        # 10. Linear rate extrapolation
+        r_rate = m.converse(
+            "A converter follows this rule: whenever input increases by 3, output increases by 9. "
+            "If input 2 produces output 10, what output should input 6 produce, assuming the rule holds consistently?"
+        )
+        self.assertIn("22", r_rate, r_rate)
+
+        # 11. Spatial inverse logical equivalence
+        r_eq = m.converse(
+            'A person says, "The green key is inside the metal jar." '
+            'Later, the person says, "The metal jar contains the green key." Are these statements logically equivalent?'
+        )
+        self.assertIn("yes", r_eq.lower(), r_eq)
+
+        # 12. Standalone "explain your reasoning" uses Core turn trace, never unrelated learned_qa RAG
+        r_exp = m.converse("explain your reasoning")
+        self.assertIn("Reasoning Trace", r_exp, r_exp)
+        self.assertNotIn("plenty of food", r_exp.lower(), r_exp)
+
 
 if __name__ == "__main__":
     unittest.main()

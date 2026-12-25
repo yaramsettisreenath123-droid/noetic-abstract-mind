@@ -695,7 +695,23 @@ class NaturalLanguageCortex:
                     return self._record_turn(text, answer)
             return None
 
+        _skip_rag_srcs = (
+            "learned_qa_",
+            "learned_interactions",
+            "validated_answers",
+            "hi_hellaswag",
+            "hi_go_emotions",
+            "hi_fig_qa",
+            "episodic_chat",
+        )
+        _meta_stop = {"explain", "reasoning", "answer", "think", "thought", "why", "please"}
+        _content_terms = {t for t in query_terms if t not in _meta_stop}
         for source, passage, score in hits:
+            if str(source).startswith(_skip_rag_srcs):
+                continue
+            p_low = str(passage or "").lower()
+            if _content_terms and not any(re.search(rf"\b{re.escape(t)}\b", p_low) for t in _content_terms):
+                continue
             answer = self._extract_rag_answer(query, query.lower(), passage)
             if answer and self._arbitrate_candidate(text, answer):
                 self.last_retrieval_trace = {

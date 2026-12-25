@@ -1407,6 +1407,40 @@ class RelationalLogicEngine:
                             ),
                         }
 
+        # 17. Linear rate / constant-slope extrapolation ("whenever input increases by dx, output increases by dy. If input x0 produces output y0, what output should input x1 produce?")
+        m_rate = re.search(
+            r"\bwhenever\s+([a-z][a-z0-9 _-]{1,20}?)\s+increases?\s+by\s+(-?\d+(?:\.\d+)?)\s*,\s*"
+            r"([a-z][a-z0-9 _-]{1,20}?)\s+increases?\s+by\s+(-?\d+(?:\.\d+)?)\b",
+            low,
+        )
+        m_pt = re.search(
+            r"\bif\s+(?:the\s+)?([a-z][a-z0-9 _-]{1,20}?)\s+(-?\d+(?:\.\d+)?)\s+(?:produces?|gives?|yields?|equals?)\s+(?:an?\s+)?([a-z][a-z0-9 _-]{1,20}?)\s+(?:of\s+)?(-?\d+(?:\.\d+)?)\b",
+            low,
+        )
+        m_target_x = re.search(
+            r"\bwhat\s+(?:output|value|result)\s+(?:should|would|will)\s+(?:an?\s+)?(?:[a-z][a-z0-9 _-]{0,20}?)\s*(-?\d+(?:\.\d+)?)\s+(?:produce|give|yield)\b",
+            low,
+        )
+        if m_rate and m_pt and m_target_x:
+            dx = float(m_rate.group(2))
+            dy = float(m_rate.group(4))
+            x0 = float(m_pt.group(2))
+            y0 = float(m_pt.group(4))
+            x1 = float(m_target_x.group(1))
+            if abs(dx) > 1e-12:
+                slope = dy / dx
+                y1 = y0 + slope * (x1 - x0)
+                y1_s = str(int(round(y1))) if abs(y1 - round(y1)) < 1e-9 else f"{y1:g}"
+                slope_s = str(int(round(slope))) if abs(slope - round(slope)) < 1e-9 else f"{slope:g}"
+                self.solved_count += 1
+                return {
+                    "kind": "linear_rate_extrapolation",
+                    "answer": (
+                        f"**{y1_s}** — the rate of change is `+{dy:g} / +{dx:g} = {slope_s}` per unit of input; "
+                        f"moving from `{x0:g}` to `{x1:g}` (`Δx = {x1 - x0:g}`) adds `{slope_s} × {x1 - x0:g} = {y1 - y0:g}`, giving `{y0:g} + {y1 - y0:g} = {y1_s}`."
+                    ),
+                }
+
         return None
 
     def stats(self) -> Dict[str, Any]:

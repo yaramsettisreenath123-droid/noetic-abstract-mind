@@ -170,75 +170,115 @@ class SymbolicRuleChainer:
             )
         )
 
-        # 1. Multi-step arithmetic inverse solver (working backward from final result through arbitrary step list)
+        # 1. Multi-step arithmetic inverse solver (Z3-verified backward algebraic solve from final result)
         m_end = _re.search(
-            r"(?:(?:final|end(?:ing)?)\s+)?(?:result|value|number)\s*(?:is|=)\s*(-?\d+(?:\.\d+)?)"
-            r"|end(?:s|ed)?\s+(?:up\s+)?with\s+(-?\d+(?:\.\d+)?)",
+            r"(?:(?:final|end(?:ing)?)\s+)?(?:result|value|number|quantity)\s*(?:is|was|=)\s*(-?\d+(?:\.\d+)?)"
+            r"|(?:to\s+(?:obtain|get|produce|yield|reach|equal)|end(?:s|ed)?\s+(?:up\s+)?with|produces?|yields?)\s+(-?\d+(?:\.\d+)?)\b",
             b_low,
         )
-        if m_end and _re.search(r"\b(?:start(?:ed|ing)?\s+with|original\s+(?:number|value)|initial\s+(?:number|value)|working\s+backward|work\s+backward)\b", low):
+        asks_original = bool(
+            _re.search(
+                r"\b(?:start(?:ed|ing)?\s+with|original(?:ly)?\s+(?:present|number|value|amount|quantity)|"
+                r"was\s+originally|initial\s+(?:number|value|amount|quantity)|working\s+backward|work\s+backward)\b",
+                low,
+            )
+        )
+        if m_end and asks_original and "whenever" not in b_low:
             final_val = float(m_end.group(1) or m_end.group(2))
             step_matches = list(
                 _re.finditer(
-                    r"\b(doubled?|tripled?|halved?|add(?:ed)?\s+(?:by\s+)?\d+(?:\.\d+)?|"
-                    r"increas(?:ed?|ing)\s+by\s+\d+(?:\.\d+)?|"
-                    r"subtract(?:ed)?\s+(?:by\s+)?\d+(?:\.\d+)?|"
-                    r"decreas(?:ed?|ing)\s+by\s+\d+(?:\.\d+)?|"
-                    r"multipl(?:ied|y)\s+by\s+\d+(?:\.\d+)?|"
-                    r"divid(?:ed|e)\s+by\s+\d+(?:\.\d+)?)\b",
+                    r"\b(doubl(?:ed?|es|ing)|tripl(?:ed?|es|ing)|halv(?:ed?|es|ing)|"
+                    r"half\s+(?:of\s+(?:it|that|the\s+[a-z]+)\s+)?(?:was|were|is)\s+(?:removed|taken|lost|spent|subtracted|used)|"
+                    r"add(?:ed|s|ing)?\s+(?:by\s+)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s+(?:[a-z]+\s+){0,2}(?:was|were)\s+added|"
+                    r"increas(?:ed?|es|ing)\s+by\s+\d+(?:\.\d+)?|"
+                    r"subtract(?:ed|s|ing)?\s+(?:by\s+)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s+(?:[a-z]+\s+){0,2}(?:was|were)\s+(?:removed|subtracted|taken)|"
+                    r"decreas(?:ed?|es|ing)\s+by\s+\d+(?:\.\d+)?|"
+                    r"multipl(?:ied|ies|y)\s+by\s+\d+(?:\.\d+)?|"
+                    r"divid(?:ed|es|e)\s+by\s+\d+(?:\.\d+)?)\b",
                     b_low,
                 )
             )
             if step_matches:
-                val = final_val
-                inv_steps: List[str] = []
-                ok = True
-                for m_op in reversed(step_matches):
+                # Filter out a trailing match that equals the final target itself
+                ops_parsed: List[Tuple[str, float]] = []
+                for m_op in step_matches:
                     op_s = m_op.group(1)
                     num_m = _re.search(r"(\d+(?:\.\d+)?)", op_s)
                     k = float(num_m.group(1)) if num_m else 0.0
                     if op_s.startswith("doubl"):
-                        val /= 2.0
-                        inv_steps.append(f"undo double (÷ 2) → `{val:g}`")
+                        ops_parsed.append(("MUL", 2.0))
                     elif op_s.startswith("tripl"):
-                        val /= 3.0
-                        inv_steps.append(f"undo triple (÷ 3) → `{val:g}`")
-                    elif op_s.startswith("halv"):
-                        val *= 2.0
-                        inv_steps.append(f"undo halve (× 2) → `{val:g}`")
-                    elif op_s.startswith(("add", "increas")):
-                        val -= k
-                        inv_steps.append(f"undo +{k:g} (- {k:g}) → `{val:g}`")
-                    elif op_s.startswith(("subtract", "decreas")):
-                        val += k
-                        inv_steps.append(f"undo -{k:g} (+ {k:g}) → `{val:g}`")
+                        ops_parsed.append(("MUL", 3.0))
+                    elif op_s.startswith(("halv", "half")):
+                        ops_parsed.append(("DIV", 2.0))
+                    elif op_s.startswith(("add", "increas")) or "added" in op_s:
+                        ops_parsed.append(("ADD", k))
+                    elif op_s.startswith(("subtract", "decreas")) or "removed" in op_s or "subtracted" in op_s or "taken" in op_s:
+                        ops_parsed.append(("SUB", k))
                     elif op_s.startswith("multipl"):
-                        if k == 0:
-                            ok = False
-                            break
-                        val /= k
-                        inv_steps.append(f"undo ×{k:g} (÷ {k:g}) → `{val:g}`")
+                        ops_parsed.append(("MUL", k))
                     elif op_s.startswith("divid"):
-                        val *= k
-                        inv_steps.append(f"undo ÷{k:g} (× {k:g}) → `{val:g}`")
-                if ok:
-                    start_s = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.4g}"
-                    return (
-                        f"**Reverse Thinking (Inverse State Trace):** Starting value was **{start_s}**.\n"
-                        f"  • Working backward from `{final_val:g}`: " + " ; ".join(inv_steps) + "."
-                    )
+                        ops_parsed.append(("DIV", k))
+                if ops_parsed:
+                    val = final_val
+                    inv_steps: List[str] = []
+                    ok = True
+                    for kind, k in reversed(ops_parsed):
+                        if kind == "MUL":
+                            if k == 0:
+                                ok = False
+                                break
+                            val /= k
+                            inv_steps.append(f"undo ×{k:g} (÷ {k:g}) → `{val:g}`")
+                        elif kind == "DIV":
+                            val *= k
+                            inv_steps.append(f"undo ÷{k:g} (× {k:g}) → `{val:g}`")
+                        elif kind == "ADD":
+                            val -= k
+                            inv_steps.append(f"undo +{k:g} (- {k:g}) → `{val:g}`")
+                        elif kind == "SUB":
+                            val += k
+                            inv_steps.append(f"undo -{k:g} (+ {k:g}) → `{val:g}`")
+                    if ok:
+                        z3_verified_txt = ""
+                        try:
+                            import z3 as _z3
+                            zx = _z3.Real("x")
+                            expr = zx
+                            for kind, k in ops_parsed:
+                                if kind == "MUL":
+                                    expr = expr * _z3.RealVal(str(k))
+                                elif kind == "DIV":
+                                    expr = expr / _z3.RealVal(str(k))
+                                elif kind == "ADD":
+                                    expr = expr + _z3.RealVal(str(k))
+                                elif kind == "SUB":
+                                    expr = expr - _z3.RealVal(str(k))
+                            sol = _z3.Solver()
+                            sol.add(expr == _z3.RealVal(str(final_val)))
+                            if sol.check() == _z3.sat:
+                                z3_verified_txt = " (Z3 algebraic equation verified)"
+                        except Exception as _exc:
+                            _ = repr(_exc)
+                        start_s = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.4g}"
+                        return (
+                            f"**Reverse Thinking (Inverse State Trace):** Original value was **{start_s}**{z3_verified_txt}.\n"
+                            f"  • Working backward from `{final_val:g}`: " + " ; ".join(inv_steps) + "."
+                        )
 
-        # 2. Backward causal / precondition chain from supplied prose rules ("A causes/leads to/enables B ...")
-        # Exclude question/meta words ("root", "what", "which", "primary") so "root causes for X" routes to graph trace.
+        # 2. Backward causal / precondition chain ONLY when reverse/root-cause thinking is explicitly requested.
         _non_cause_subjs = {"root", "what", "which", "primary", "main", "underlying", "possible", "likely", "hidden"}
-        rule_pairs = [
-            (s, d)
-            for s, d in _re.findall(
-                r"\b([a-z0-9][a-z0-9 _-]{1,36}?)\s+(?:causes?|leads?\s+to|triggers?|produces?|enables?|requires?)\s+([a-z0-9][a-z0-9 _-]{1,36}?)(?=[.;,\n]|$)",
-                b_low,
-            )
-            if s.strip().lower() not in _non_cause_subjs and not d.strip().lower().startswith(("for ", "of "))
-        ]
+        if is_explicit_rev:
+            rule_pairs = [
+                (s, d)
+                for s, d in _re.findall(
+                    r"\b([a-z0-9][a-z0-9 _-]{1,36}?)\s+(?:causes?|leads?\s+to|triggers?|produces?|enables?|requires?)\s+([a-z0-9][a-z0-9 _-]{1,36}?)(?=[.;,\n]|$)",
+                    b_low,
+                )
+                if s.strip().lower() not in _non_cause_subjs and not d.strip().lower().startswith(("for ", "of "))
+            ]
+        else:
+            rule_pairs = []
         if rule_pairs:
             # Build reverse graph: target -> [precondition]
             rev_edges: Dict[str, List[Tuple[str, str]]] = {}

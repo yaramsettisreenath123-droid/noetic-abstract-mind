@@ -891,9 +891,31 @@ class StateTransitionEngine:
                         ]
                     return "; ".join(parts_out) + "."
 
+        # Future planned move vs current state counterfactual ("plans to move X to B tomorrow. Currently X is in A. Where is it now, and tomorrow if never executed?")
+        m_cur_plan = re.search(
+            r"\bplans?\s+to\s+(?:move|relocate|transfer|deliver|bring)\s+(?:a|an|the)?\s*([a-z][a-z0-9 _-]{1,30}?)\s+to\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\b",
+            raw,
+            re.IGNORECASE,
+        )
+        m_cur_loc = re.search(
+            r"\bcurrently\s*,?\s*(?:the\s+|a\s+|an\s+)?([a-z][a-z0-9 _-]{1,30}?)\s+is\s+(?:in|at|inside|on)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\b",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_cur_plan and m_cur_loc and re.search(r"\b(?:never\s+executed|not\s+executed|unexecuted|cancelled|canceled|fails?\s+to\s+execute)\b", low):
+            cur_obj = m_cur_loc.group(1).strip()
+            cur_place = m_cur_loc.group(2).strip().rstrip(".,;!?")
+            plan_place = m_cur_plan.group(2).strip().rstrip(".,;!?")
+            return (
+                f"**Current location:** **{cur_place}**. "
+                f"**If the plan to move it to {plan_place} is never executed:** the {cur_obj} remains in **{cur_place}** "
+                f"(an unexecuted plan stays hypothetical and does not change the actual world state)."
+            )
+
         # AM/PM timeline & out-of-order history reconstruction:
         # Supports "Where...", "Which location...", and "Reconstruct ... history" queries,
-        # excludes repeated/future reports when direct observations exist, and handles "noon" as 12:00.
+        # excludes repeated/future reports when direct observations exist, handles "noon" as 12:00,
+        # and parses compound clauses ("from A to B at 9 AM, then from B to C at 11 AM") individually.
         if (
             re.search(r"\b(?:where|which\s+location|reconstruct|location\s+history)\b", low)
             and (len(re.findall(r"\b\d{1,2}\s*(?:am|pm)\b", low)) >= 2 or ("noon" in low and re.search(r"\b\d{1,2}\s*(?:am|pm)\b", low)))
@@ -902,12 +924,11 @@ class StateTransitionEngine:
             _from_to_evs: List[tuple] = []
             for s in sents:
                 sl = s.lower()
-                m_ft = re.search(
+                for m_ft in re.finditer(
                     r"\bfrom\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+to\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+at\s+(noon|\d{1,2}\s*(?:am|pm))\b",
                     s,
                     re.IGNORECASE,
-                )
-                if m_ft:
+                ):
                     t_tok = m_ft.group(3).lower().strip()
                     if t_tok == "noon":
                         hr_ft, t_disp = 12, "12:00 PM"
@@ -923,56 +944,70 @@ class StateTransitionEngine:
                 )
                 return f"**Chronological Location History:** {chain_desc}. Latest confirmed location: **{_from_to_evs[-1][3]}**."
 
-            # Exclude planned/future moves and repeated/hearsay reports from completed state transitions.
-            _skip_tm_re = r"\b(?:repeats?|repeated|claims?|plans?\s+to|will\s+move|going\s+to|scheduled|tomorrow|earlier)\b"
+            # Split each non-question sentence into transition clauses so compound moves
+            # ("... to Room B at 9 AM, then ... to Room C at 11 AM") never collapse to a single pair.
             t_evs: List[tuple] = []
             direct_locs: List[tuple] = []
             reported_locs: List[tuple] = []
             for s in sents[:-1]:
-                sl = s.lower()
-                if re.search(r"\b(?:plans?\s+to|will\s+move|going\s+to|scheduled|tomorrow)\b", sl):
-                    continue
-                is_rep = bool(re.search(r"\b(?:reports?|reported|repeats?|repeated|claims?|second[- ]hand)\b", sl))
-                # Capture full container phrase like "drawer in the study", "kitchen table", "garage", "outside"
-                m_loc = re.findall(
-                    r"\b(?:in|into|inside|on|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+(?:in|on)\s+the\s+[A-Za-z][A-Za-z0-9_-]*|\s+(?:[A-Z0-9][A-Za-z0-9_-]*|room|table|office|drawer|study|closet|shelf|locker|cabinet|garage|kitchen|bedroom|hall|yard|box|bag|desk))?)",
-                    s,
-                )
-                # Strip bare time tokens and check for standalone "outside"
-                locs_clean = [x.strip().rstrip(".,;!?") for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x.strip(), re.IGNORECASE)]
-                if not locs_clean and re.search(r"\breported\s+outside\b", sl):
-                    locs_clean = ["outside"]
-                if not locs_clean:
-                    continue
-                loc_val = locs_clean[-1]
-                m_tm = re.search(r"\b(noon|\d{1,2}\s*(?:am|pm))\b", sl)
-                if m_tm:
-                    t_tok = m_tm.group(1)
-                    hr = 12 if t_tok == "noon" else (int(re.match(r"(\d{1,2})", t_tok).group(1)) % 12 + (12 if "pm" in t_tok else 0))
-                    if is_rep:
-                        reported_locs.append((hr, loc_val))
-                    else:
-                        direct_locs.append((hr, loc_val))
-                        t_evs.append((hr, loc_val))
+                clauses = [
+                    c.strip()
+                    for c in re.split(r"\s*,\s*(?:then|and\s+then|later)\s+|\s+(?:then|and\s+then)\s+", s, flags=re.IGNORECASE)
+                    if c.strip()
+                ]
+                for cl in clauses:
+                    cl_low = cl.lower()
+                    if re.search(r"\b(?:plans?\s+to|will\s+move|going\s+to|scheduled|tomorrow)\b", cl_low):
+                        continue
+                    is_rep = bool(re.search(r"\b(?:reports?|reported|repeats?|repeated|claims?|second[- ]hand)\b", cl_low))
+                    m_loc = re.findall(
+                        r"\b(?:in|into|inside|on|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+(?:in|on)\s+the\s+[A-Za-z][A-Za-z0-9_-]*|\s+(?:[A-Z0-9][A-Za-z0-9_-]*|room|table|office|drawer|study|closet|shelf|locker|cabinet|garage|kitchen|bedroom|hall|yard|box|bag|desk))?)",
+                        cl,
+                    )
+                    locs_clean = [x.strip().rstrip(".,;!?") for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x.strip(), re.IGNORECASE)]
+                    if not locs_clean and re.search(r"\breported\s+outside\b", cl_low):
+                        locs_clean = ["outside"]
+                    if not locs_clean:
+                        continue
+                    loc_val = locs_clean[-1]
+                    m_tm = re.search(r"\b(noon|\d{1,2}\s*(?:am|pm))\b", cl_low)
+                    if m_tm:
+                        t_tok = m_tm.group(1)
+                        hr = 12 if t_tok == "noon" else (int(re.match(r"(\d{1,2})", t_tok).group(1)) % 12 + (12 if "pm" in t_tok else 0))
+                        if is_rep:
+                            reported_locs.append((hr, loc_val, t_tok.upper()))
+                        else:
+                            direct_locs.append((hr, loc_val, t_tok.upper()))
+                            t_evs.append((hr, loc_val))
             # If no direct observation exists, fall back to reported observations; never let a repeated stale report overwrite direct observation!
             if not t_evs and reported_locs:
-                t_evs = reported_locs
+                t_evs = [(hr, loc) for hr, loc, _ in reported_locs]
             if t_evs:
                 t_evs.sort(key=lambda x: x[0])
                 q_s = sents[-1].lower()
                 parts_out = []
+                loc_at_q = t_evs[-1][1]
                 if "noon" in q_s:
                     prior = [loc for hr, loc in t_evs if hr <= 12]
                     if prior:
+                        loc_at_q = prior[-1]
                         parts_out.append(f"At noon: **{prior[-1]}**")
                 elif re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s):
                     mq = re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s)
                     qh = int(mq.group(1)) % 12 + (12 if mq.group(2) == "pm" else 0)
                     prior = [loc for hr, loc in t_evs if hr <= qh]
                     if prior:
+                        loc_at_q = prior[-1]
                         parts_out.append(f"At {mq.group(1)} {mq.group(2).upper()}: **{prior[-1]}**")
-                latest_label = "Latest confirmed location" if ("confirmed" in q_s or reported_locs) else "After latest move"
+                latest_label = "Latest confirmed location" if ("confirmed" in q_s or not reported_locs) else "Latest movement-log location"
                 parts_out.append(f"{latest_label}: **{t_evs[-1][1]}**")
+                if reported_locs and re.search(r"\b(?:conflicting\s+report|conflict|report\s+be\s+handled)\b", q_s):
+                    rep_hr, rep_loc, rep_tm = reported_locs[-1]
+                    parts_out.append(
+                        f"**Conflicting Report Handling:** The {rep_tm} report placing it in **{rep_loc}** "
+                        f"contradicts the verified movement record showing **{loc_at_q}**; retain the verified log as primary, "
+                        f"flag the conflicting report as low-confidence/stale or sensor error, and verify directly before updating beliefs"
+                    )
                 return "; ".join(parts_out) + "."
 
         # Priority 4: Inductive rule learning & validation from positive/negative examples

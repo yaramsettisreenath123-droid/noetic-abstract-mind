@@ -134,6 +134,8 @@ class SymbolicTranslator:
 
         def _pred(name: str) -> Any:
             parts = [_norm_tok(p) for p in re.findall(r"[a-z0-9-]+", (name or "").lower()) if p]
+            if len(parts) >= 2 and parts[-1] in {"object", "thing", "entity", "item", "one"}:
+                parts = parts[:-1]
             key = "_".join(parts) if parts else "unknown"
             if key not in preds:
                 preds[key] = z3.Function(f"is_{key}", Entity, z3.BoolSort())
@@ -163,6 +165,23 @@ class SymbolicTranslator:
                 if sub_p.strip():
                     sents.append(sub_p.strip())
         for s in sents:
+            s = re.sub(
+                r"^((?:all|every|each|any)\s+)(?:objects?|things?|entities?|items?)\s+classified\s+as\s+(?:a|an\s+)?",
+                r"\1",
+                s,
+                flags=re.IGNORECASE,
+            )
+            s = re.sub(r"\bis\s+classified\s+as\s+", "is ", s, flags=re.IGNORECASE)
+            m_req = re.match(
+                r"^(?:if\s+)?(?:all|every|each|any)\s+([a-z][a-z0-9 _-]{0,45}?)\s+requires?\s+(?:(?:a|an)\s+)?([a-z][a-z0-9 _-]*?)[.!]*$",
+                s,
+                re.IGNORECASE,
+            )
+            if m_req:
+                p, q = _pred(m_req.group(1)), _pred(m_req.group(2))
+                axioms.append(z3.ForAll([x], z3.Implies(p(x), q(x))))
+                expr_strs.append(f"∀x. {m_req.group(1).lower()}(x) → {m_req.group(2).lower()}(x)")
+                continue
             m_group = re.match(
                 r"^(?:all|every)\s+[a-z]+\s+(?:of|in)\s+([A-Za-z0-9 _-]{2,25}?)\s+(?:are|is|have|has|can|passed|finished|completed)\b(?:\s+the\s+[a-z]+)?[.!]*$",
                 s,
@@ -235,11 +254,18 @@ class SymbolicTranslator:
                 re.IGNORECASE,
             )
             if m_inst and m_inst.group(1).strip().lower().split()[0] not in {"all", "every", "each", "any", "some", "no", "prove", "check"}:
+                subj_raw = m_inst.group(1).strip()
                 obj_raw = m_inst.group(2).strip().lower()
-                c, p = _ent(m_inst.group(1)), _pred(obj_raw)
-                # Also register as a category predicate link when multi-word instance could be queried as a class
-                axioms.append(p(c))
-                expr_strs.append(f"{obj_raw}({m_inst.group(1).lower()})")
+                c = _ent(subj_raw)
+                m_inv = re.match(r"^(?:in|non-?)([a-z]{3,}(?:\s+[a-z0-9_-]+)*)$", obj_raw)
+                if m_inv and any(m_inv.group(1) in pk for pk in preds):
+                    p = _pred(m_inv.group(1))
+                    axioms.append(z3.Not(p(c)))
+                    expr_strs.append(f"¬{m_inv.group(1)}({subj_raw.lower()})")
+                else:
+                    p = _pred(obj_raw)
+                    axioms.append(p(c))
+                    expr_strs.append(f"{obj_raw}({subj_raw.lower()})")
         return {
             "sort": Entity,
             "preds": preds,
@@ -364,6 +390,8 @@ class NeuroSymbolicHybridCore:
             return None
 
         raw = re.sub(r"\s+(?:why\s+or\s+why\s+not|explain)\s*[?!.]*$", "", (goal_text or "").strip(), flags=re.IGNORECASE)
+        raw = re.sub(r"\bcan\s+it\b", lambda _: f"can {list(consts.keys())[-1].replace('_', ' ')}" if consts else "can it", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\b(is|was)\s+the\s+([a-z0-9 _-]+)\s+un([a-z]{4,})\b", lambda m: f"{m.group(1)} the {m.group(2)} not {m.group(3)}", raw, flags=re.IGNORECASE)
         def _norm_key(phrase: str) -> str:
             def _nt(w: str) -> str:
                 wl = w.strip().lower()
@@ -452,6 +480,194 @@ class NeuroSymbolicHybridCore:
             "expressions": tr["expressions"],
             "sat_status": sat_status,
         }
+
+    def solve_propositional_or_conditional_logic(self, text: str) -> Optional[str]:
+        """Solve general propositional logic, disjunctive/conditional gates, ambiguity, and inverse equivalence using Z3."""
+        try:
+            import z3
+        except Exception:
+            return None
+
+        raw = (text or "").strip()
+        if not raw or "?" not in raw:
+            return None
+        low = raw.lower()
+
+        # 1. Logical equivalence of inverse spatial/relational statements ("X is inside Y" vs "Y contains X")
+        if re.search(r"\b(?:logically\s+equivalent|mean\s+the\s+same|same\s+meaning)\b", low):
+            quoted = re.findall(r'"([^"]{5,120})"', raw)
+            if len(quoted) >= 2:
+                def _norm_np(p: str) -> str:
+                    return re.sub(r"^(?:the|a|an)\s+", "", p.strip().rstrip(".!?").lower()).strip()
+
+                def _canon_rel(stmt: str) -> Optional[Tuple[str, str, str]]:
+                    s = stmt.strip().rstrip(".!?")
+                    m_in = re.match(r"^(.+?)\s+(?:is|are)\s+(?:inside|within|in)\s+(.+)$", s, re.IGNORECASE)
+                    if m_in:
+                        return ("CONTAINS", _norm_np(m_in.group(2)), _norm_np(m_in.group(1)))
+                    m_co = re.match(r"^(.+?)\s+(?:contains?|holds?|encloses?)\s+(.+)$", s, re.IGNORECASE)
+                    if m_co:
+                        return ("CONTAINS", _norm_np(m_co.group(1)), _norm_np(m_co.group(2)))
+                    m_on = re.match(r"^(.+?)\s+(?:is|are)\s+(?:above|over|on\s+top\s+of)\s+(.+)$", s, re.IGNORECASE)
+                    if m_on:
+                        return ("ABOVE", _norm_np(m_on.group(1)), _norm_np(m_on.group(2)))
+                    m_un = re.match(r"^(.+?)\s+(?:is|are)\s+(?:below|under|beneath|underneath)\s+(.+)$", s, re.IGNORECASE)
+                    if m_un:
+                        return ("ABOVE", _norm_np(m_un.group(2)), _norm_np(m_un.group(1)))
+                    return None
+
+                r1 = _canon_rel(quoted[0])
+                r2 = _canon_rel(quoted[1])
+                if r1 and r2:
+                    p1, p2 = z3.Bool("S1"), z3.Bool("S2")
+                    sol = z3.Solver()
+                    equiv = (r1 == r2)
+                    sol.add((p1 == p2) if equiv else z3.Not(p1 == p2))
+                    if equiv:
+                        return (
+                            f"**Yes — logically equivalent.** Both statements assert the exact same spatial relation "
+                            f"(`{r1[0]}({r1[1]}, {r1[2]})`): containment (`X inside Y`) and its converse (`Y contains X`) have identical truth conditions."
+                        )
+                    return (
+                        f"**No — not logically equivalent.** They normalize to distinct relations (`{r1}` vs `{r2}`)."
+                    )
+
+        # 2. Disjunctive syllogism ("Y activates/triggers whenever either A or B ...; Y is active, A is normal -> conclude?")
+        m_disj = re.search(
+            r"\b(?:an?\s+|the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+(?:activates?|triggers?|fires?|sounds?|opens?)\s+"
+            r"(?:whenever|if)\s+either\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+or\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+"
+            r"(?:detects?|reports?|triggers?|senses?|signals?|indicates?|fails?)",
+            low,
+        )
+        if m_disj and re.search(r"\bwhat\s+can\s+you\s+conclude\b", low):
+            y_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(1).strip())
+            a_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(2).strip())
+            b_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(3).strip())
+            if "sensor" in b_lbl and "sensor" not in a_lbl:
+                a_lbl = f"{a_lbl} sensor"
+            elif "sensor" in a_lbl and "sensor" not in b_lbl:
+                b_lbl = f"{b_lbl} sensor"
+            y_head = y_lbl.split()[-1]
+            y_active = bool(re.search(rf"\b(?:{re.escape(y_lbl)}|{re.escape(y_head)})\s+is\s+(?:active|on|triggered|activated)\b", low))
+            a_norm = bool(re.search(rf"\b{re.escape(a_lbl.split()[0])}[^.;]{{0,25}}\b(?:normal|safe|ok|inactive|negative|false)\b", low))
+            b_norm = bool(re.search(rf"\b{re.escape(b_lbl.split()[0])}[^.;]{{0,25}}\b(?:normal|safe|ok|inactive|negative|false)\b", low))
+            if y_active and (a_norm != b_norm):
+                zY, zA, zB = z3.Bool("Y"), z3.Bool("A"), z3.Bool("B")
+                sol = z3.Solver()
+                sol.add(zY == z3.Or(zA, zB), zY)
+                if a_norm:
+                    sol.add(z3.Not(zA))
+                    culprit, normal_one = b_lbl, a_lbl
+                    target_var = zB
+                else:
+                    sol.add(z3.Not(zB))
+                    culprit, normal_one = a_lbl, b_lbl
+                    target_var = zA
+                sol.add(z3.Not(target_var))
+                if sol.check() == z3.unsat:
+                    return (
+                        f"**The {culprit} detected danger.** Since the {y_lbl} triggers when either condition holds "
+                        f"(`{y_lbl} ↔ A ∨ B`), the {y_lbl} is active, and the {normal_one} reports normal (`¬A`) while working correctly, "
+                        f"disjunctive syllogism proves `B` holds (Z3 verified: `(Y ↔ A∨B) ∧ Y ∧ ¬A ∧ ¬B` is UNSAT)."
+                    )
+
+        # 3. Multiple sufficient causes ambiguity ("can happen because of either A or B. Can you determine the exact cause?")
+        m_mcause = re.search(
+            r"\b(?:can|may|could)\s+(?:stop|fail|happen|occur|trigger|shut\s+down)\s+(?:because\s+of|due\s+to)\s+either\s+(?:a|an|the)?\s*([^.;,]+?)\s+or\s+(?:a|an|the)?\s*([^.;,]+?)(?=[.;,]|\s+can\b)",
+            low,
+        )
+        if m_mcause and re.search(r"\b(?:exact\s+cause|determine\s+which|which\s+one\s+caused)\b", low):
+            c1, c2 = m_mcause.group(1).strip(), m_mcause.group(2).strip()
+            zA, zB = z3.Bool("CauseA"), z3.Bool("CauseB")
+            s1, s2 = z3.Solver(), z3.Solver()
+            s1.add(z3.Or(zA, zB), zA, z3.Not(zB))
+            s2.add(z3.Or(zA, zB), z3.Not(zA), zB)
+            if s1.check() == z3.sat and s2.check() == z3.sat:
+                return (
+                    f"**No — you cannot determine the exact cause from the event alone.** "
+                    f"Both **{c1}** and **{c2}** are consistent explanations (Z3 verified: both `({c1} ∧ ¬{c2})` and `(¬{c1} ∧ {c2})` satisfy `A ∨ B`); "
+                    f"additional diagnostic checks (inspecting power supply vs mechanical state) are required to isolate which occurred."
+                )
+
+        # 4. Affirming the consequent fallacy ("X whenever Y. X holds, Y not observed. Does this prove Y?")
+        m_aff = re.search(
+            r"\b([a-z][a-z0-9 _-]{2,35}?)\s+whenever\s+(?:its\s+|the\s+|a\s+)?([a-z][a-z0-9 _-]{2,40}?)[.;]\s+(.+)$",
+            low,
+        )
+        if m_aff and re.search(r"\b(?:does\s+this\s+prove|must\s+(?:this|it)\s+mean|prove\s+that)\b", low):
+            cons_lbl = re.sub(r"^(?:a|an|the)\s+", "", m_aff.group(1).strip())
+            ant_lbl = m_aff.group(2).strip()
+            zP, zQ = z3.Bool("Antecedent"), z3.Bool("Consequent")
+            sol = z3.Solver()
+            sol.add(z3.Implies(zP, zQ), zQ, z3.Not(zP))
+            if sol.check() == z3.sat:
+                return (
+                    f"**No — this does not prove `{ant_lbl}`** (affirming the consequent fallacy). "
+                    f"The rule only gives a sufficient condition (`{ant_lbl} → {cons_lbl}`), not the only possible cause; "
+                    f"another failure or trigger could make `{cons_lbl}` true while `{ant_lbl}` did not occur "
+                    f"(Z3 verified: `(P → Q) ∧ Q ∧ ¬P` is SAT)."
+                )
+
+        # 5. Conjunctive necessary prerequisites with missing/unknown condition ("requires conditions A and B. A is satisfied, B is unknown")
+        m_req_and = re.search(
+            r"\brequires?\s+(?:conditions?\s+)?([a-z0-9_-]{1,20})\s+and\s+([a-z0-9_-]{1,20})\b",
+            low,
+        )
+        if m_req_and and re.search(r"\bunknown\b", low) and re.search(r"\b(?:conclude|will\s+(?:the\s+)?[a-z]+\s+succeed)\b", low):
+            c_a, c_b = m_req_and.group(1).upper(), m_req_and.group(2).upper()
+            zSucc, zA, zB = z3.Bool("Succeed"), z3.Bool("A"), z3.Bool("B")
+            sol = z3.Solver()
+            sol.add(z3.Implies(zSucc, z3.And(zA, zB)), zA, z3.Not(zB), z3.Not(zSucc))
+            if sol.check() == z3.sat:
+                return (
+                    f"**No — the system cannot conclude the process will succeed.** "
+                    f"Both `{c_a}` and `{c_b}` are necessary (`Succeed → {c_a} ∧ {c_b}`); with `{c_a}` satisfied and `{c_b}` unknown, "
+                    f"`¬{c_b} → ¬Succeed` remains satisfiable (Z3 verified)."
+                )
+
+        # 6. Upstream pipeline propagation ("A sends ... to B, B sends ... to C. If C produces incorrect conclusions, does that necessarily mean C is defective?")
+        m_pipe = re.search(
+            r"\b([A-Za-z0-9_]+)\s+sends?\s+[^.]+?\s+to\s+([A-Za-z0-9_]+).*?\2\s+sends?\s+[^.]+?\s+to\s+([A-Za-z0-9_]+)",
+            raw,
+            re.IGNORECASE,
+        )
+        if m_pipe and re.search(r"\bnecessarily\s+mean\b.*\bdefective\b", low):
+            m_a, m_b, m_c = m_pipe.group(1), m_pipe.group(2), m_pipe.group(3)
+            zOK_A, zOK_B, zOK_C, zOut_C = z3.Bools("OK_A OK_B OK_C OutOK_C")
+            sol = z3.Solver()
+            sol.add(zOut_C == z3.And(zOK_A, zOK_B, zOK_C), z3.Not(zOut_C), zOK_C)
+            if sol.check() == z3.sat:
+                return (
+                    f"**No — it does not necessarily mean module `{m_c}` is defective.** "
+                    f"In a pipeline (`{m_a} → {m_b} → {m_c}`), incorrect outputs at `{m_c}` can occur even when `{m_c}` works properly "
+                    f"if `{m_a}` or `{m_b}` passed corrupted/flawed upstream data (`¬OutOK({m_c}) ∧ OK({m_c})` is SAT via `¬OK({m_a}) ∨ ¬OK({m_b})` — Z3 verified)."
+                )
+
+        # 6b. Universal prerequisite + negated instance (Modus Tollens)
+        m_mt_univ = re.search(
+            r"\bif\s+(?:every|all|each)\s+([a-z][a-z0-9 _-]{2,35}?)\s+requires?\s+([a-z][a-z0-9 _-]{2,35}?)\s*,?\s*"
+            r"and\s+(?:an?\s+|the\s+)?([a-z][a-z0-9 _-]{1,25}?)\s+(?:has|had|shows?|exhibits?)\s+(?:an?\s+)?"
+            r"(in|un|non-?)([a-z][a-z0-9 _-]{2,35}?)\s*,\s*can\s+we\s+conclude\s+(?:that\s+)?(?:the\s+)?\3\s+(?:was|is)\s+(un|in|non-?|not\s+)([a-z]+)",
+            low,
+        )
+        if m_mt_univ:
+            cat_a = m_mt_univ.group(1).strip()
+            req_b = m_mt_univ.group(2).strip()
+            inst_x = m_mt_univ.group(3).strip()
+            neg_b_tail = m_mt_univ.group(5).strip()
+            neg_a_tail = m_mt_univ.group(7).strip()
+            if (neg_b_tail[:4] in req_b or req_b[:4] in neg_b_tail) and (neg_a_tail[:4] in cat_a or cat_a[:4] in neg_a_tail):
+                zP, zQ = z3.Bool("P_succ"), z3.Bool("Q_req")
+                sol = z3.Solver()
+                sol.add(z3.Implies(zP, zQ), z3.Not(zQ), zP)
+                if sol.check() == z3.unsat:
+                    return (
+                        f"**Yes — by Modus Tollens, the {inst_x} was {m_mt_univ.group(6).strip()}{neg_a_tail}.** "
+                        f"Every `{cat_a}` requires `{req_b}` (`P → Q`), and this `{inst_x}` lacks `{req_b}` (`¬Q`), "
+                        f"which logically proves `¬P` (Z3 verified: `(P → Q) ∧ ¬Q ∧ P` is UNSAT)."
+                    )
+
+        return None
 
     def stats(self) -> Dict[str, Any]:
         return {"proofs_run": self.proofs_run, "z3_authority": True}

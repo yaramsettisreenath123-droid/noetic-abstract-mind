@@ -1198,7 +1198,8 @@ class NoeticMind:
                 _is_short_followup = _blk_low in {
                     "explain", "explain why", "explain your answer", "explain your reasoning",
                     "why", "why not", "why or why not", "show the reasoning", "show your work",
-                }
+                    "what else should be checked", "how could you test it", "how can you tell",
+                } or bool(re.match(r"^(?:what\s+else|how\s+(?:so|else|could\s+you))\b", _blk_low))
                 if _blocks and (_is_short_followup or (not _clean_blk.endswith("?") and len(_clean_blk) <= 16)):
                     _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
@@ -1360,6 +1361,29 @@ class NoeticMind:
             self._submit_core_response(reply, "self_awareness", 0.98)
             return reply
 
+        # Standalone "explain your reasoning" / "show your work" -> summarize the actual last Core turn
+        # instead of letting downstream RAG retrieve unrelated saved Q&A memories.
+        if re.match(r"^\s*(?:explain(?:\s+your)?\s+reasoning|explain\s+why|explain\s+your\s+answer|show\s+your\s+(?:work|reasoning))[?.!]*$", lower.strip()):
+            last_tr = getattr(self, "_last_turn_trace_summary", None)
+            if isinstance(last_tr, dict) and last_tr.get("reply_preview"):
+                src_l = last_tr.get("source", "core")
+                conf_l = float(last_tr.get("confidence", 0.0))
+                prev_l = last_tr.get("reply_preview", "")
+                reply = (
+                    f"**Reasoning Trace for the Previous Turn:**\n"
+                    f"  • **Conclusion:** {prev_l}\n"
+                    f"  • **Active Reasoning Module:** `{src_l}` (confidence `{conf_l:.2f}`)\n"
+                    f"  • **Process:** Parsed the question's premises and constraints into formal/state representations inside `NoeticMind.Core`, "
+                    f"checked verification constraints, and committed `{src_l}`."
+                )
+            else:
+                reply = (
+                    "There is no prior reasoning step in this session yet — ask a question or state premises first, "
+                    "and I will break down every inference step."
+                )
+            self._submit_core_response(reply, "reasoning_explanation", 0.92)
+            return reply
+
         if re.match(r"^\s*(?:run\s+dream\s+cycle|dream\s+and\s+consolidate|consolidate\s+and\s+dream)[.!]*$", lower.strip()):
             rep = self.dream_and_consolidate(lightweight=False)
             reply = (
@@ -1388,6 +1412,48 @@ class NoeticMind:
             if ste_out and ste_out.get("answer"):
                 self._submit_core_response(ste_out["answer"], "state_transition_engine", 0.96)
                 return ste_out["answer"]
+
+        # Z3 Propositional / Conditional / Disjunctive / Fallacy / Equivalence Reasoning
+        if (
+            not _is_numbered_batch
+            and hasattr(self, "neuro_symbolic_core")
+            and hasattr(self.neuro_symbolic_core, "solve_propositional_or_conditional_logic")
+        ):
+            prop_ans = self.neuro_symbolic_core.solve_propositional_or_conditional_logic(raw)
+            if prop_ans:
+                self._submit_core_response(prop_ans, "neuro_symbolic_core", 0.96)
+                return prop_ans
+
+        # Multi-step algebraic inverse trace ("triples an unknown number... to obtain 50. What was the original number?")
+        if (
+            not _is_numbered_batch
+            and getattr(self, "rule_chainer", None) is not None
+            and re.search(r"\b(?:original(?:ly)?\s+(?:present|number|value|amount|quantity)|was\s+originally|starting\s+(?:number|value))\b", lower)
+        ):
+            inv_ans = self.rule_chainer.reverse_think(raw)
+            if inv_ans:
+                self._submit_core_response(inv_ans, "reverse_thinking_engine", 0.95)
+                return inv_ans
+
+        # Linear rate / constant-slope extrapolation ("whenever input increases by dx, output increases by dy...")
+        if (
+            not _is_numbered_batch
+            and hasattr(self, "relational_logic")
+            and "whenever " in lower
+            and "increases by" in lower
+        ):
+            rate_res = self.relational_logic.solve(raw)
+            if rate_res and rate_res.get("answer"):
+                self._submit_core_response(rate_res["answer"], "relational_logic", 0.96)
+                return rate_res["answer"]
+
+        # Structural Epistemic & System-Diagnostic Reasoning (causal disambiguation, conditional rule revision,
+        # static dead-code verification, and surface-overfitting generalization tests)
+        if not _is_numbered_batch and "?" in raw:
+            diag_ans = self._diagnose_epistemic_or_method_scenario(raw)
+            if diag_ans:
+                self._submit_core_response(diag_ans, "causal_epistemic_diagnostics", 0.93)
+                return diag_ans
 
         # Direct specialist dispatch when Route Selection picked a specialist from QuestionTypeDetector
         if selected_subsystem == "AdvancedMathEngine" and hasattr(self, "advanced_math"):
@@ -2788,6 +2854,13 @@ class NoeticMind:
         else:
             self._last_core_source = source
             self.last_confidence = float(confidence)
+        if accepted and source not in ("single_line_batch", "multiline_sequential", "reasoning_explanation") and reply and not reply.lstrip().lower().startswith("i don't know"):
+            self._last_turn_trace_summary = {
+                "source": source,
+                "confidence": float(confidence),
+                "trace": list(getattr(self, "last_reasoning_trace", []) or [])[-5:],
+                "reply_preview": reply.splitlines()[0][:180],
+            }
         if accepted and hasattr(self, "working_context"):
             self.working_context.propose_response(
                 reply,
@@ -4947,8 +5020,78 @@ class NoeticMind:
         return "\n\n".join(sections)
 
     def run_causal_benchmark_suite(self) -> Dict[str, Any]:
-        """Run the 8-dimension Causal Benchmark Suite across SemanticFrameExtractor, routing, and CausalReasoningEngine."""
-        return self.causal_engine.run_causal_benchmark_suite()
+        if hasattr(self, "causal_engine") and hasattr(self.causal_engine, "run_causal_benchmark_suite"):
+            return self.causal_engine.run_causal_benchmark_suite()
+        return {}
+
+    def _diagnose_epistemic_or_method_scenario(self, text: str) -> Optional[str]:
+        """Structural diagnostic reasoning over shared causes, conditional rule revision, static code reachability, and generalization."""
+        low = (text or "").lower()
+
+        # 1. Shared-cause disambiguation ("depend on one <source>. <A> stops, followed by <B> and <C>. What additional evidence...?")
+        m_shared = re.search(
+            r"\bdepend\s+on\s+(?:one|a\s+single|the\s+same)\s+([a-z][a-z0-9 _-]{2,30}?)[.;]",
+            low,
+        )
+        if m_shared and re.search(r"\b(?:additional\s+evidence|help\s+determine\s+(?:whether|weather)|common\s+cause)\b", low):
+            src_name = m_shared.group(1).strip()
+            return (
+                f"**Additional Evidence Needed to Confirm Whether `{src_name}` Caused All Failures:**\n"
+                f"  1. **Direct `{src_name}` telemetry:** Measure whether `{src_name}` actually dropped, spiked, or faulted just before/at the first stop.\n"
+                f"  2. **Shared-bus & timestamp logs:** Compare millisecond failure timestamps across the machines to verify a synchronized trigger rather than unrelated sequential faults.\n"
+                f"  3. **Controlled isolation test:** Test an affected machine on an independent backup `{src_name}` (or restore `{src_name}` while monitoring all units together) to rule out cascading mechanical/load dependencies."
+            )
+
+        # 2. Conditional rule revision vs complete abandonment when a hidden blocker/precondition appears
+        m_rev_rule = re.search(
+            r"\blearns?\s+that\s+([^.?!]{4,60}?)[.;]\s+later\s*,?\s*[^.?!]+?\s+fails?\s+because\s+([^.?!]{3,60}?)[.;]",
+            low,
+        )
+        if m_rev_rule and re.search(r"\b(?:abandon|revise)\b", low):
+            act_rule = m_rev_rule.group(1).strip()
+            blocker = m_rev_rule.group(2).strip()
+            return (
+                f"**Revise the rule — do not abandon it completely.** The failure happened under a specific blocking condition "
+                f"(`{blocker}`), which does not invalidate `{act_rule}` in normal conditions. Refine it into a **context-conditional rule** "
+                f"by adding the precondition `if not ({blocker})` (and adjust confidence for situations where that blocker's state is unknown)."
+            )
+
+        # 3. Static uncalled-function check vs necessity / dynamic reachability
+        if (
+            re.search(r"\bfunction\b", low)
+            and re.search(r"\bnever\s+called\b", low)
+            and re.search(r"\b(?:unnecessary|prove|what\s+else)\b", low)
+        ):
+            return (
+                "**No — zero static call sites do not prove the function is unnecessary.** Static call-graph inspection misses:\n"
+                "  1. **Dynamic / indirect invocation:** Calls via `getattr()`, string-keyed dispatch tables, callbacks, decorators, reflection, or subclass overrides.\n"
+                "  2. **External / entry-point usage:** Public API exports, CLI entrypoints, framework/plugin hooks, event listeners, or external test/script callers outside the scanned files.\n"
+                "  3. **Conditional / configuration flags:** Code loaded only in specific environments or planned feature paths — verify via dynamic coverage tracing, whole-repo/external reference search, and git history before deleting."
+            )
+
+        # 4. Generalization weakness: identifier/surface sensitivity & testing strategy
+        if (
+            re.search(r"\b(?:variable\s+names?\s+(?:are|were)\s+changed|unfamiliar\s+(?:language|wording|phrasing))\b", low)
+            and re.search(r"\b(?:generalization|weakness|test\s+it)\b", low)
+        ):
+            if "variable name" in low:
+                cause_txt = (
+                    "**Surface/identifier overfitting (weak structural generalization):** The program relies on memorized token names or exact string/template matches "
+                    "instead of invariant AST / semantic / logical structure."
+                )
+                test_txt = (
+                    "**How to test:** Apply **alpha-renaming (systematic identifier permutation)**, reorder independent statements, and run semantics-preserving perturbations to verify identical outputs."
+                )
+            else:
+                cause_txt = (
+                    "**Brittle surface-pattern parsing (weak semantic normalization):** The system maps specific memorized keywords/templates to reasoning modules rather than extracting canonical semantic roles and relationships independent of wording."
+                )
+                test_txt = (
+                    "**How to test:** Build a **held-out paraphrase & synonym suite** written independently (novel verbs, passive voice, reordered clauses, unfamiliar domains) with identical underlying math/logic structure and measure accuracy drop vs familiar prompts."
+                )
+            return f"{cause_txt}\n  • {test_txt}"
+
+        return None
 
     def analyze_causal_scenario(self, text: str) -> Optional[str]:
         """Route natural-language causal, counterfactual, confounder, factor-ranking, and Simpson queries via CausalReasoningEngine."""

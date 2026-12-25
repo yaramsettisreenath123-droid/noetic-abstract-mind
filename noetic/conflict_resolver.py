@@ -143,6 +143,8 @@ class ConflictResolutionHierarchy:
         "object_world_plan_followup": "VERIFIED_FACT",
         "CausalReasoningEngine": "VERIFIED_FACT",
         "CausalReasoning": "VERIFIED_FACT",
+        "causal_epistemic_diagnostics": "VERIFIED_FACT",
+        "reasoning_explanation": "EXECUTIVE_DIRECTIVE",
         "ConstraintDesignEngine": "VERIFIED_FACT",
         "ConstraintDesign": "VERIFIED_FACT",
         "ast_code_understanding": "VERIFIED_FACT",

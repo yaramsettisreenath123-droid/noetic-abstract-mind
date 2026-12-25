@@ -452,6 +452,13 @@ class ConstraintDesignEngine:
             kw in low for kw in ("def ", "class ", "import ", "return ", "rank them", "most likely cause", "ruled out", "what do i pay", "% off", "how much")
         ):
             return False
+        # Deductive quantifier / categorical syllogisms are NOT constraint-design problems
+        if (
+            re.search(r"\b(?:every|all|no|none\s+of)\s+[a-z]", low)
+            and re.search(r"\b(?:can\s+(?:it|a|an)|could\s+(?:it|a|an)|does\s+this\s+prove|can\s+we\s+conclude|classified\s+as|logically\s+equivalent)\b", low)
+            and not re.search(r"\b(?:design|propose|budget|strategy|tradeoffs?|optimize)\b", low)
+        ):
+            return False
         advantages, limits = cls._extract_constraints(raw)
         has_choice_tradeoff = bool(
             (re.search(r"\b(?:should\s+(?:it|we|they)|prioritize|tradeoffs?|split\b|equally\b|rather\s+than)\b", low)

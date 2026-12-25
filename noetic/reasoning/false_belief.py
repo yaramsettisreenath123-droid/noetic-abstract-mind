@@ -30,7 +30,11 @@ from .situation_parse import (
 # movement verb ("...and moved the book into a box") would be taken for the
 # actor.  Everything that legitimately varies in case (verbs, articles,
 # question words) is wrapped in a scoped (?i:...) group instead.
-_AGENT = r"(?P<agent>[Mm]y\s+(?:brother|sister|father|mother|mom|dad|friend|son|daughter|wife|husband|partner|roommate)|(?:[Aa]n?|[Tt]he|[Aa]nother)\s+(?:first\s+|second\s+)?(?:robot|person|student|child|guard|worker|visitor|player)|[A-Z][a-z]+(?:'[A-Za-z]+)?|I|[Hh]e|[Ss]he|[Tt]hey)"
+_AGENT = (
+    r"(?P<agent>[Mm]y\s+(?:brother|sister|father|mother|mom|dad|friend|son|daughter|wife|husband|partner|roommate)"
+    r"|(?:[Aa]n?|[Tt]he|[Aa]nother)\s+(?:first\s+|second\s+)?(?!(?:key|ball|book|box|coin|cup|bag|drawer|cabinet|locker|room|table|is|was|are|were|in|on|at|to|from|into|inside)\b)[a-z][a-z0-9_-]{2,20}"
+    r"|[A-Z][a-z]+(?:'[A-Za-z]+)?|I|[Hh]e|[Ss]he|[Tt]hey)"
+)
 
 # Articles and possessives belong to the phrase but not to the name of the
 # thing itself: "the book" and "her charger" are tracked as "book" and
@@ -95,7 +99,7 @@ _STATIC_LOC_RE = re.compile(
 _ACTUAL_RE = re.compile(
     r"\b(?i:where)\s+(?i:is|are|should)\s+"
     r"(?P<object>[A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,2})"
-    r"(?:\s+(?i:be|actually|now|currently|relative\s+to\s+[^?]+))*\s*(?:\?|$)"
+    r"(?:\s+(?i:be|actually|now|currently|located|placed|stored|kept|relative\s+to\s+[^?]+))*\s*(?:\?|$)"
     r"|\b(?i:where)\s+(?i:does|did)\s+(?P<live_agent>[A-Z][a-z]+)\s+(?i:live)\b"
 )
 
@@ -103,7 +107,7 @@ _PRONOUN_AGENTS = {"he", "she", "they"}
 _PRONOUN_OBJECTS = {"it", "them", "this", "that", "there", "they"}
 _DETERMINERS = ("the ", "a ", "an ", "his ", "her ", "their ", "my ", "its ")
 # Words that can trail the object in a question without being part of it.
-_TRAILING_QUESTION_WORDS = ("actually", "now", "currently", "first", "then", "really")
+_TRAILING_QUESTION_WORDS = ("actually", "now", "currently", "first", "then", "really", "located", "placed", "stored", "kept")
 
 # How an agent's own action reads back in English.
 _ACTION_PHRASE = {
@@ -261,6 +265,35 @@ def _events(text: str) -> Tuple[
                 # object locations before they left.
                 for k, v in actual.items():
                     beliefs.setdefault(agent, {}).setdefault(k, v)
+
+        # Observation clauses ("A robot observes a key inside a drawer") record both actual state and observer's belief.
+        m_obs = re.match(
+            rf"^(?:(?i:later|then)\s+)?{_AGENT}\s+(?i:observes?|observed|sees?|saw|finds?|found|spots?|spotted|notices?|noticed)\s+{_DET}(?P<object>{_NOUN})\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})[.!]*$",
+            s_clean_temp,
+        )
+        if m_obs:
+            o_ag = _resolve_agent(m_obs.group("agent"), last_agent)
+            o_obj = _canonical_entity(_resolve_object(m_obs.group("object"), last_object), actual)
+            o_loc = _canonical_entity(_strip_determiner(m_obs.group("location")), actual) or m_obs.group("location").lower()
+            if o_ag and o_obj and o_loc:
+                actual[o_obj] = o_loc
+                beliefs.setdefault(o_ag, {})[o_obj] = o_loc
+                last_agent = o_ag
+                last_object = o_obj
+
+        # Trailing absence clause inside a move sentence ("... while the first robot is absent")
+        m_while_abs = re.search(rf"\bwhile\s+{_AGENT}\s+(?i:is|was)\s+(?i:absent|away|out|gone)\b", sentence)
+        if m_while_abs:
+            w_ag = _resolve_agent(m_while_abs.group("agent"), last_agent)
+            if w_ag:
+                # Map ordinal back-references like "the first robot" -> existing agent of role "robot"
+                m_ord = re.match(r"^(?:the\s+)?(?:first|initial|original)\s+([a-z]+)$", w_ag, re.IGNORECASE)
+                if m_ord:
+                    role_w = m_ord.group(1).lower()
+                    matched_existing = next((ag for ag in beliefs if role_w in ag.lower().split()), None)
+                    if matched_existing:
+                        w_ag = matched_existing
+                absences.append((index, w_ag))
 
         init_loc = re.match(
             rf"^(?:the\s+|a\s+|an\s+|my\s+)?([a-z0-9 _-]{{2,25}}?)\s+(?:(?:is|are|was|were)\s+(?:parked\s+|located\s+)?({location_prep_pattern()}|outside)|lives\s+(in|at))\s+(?:the\s+|a\s+|an\s+|my\s+)?([a-z0-9 _-]{{2,30}}?)[.!]*$",
@@ -893,6 +926,13 @@ def solve_false_belief(text: str) -> Optional[str]:
     for agent, obj in look_pairs:
         if not agent:
             continue
+        if agent not in beliefs:
+            m_ord = re.match(r"^(?:the\s+)?(?:first|initial|original)\s+([a-z]+)$", agent, re.IGNORECASE)
+            if m_ord:
+                role_w = m_ord.group(1).lower()
+                matched_existing = next((ag for ag in beliefs if role_w in ag.lower().split()), None)
+                if matched_existing:
+                    agent = matched_existing
         if obj is None and len(beliefs.get(agent, {})) == 1:
             obj = next(iter(beliefs[agent]))
         elif obj is None and len(actual) == 1:
