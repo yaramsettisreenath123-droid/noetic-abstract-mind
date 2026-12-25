@@ -107,6 +107,8 @@ class ConflictResolutionHierarchy:
         "core_pronoun_clarification": "EXECUTIVE_DIRECTIVE",
         "advanced_math_engine": "VERIFIED_FACT",
         "AdvancedMathEngine": "VERIFIED_FACT",
+        "math_sim": "VERIFIED_FACT",
+        "executable_math_sim": "VERIFIED_FACT",
         "calculator": "VERIFIED_FACT",
         "OfflineCalculator": "VERIFIED_FACT",
         "relational_logic": "VERIFIED_FACT",

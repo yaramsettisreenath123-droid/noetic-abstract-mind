@@ -442,7 +442,8 @@ class NoeticMind:
 
     def learn_from_decision_outcome(self, successful: bool) -> str:
         """Update persistent decision preferences from explicit outcome feedback."""
-        return self.decision_engine.learn_from_last_decision(successful)
+        with self.core_authorized():
+            return self.decision_engine.learn_from_last_decision(successful)
 
     def discover_rules(
         self,
@@ -480,7 +481,8 @@ class NoeticMind:
 
     def run_curiosity_cycle(self, max_objectives: int = 2) -> Dict[str, Any]:
         """Run CuriosityEngine: generate questions from attention focus and investigate them."""
-        return self.workspace.curiosity_engine.run_cycle(max_objectives=max_objectives)
+        with self.core_authorized():
+            return self.workspace.curiosity_engine.run_cycle(max_objectives=max_objectives)
 
     def attention_focus(self, k: int = 5) -> List[Dict[str, Any]]:
         """Return top-k prioritized items from AttentionManager."""
@@ -1641,6 +1643,20 @@ class NoeticMind:
 
         _sem_ir = getattr(self, "_current_semantic_ir", None)
         _ir_goals = [g.get("goal_type") for g in (_sem_ir.get("goals") or []) if isinstance(g, dict)] if isinstance(_sem_ir, dict) else []
+
+        if (
+            not _is_numbered_batch
+            and getattr(self, "math_sim", None) is not None
+            and (
+                re.match(r"^\s*(?:sympy|z3|solve\s+constraints?|prove\s+constraint)\s*:", lower)
+                or re.search(r"\b(?:what\s+happens\s+if\b.*\blatency\b|\bsimulate\s+\d+\b|\bstress\s+test\b)", lower)
+            )
+        ):
+            _ms_res = self.math_sim.run_genius_loop(raw)
+            if _ms_res is not None:
+                _ms_reply = _ms_res.format_english()
+                self._submit_core_response(_ms_reply, "math_sim", float(_ms_res.confidence))
+                return _ms_reply
 
         plan_reply = None if "TEMPORAL_STATE_AT" in _ir_goals else (self.planning_pipeline.run(raw) if getattr(self, "planning_pipeline", None) is not None else None)
         if plan_reply:
@@ -3186,17 +3202,20 @@ class NoeticMind:
         """Parse source code into AST concepts, call graphs, and universal algorithmic archetypes."""
         return self.ast_layer.parse_source_code(source_code, module_name=module_name)
 
-    def debug_code(self, source_code: str) -> str:
+    def debug_code(self, source_code: str) -> Optional[str]:
         """Debug Python code offline using AST static and control-flow analysis."""
-        return self.code_engine.debug_code(source_code)
+        with self.core_authorized():
+            return self.code_engine.debug_code(source_code)
 
-    def fix_code(self, source_code: str) -> str:
+    def fix_code(self, source_code: str) -> Optional[str]:
         """Apply conservative, mechanical AST fixes without executing the code."""
-        return self.code_engine.fix_code(source_code)
+        with self.core_authorized():
+            return self.code_engine.fix_code(source_code)
 
-    def generate_code(self, specification: str) -> str:
+    def generate_code(self, specification: str) -> Optional[str]:
         """Generate verified Python code offline from a specification."""
-        return self.code_engine.generate_code(specification)
+        with self.core_authorized():
+            return self.code_engine.generate_code(specification)
 
     def build_application(self, specification: str, output_dir: Optional[str] = None) -> str:
         """Create a runnable local-first app project from a natural-language brief."""
@@ -3241,9 +3260,18 @@ class NoeticMind:
         with self.core_authorized():
             sim_report = self.simulation.simulate_all_subjects(max_subjects=max_subjects)
             decision = self.decision_engine.decide()
-        hygiene = self.self_healer.run_graph_hygiene_sweep()
-        curiosity = self.workspace.curiosity_engine.run_cycle(max_objectives=2)
-        concepts_formed = self.workspace.form_abstract_concepts(min_cluster_size=3, max_new=1)
+            hygiene = self.self_healer.run_graph_hygiene_sweep()
+            curiosity = self.workspace.curiosity_engine.run_cycle(max_objectives=2)
+            concepts_formed = self.workspace.form_abstract_concepts(min_cluster_size=3, max_new=1)
+            if (
+                getattr(self, "autonomous_understanding", None) is not None
+                and getattr(self.permissions, "allow_learning", True)
+                and getattr(self.permissions, "allow_self_understanding", True)
+            ):
+                for item in self.workspace.attention.top_focus(k=2):
+                    cid = item.get("concept_id") if isinstance(item, dict) else None
+                    if cid:
+                        self.autonomous_understanding.form_own_understanding(cid)
         governance = self.governance.audit()
         if self.store is not None:
             self.store.save_mind(self)
@@ -3375,9 +3403,10 @@ class NoeticMind:
         """Return structured (belief, confidence, evidence, explanation_of_confidence) from CognitiveCritic & WorldState."""
         return self.cognitive_critic.explain_belief_confidence(query)
 
-    def explain_belief(self, query: str) -> str:
+    def explain_belief(self, query: str) -> Optional[str]:
         """Explain a stored claim, its current confidence, and evidence provenance."""
-        return self.world_state.explain_belief(query)
+        with self.core_authorized():
+            return self.world_state.explain_belief(query)
 
     def revise_belief(self, claim_id: str, supports: bool, source: str = "User feedback") -> Any:
         """Revise a claim using explicit supporting or challenging evidence."""
@@ -3964,9 +3993,10 @@ class NoeticMind:
         self,
         problem: str,
         candidates: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Meta-reason over multiple candidate solutions using goal alignment, safety, reversibility, and reused lessons."""
-        return self.goal_planner.meta_reason_candidates(problem, candidates=candidates)
+        with self.core_authorized():
+            return self.goal_planner.meta_reason_candidates(problem, candidates=candidates)
 
     def evaluate_goal_outcome(
         self,
@@ -3975,9 +4005,10 @@ class NoeticMind:
         expected: str,
         actual: str,
         success: bool,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Evaluate execution outcome and record a reusable lesson."""
-        return self.goal_planner.evaluate_outcome(goal, action, expected, actual, success)
+        with self.core_authorized():
+            return self.goal_planner.evaluate_outcome(goal, action, expected, actual, success)
 
     def reuse_lessons(self, context: str) -> List[Dict[str, Any]]:
         """Retrieve and reuse relevant lessons from past successes/mistakes."""
@@ -4023,21 +4054,22 @@ class NoeticMind:
         dream_insights: List[str] = []
         if not lightweight and self.permissions.allow_hypothesis_generation:
             topics = [getattr(t, "label", str(t)) for t in (getattr(self.language, "active_topics", []) or [])[:2]]
-            for topic in topics:
-                if topic:
+            with self.core_authorized():
+                for topic in topics:
+                    if topic:
+                        try:
+                            hyp_res = self.simulation.test_competing_hypotheses(f"What might happen with {topic}?")
+                            if isinstance(hyp_res, dict):
+                                hypotheses_tested.append(hyp_res)
+                        except (Exception,) as _exc:
+                            _ = repr(_exc)
+                if topics and hasattr(self, "creative_engine"):
                     try:
-                        hyp_res = self.simulation.test_competing_hypotheses(f"What might happen with {topic}?")
-                        if isinstance(hyp_res, dict):
-                            hypotheses_tested.append(hyp_res)
+                        synth = self.creative_engine.synthesize(f"Imagine novel connections for {topics[0]}")
+                        if synth:
+                            dream_insights.append(synth[:200])
                     except (Exception,) as _exc:
                         _ = repr(_exc)
-            if topics and hasattr(self, "creative_engine"):
-                try:
-                    synth = self.creative_engine.synthesize(f"Imagine novel connections for {topics[0]}")
-                    if synth:
-                        dream_insights.append(synth[:200])
-                except (Exception,) as _exc:
-                    _ = repr(_exc)
         knowledge_consolidated = self.longitudinal.consolidate_knowledge()
         rest_report = self.rest_and_consolidate()
         report = {
@@ -4161,13 +4193,15 @@ class NoeticMind:
         with self.core_authorized():
             return self.causal_engine.predict_intervention(cause=cause, delta=delta, max_hops=max_hops)
 
-    def check_confounder(self, var_a: str, var_b: str) -> Dict[str, Any]:
+    def check_confounder(self, var_a: str, var_b: str) -> Optional[Dict[str, Any]]:
         """Detect shared confounders between two variables via CausalReasoningEngine."""
-        return self.causal_engine.check_confounder(var_a, var_b)
+        with self.core_authorized():
+            return self.causal_engine.check_confounder(var_a, var_b)
 
-    def causal_counterfactual(self, observed_effect: str, removed_cause: str) -> Dict[str, Any]:
+    def causal_counterfactual(self, observed_effect: str, removed_cause: str) -> Optional[Dict[str, Any]]:
         """Evaluate whether removing a cause prevents/reduces an observed effect."""
-        return self.causal_engine.counterfactual_query(observed_effect, removed_cause)
+        with self.core_authorized():
+            return self.causal_engine.counterfactual_query(observed_effect, removed_cause)
 
     def route_intent(self, user_text: str) -> Optional[str]:
         """Direct core routing entry point through SecurityGate -> Executive -> IntentRegistry."""
@@ -4717,7 +4751,8 @@ class NoeticMind:
 
     def transfer_and_adapt(self, target_problem: str, source_domain: Optional[str] = None) -> Dict[str, Any]:
         """Apply strong cross-domain abstraction & transfer learning to a target problem."""
-        return self.abstract_reasoner.transfer_with_adaptation(target_problem, source_domain=source_domain)
+        with self.core_authorized():
+            return self.abstract_reasoner.transfer_with_adaptation(target_problem, source_domain=source_domain)
 
     def learn_from_experience(self, experience_text: str) -> Dict[str, Any]:
         """Learn causal links, lessons, and beliefs from arbitrary real-world experience."""
@@ -5155,6 +5190,19 @@ class NoeticMind:
         cm = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
         if cm:
             return ("CommonSenseWorldReasoner", cm)
+        if hasattr(self, "thought_pipeline") and self.thought_pipeline is not None and hasattr(self, "language"):
+            grounded = self.language.ground_concepts(text, max_hits=3)
+            if grounded:
+                q_toks = {
+                    w for w in re.findall(r"[a-z0-9]{4,}", (text or "").lower())
+                    if w not in {"what", "which", "where", "when", "why", "how", "does", "with", "from", "about", "explain"}
+                }
+                primary = grounded[0]
+                p_toks = set(re.findall(r"[a-z0-9]{4,}", f"{getattr(primary, 'id', '')} {getattr(primary, 'label', '')}".lower().replace("_", " ")))
+                if q_toks & p_toks:
+                    synth = self.thought_pipeline.answer_from_data_and_reasoning(text, grounded)
+                    if synth:
+                        return ("ThoughtToAnswerPipeline", synth)
         return None
 
     def extract_semantic_frame(self, text: str) -> Any:

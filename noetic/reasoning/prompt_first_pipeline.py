@@ -311,6 +311,8 @@ class PromptFirstPipeline:
         if getattr(mind, "run_abstract_thinking_cycle", None) is not None and (
             selected_sub in ("AbstractReasoner", "AbstractReasoning")
             or sec.lane == "ABSTRACT_REASONING"
+            or getattr(qtype_res, "question_type", "") == "ABSTRACTION"
+            or re.search(r"\b(?:analogy|analogous|abstract|metaphor|blend)\b", low)
         ):
             try:
                 mind.run_abstract_thinking_cycle(text, selected_subsystem=selected_sub)
@@ -457,7 +459,14 @@ class PromptFirstPipeline:
 
         # Stage 5b: Meta Reasoner pre-Critic retry loop (strictly subordinate: NEVER overrides VERIFIED/CORE decisions).
         _core_protected_tiers = ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE", "VERIFIED_FACT")
-        _core_protected_sources = ("opinion_engine_abstain", "nars_evidence_reasoner", "ControlFlowSecurityGate", "single_line_batch", "multiline_sequential")
+        _core_protected_sources = (
+            "opinion_engine_abstain",
+            "nars_evidence_reasoner",
+            "insufficient_reasoning_evidence",
+            "ControlFlowSecurityGate",
+            "single_line_batch",
+            "multiline_sequential",
+        )
         if (
             getattr(mind, "meta_cognition_layer", None) is not None
             and hasattr(mind.meta_cognition_layer, "retry_loop")
@@ -480,7 +489,7 @@ class PromptFirstPipeline:
                     confidence=win_conf,
                     resolver=resolver,
                     reason=f"meta_reasoner_retry:{loop_res.get('strategy', 'retry')}",
-                    allow_replace_refusal=False,
+                    allow_replace_refusal=True,
                 ):
                     candidate = ctx.candidate_reply
                     selected_sub = ctx.active_source
@@ -518,7 +527,7 @@ class PromptFirstPipeline:
                     confidence=0.85,
                     resolver=resolver,
                     reason="self_healing_bounded_recovery",
-                    allow_replace_refusal=False,
+                    allow_replace_refusal=True,
                 ):
                     candidate = ctx.candidate_reply
                     selected_sub = ctx.active_source

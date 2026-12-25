@@ -3868,10 +3868,29 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             ("Estimate: piano tuners in Chicago", "Estimate how many piano tuners are in Chicago?"),
             ("Object World Exploration Complete (kitchen)", "sim: explore kitchen"),
             ("Mutable default", "debug code:\ndef append_val(v, arr=[]):\n    arr.append(v)\n    return arr"),
+            ("Executable SymPy Engine", "sympy: x**2 - 9 = 0"),
+            ("Executable Z3 Engine", "z3: x > 3 and x < 8"),
         ]:
             reply = m.converse(prompt)
             self.assertIn(expected, reply)
             self.assertEqual(m.last_core_execution_proof.get("authorizing_authority"), "NoeticMind.Core")
+
+        # Direct Core wrapper methods on NoeticMind also execute with Core authorization and 0 bypass blocks
+        self.assertIn("Mutable default", m.debug_code("def append_val(v, arr=[]):\n    arr.append(v)\n    return arr") or "")
+        self.assertIn("Applied safe mechanical fixes", m.fix_code("def append_val(v, arr=[]):\n    arr.append(v)\n    return arr") or "")
+        self.assertIn("def fibonacci", m.generate_code("fibonacci function") or "")
+        self.assertIsNotNone(m.run_curiosity_cycle(max_objectives=1))
+        self.assertIsNotNone(m.meta_reason_candidates("pick option", [{"action": "a", "benefit": 0.8, "risk": 0.1}]))
+        self.assertIsNotNone(m.evaluate_goal_outcome("g", "a", "exp", "act", True))
+        self.assertIsNotNone(m.check_confounder("hum_stress", "immunity"))
+        self.assertIsNotNone(m.causal_counterfactual("immunity", "hum_stress"))
+        self.assertIsNotNone(m.explain_belief("immune_system"))
+        m.language.active_topics = ["biology"]
+        dream_rep = m.dream_and_consolidate(lightweight=False)
+        self.assertGreaterEqual(dream_rep.get("hypotheses_tested", 0), 1)
+        self.assertIsNotNone(m.run_autonomous_core_cycle(max_subjects=2))
+        self.assertIn("applied_insight", m.transfer_and_adapt("bridge across river"))
+        self.assertEqual(m.core_bypass_blocks, [])
 
         # Inside Core authorization, every attached module actively reasons without bypassing Core
         with m.core_authorized():
