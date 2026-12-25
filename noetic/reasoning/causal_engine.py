@@ -345,8 +345,12 @@ class CausalReasoningEngine:
             return term[:-1]
         return term
 
-    def check_confounder(self, var_a: str, var_b: str) -> Dict[str, Any]:
+    def check_confounder(self, var_a: str, var_b: str) -> Optional[Dict[str, Any]]:
         """Detect whether two correlated variables share a common confounder rather than direct causation."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "CausalReasoningEngine", "check_confounder"):
+            return None
         a = re.sub(r"\s+", "_", var_a.strip().lower())
         b = re.sub(r"\s+", "_", var_b.strip().lower())
         if (a, b) in self.edges or (b, a) in self.edges:
@@ -358,8 +362,12 @@ class CausalReasoningEngine:
             return {"relation": "confounded_correlation", "confounders": shared, "spurious_risk": 0.85}
         return {"relation": "unlinked", "confounders": [], "spurious_risk": 0.50}
 
-    def counterfactual_query(self, observed_effect: str, removed_cause: str) -> Dict[str, Any]:
+    def counterfactual_query(self, observed_effect: str, removed_cause: str) -> Optional[Dict[str, Any]]:
         """Evaluate whether observed_effect would change if removed_cause were intervened to 0."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "CausalReasoningEngine", "counterfactual_query"):
+            return None
         eff = re.sub(r"\s+", "_", observed_effect.strip().lower())
         rem = re.sub(r"\s+", "_", removed_cause.strip().lower())
         sim = self.predict_intervention(rem, delta=-1.0, max_hops=4)

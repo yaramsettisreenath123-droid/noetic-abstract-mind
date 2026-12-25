@@ -65,8 +65,12 @@ class GoalPlannerEngine:
         self,
         problem: str,
         candidates: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Meta-Reasoning: compare multiple candidate solutions, apply reused lessons, and pick the best."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "GoalPlannerEngine", "meta_reason_candidates"):
+            return None
         reused = self.retrieve_relevant_lessons(problem)
         has_failure_lesson = any("cause" in l or not l.get("success", True) for l in reused)
 
@@ -148,8 +152,12 @@ class GoalPlannerEngine:
         expected: str,
         actual: str,
         success: bool,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Outcome Evaluation: compare expected vs actual, update goal metrics, and store reusable lesson."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "GoalPlannerEngine", "evaluate_outcome"):
+            return None
         rec = {
             "goal": goal,
             "action": action,

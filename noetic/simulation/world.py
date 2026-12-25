@@ -816,8 +816,12 @@ class ObjectWorldSandbox:
             f"(dynamic belief-driven exploration{gen_note}):\n\n{steps_text}"
         )
 
-    def plan_steps(self) -> str:
+    def plan_steps(self) -> Optional[str]:
         """Generate a dynamic multi-step action plan from current object properties and SemanticLattice beliefs."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "ObjectWorldSandbox", "plan_steps"):
+            return None
         plan: List[str] = []
         # 1. Exit / Hazard planning
         for ex, pr in self.objects.items():

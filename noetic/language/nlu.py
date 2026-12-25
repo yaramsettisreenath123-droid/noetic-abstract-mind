@@ -157,7 +157,7 @@ class NaturalLanguageCortex:
         self.mind = mind
         self.intent_registry = build_default_intent_registry()
         self.answer_critic = AnswerCritic()
-        self.calculator = OfflineCalculator()
+        self.calculator = OfflineCalculator(mind=self.mind)
         self.nlg = NaturalLanguageGenerator()
         self.persona_memory = PersonaChatMemory()
         self.context_window = ContextWindowManager(window_size=50)
@@ -426,6 +426,10 @@ class NaturalLanguageCortex:
         return prev[-1] <= 1
 
     def _small_talk_reply(self, text: str, lower: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "NaturalLanguageCortex", "_small_talk_reply"):
+            return None
         if re.match(r"^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))\b", lower):
             meta = self.mind.introspect()
             lattice = self.mind.memory.lattice

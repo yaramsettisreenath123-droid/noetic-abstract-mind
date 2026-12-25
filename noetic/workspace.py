@@ -237,6 +237,10 @@ class CuriosityEngine:
         self.workspace = workspace
 
     def generate_questions(self, max_questions: int = 3) -> List[Dict[str, Any]]:
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self.workspace, "mind", None), "CuriosityEngine", "generate_questions"):
+            return []
         generated: List[Dict[str, Any]] = []
         for item in self.workspace.attention.top_focus(k=6):
             if len(generated) >= max_questions:
@@ -265,6 +269,10 @@ class CuriosityEngine:
         return generated
 
     def run_cycle(self, max_objectives: int = 2) -> Dict[str, Any]:
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self.workspace, "mind", None), "CuriosityEngine", "run_cycle"):
+            return {"questions_generated": 0, "questions": [], "investigated": 0, "resolved": 0, "findings": []}
         questions = self.generate_questions(max_questions=max_objectives + 1)
         curiosity_report = self.workspace.pursue_curiosity(max_objectives=max_objectives)
         return {

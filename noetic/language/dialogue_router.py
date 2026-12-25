@@ -202,6 +202,10 @@ def _declarative_claim(sentence: str) -> Optional[str]:
 
 def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower: str) -> Optional[str]:
     """Route conversational follow-ups, decompositions, hedges, comparisons, and clarifications."""
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if not ensure_core_cycle(getattr(cortex, "mind", None), "DialogueRouter", "handle_discourse_followup"):
+        return None
     stripped = lower.strip(" ?!.:,")
 
     # Bare "remember this" / "remember this:" directive without payload
@@ -1104,6 +1108,10 @@ def handle_discourse_followup(cortex: "NaturalLanguageCortex", text: str, lower:
 
 def handle_software_focus_followup(cortex: "NaturalLanguageCortex", text: str, lower: str) -> Optional[str]:
     """Keep follow-ups like 'fix that' / 'not working' locked onto an active software task."""
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if not ensure_core_cycle(getattr(cortex, "mind", None), "DialogueRouter", "handle_software_focus_followup"):
+        return None
     ws = getattr(cortex.mind, "workspace", None)
     if ws is not None and ws.current_task.get("domain") == "software_development":
         if any(

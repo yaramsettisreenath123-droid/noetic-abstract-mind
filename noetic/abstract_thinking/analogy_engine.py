@@ -42,9 +42,11 @@ class StructureMappingEngine:
         self,
         memory: AssociativeMemoryNetwork,
         metacognition: Optional[MetacognitiveMonitor] = None,
+        mind: Optional[Any] = None,
     ):
         self.memory = memory
         self.metacognition = metacognition
+        self._mind = mind
 
     def _get_relational_signature(self, node_id: str) -> Dict[str, Set[str]]:
         """
@@ -73,6 +75,10 @@ class StructureMappingEngine:
         Scans across ALL OTHER domains to find concepts that share isomorphic
         relational structures, structural roles, or abstract archetypes.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "_mind", None), "StructureMappingEngine", "find_cross_domain_analogies"):
+            return []
         lattice = self.memory.lattice
         src_node = lattice.get_node(source_id)
         if not src_node:

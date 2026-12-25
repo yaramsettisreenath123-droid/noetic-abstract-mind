@@ -798,8 +798,10 @@ def _why_reply(mind: Any) -> Optional[str]:
 
 def handle_design_turn(cortex: Any, text: str, lower: str) -> Optional[str]:
     """Entry point used by the dialogue router.  Returns a reply or ``None``."""
+    from .cognitive_architecture import ensure_core_cycle
+
     mind = getattr(cortex, "mind", None)
-    if mind is None:
+    if mind is None or not ensure_core_cycle(mind, "DesignSession", "handle_design_turn"):
         return None
 
     # A single pasted block: split at sentence-initial "Now/Next/Then" segments

@@ -769,8 +769,12 @@ class AbstractReasoner:
         self,
         res: AbstractReasoningResult,
         mode_trace: str,
-    ) -> str:
+    ) -> Optional[str]:
         """#1 Output/Explanation Layer: expose Hypotheses -> Winner/Critic -> Weaknesses -> Reflection -> Confidence -> Final Answer."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "AbstractReasoner", "assemble_structured_answer"):
+            return None
         hyp_lines = "\n".join(
             f"  • **[{h.critic_status}] {h.label}** (`{h.confidence_band}`, {h.critic_score:.2f}): {h.mechanism}\n"
             f"    - *Weakness:* {h.weakness}"

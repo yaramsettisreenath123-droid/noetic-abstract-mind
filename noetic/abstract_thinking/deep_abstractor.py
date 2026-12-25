@@ -55,6 +55,10 @@ class DeepAbstractor:
         Traverses transitive analogical bridges across 3 distinct domains
         (e.g., Human Anatomy -> Ecology -> Computer Networks).
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "DeepAbstractor", "discover_multihop_analogy_chains"):
+            return []
         src_node = self.mind.memory.lattice.get_node(source_concept_id)
         if not src_node:
             return []
@@ -114,6 +118,10 @@ class DeepAbstractor:
         """
         Compresses all concepts in a domain down to their invariant archetypal schema.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "DeepAbstractor", "compress_archetypal_cluster"):
+            return {"domain": domain, "status": "blocked_outside_core"}
         domain_nodes = self.mind.memory.lattice.get_domain_nodes(domain)
         if not domain_nodes:
             return {"domain": domain, "status": "no_nodes"}

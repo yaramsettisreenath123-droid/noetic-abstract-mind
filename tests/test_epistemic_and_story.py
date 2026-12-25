@@ -3510,6 +3510,75 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("60", recovered)
         self.assertEqual(m.last_core_execution_proof.get("authorizing_authority"), "NoeticMind.Core")
 
+    def test_remaining_specialized_modules_cannot_think_outside_core(self):
+        from noetic.claim_logic import handle_claim_logic
+        from noetic.design_session import handle_design_turn
+        from noetic.language.dialogue_router import handle_discourse_followup, handle_software_focus_followup
+        from noetic.language.disambiguation import handle_ambiguous_term
+        from noetic.language import self_status
+
+        m = NoeticMind(auto_seed=False, db_path=None, auto_persist=False, test_mode=True)
+        m.core_bypass_blocks.clear()
+
+        self.assertIsNone(m.calculator.calculate("15 + 27"))
+        self.assertEqual(m.fol_engine.query(), [])
+        self.assertEqual(m.analogy.find_cross_domain_analogies("trust"), [])
+        self.assertEqual(m.deep_abstractor.discover_multihop_analogy_chains("trust"), [])
+        self.assertIsNone(m.causal_engine.check_confounder("a", "b"))
+        self.assertIsNone(m.causal_engine.counterfactual_query("a", "b"))
+        self.assertIsNone(m.goal_planner.meta_reason_candidates("deploy"))
+        self.assertIsNone(m.goal_planner.evaluate_outcome("g", "a", "e", "a", True))
+        self.assertIsNone(m.code_engine.debug_code("def f():\n    return 1"))
+        self.assertIsNone(m.code_engine.generate_code("binary search"))
+        self.assertIsNone(m.code_engine.fix_code("x == None"))
+        self.assertIsNone(m.code_engine.explain_code("x = 1"))
+        self.assertIsNone(m.code_engine.review_code("x = 1"))
+        self.assertIsNone(m.code_engine.generate_action_plan("optimize"))
+        self.assertIsNone(m.decision_layer.ask_clarifying_question("read file"))
+        self.assertIsNone(m.beliefs.answer("sky", "color"))
+        self.assertIsNone(m.neuro_symbolic_core.verify_and_translate_ast("x = 10\nassert x > 5"))
+        self.assertIsNone(m.simulation.object_world.plan_steps())
+        self.assertEqual(m.workspace.curiosity_engine.generate_questions(), [])
+        self.assertIsNone(m.state_transition_engine.handle_conversational_learning("'glorp' means add."))
+        self.assertIsNone(handle_claim_logic(m.language, "penguins can fly", "penguins can fly"))
+        self.assertIsNone(handle_design_turn(m.language, "design a task manager", "design a task manager"))
+        self.assertIsNone(handle_discourse_followup(m.language, "what is the current goal", "what is the current goal"))
+        self.assertIsNone(handle_software_focus_followup(m.language, "fix that", "fix that"))
+        self.assertIsNone(handle_ambiguous_term(m.language, "apple", "apple"))
+        self.assertIsNone(self_status.handle_goal_card(m.language, "what is your goal", "what is your goal"))
+        self.assertIsNone(m.internet_retriever.search_answer_fallback("python"))
+
+        blocked = {b.get("module") for b in m.core_bypass_blocks}
+        for mod in (
+            "OfflineCalculator",
+            "ProbabilisticFOLEngine",
+            "StructureMappingEngine",
+            "DeepAbstractor",
+            "CausalReasoningEngine",
+            "GoalPlannerEngine",
+            "OfflineCodeDebuggerGenerator",
+            "DecisionLayer",
+            "BeliefStore",
+            "NeuroSymbolicHybridCore",
+            "ObjectWorldSandbox",
+            "CuriosityEngine",
+            "StateTransitionEngine",
+            "ClaimLogic",
+            "DesignSession",
+            "DialogueRouter",
+            "Disambiguation",
+            "SelfStatus",
+            "InternetRetriever",
+        ):
+            self.assertIn(mod, blocked)
+
+        # Normal Core-governed paths remain active and record zero new bypasses
+        before = len(m.core_bypass_blocks)
+        self.assertEqual(m.converse("What is 15 + 27?").strip(), "42")
+        dbg = m.converse("debug code:\ndef f(x=[]):\n    return x")
+        self.assertIn("Mutable default", dbg)
+        self.assertEqual(len(m.core_bypass_blocks), before)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -133,7 +133,11 @@ def match_ambiguous_term(_cortex: Any, text: str, _lower: str) -> float:
     return 0.0
 
 
-def handle_ambiguous_term(cortex: Any, text: str, _lower: str) -> str:
+def handle_ambiguous_term(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if not ensure_core_cycle(getattr(cortex, "mind", None), "Disambiguation", "handle_ambiguous_term"):
+        return None
     term = _term_from_query(text)
     if term is None:
         return cortex._record_turn(text, "Which term did you mean?")
@@ -165,8 +169,14 @@ def match_sense_followup(cortex: Any, text: str, lower: str) -> float:
     return 0.0
 
 
-def handle_sense_followup(cortex: Any, text: str, lower: str) -> str:
-    state = cortex.dialogue_state
+def handle_sense_followup(cortex: Any, text: str, lower: str) -> Optional[str]:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if not ensure_core_cycle(getattr(cortex, "mind", None), "Disambiguation", "handle_sense_followup"):
+        return None
+    state = getattr(cortex, "dialogue_state", None)
+    if not state:
+        return None
     term = state.get("ambiguous_term")
     senses = SENSES.get(term or "", [])
     if not senses:

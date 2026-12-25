@@ -48,7 +48,11 @@ class DecisionLayer:
             return not has_topic
         return False
 
-    def ask_clarifying_question(self, user_text: str) -> str:
+    def ask_clarifying_question(self, user_text: str) -> Optional[str]:
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "DecisionLayer", "ask_clarifying_question"):
+            return None
         low = str(user_text or "").strip().lower()
         if low.startswith("read file"):
             return "Which file path would you like me to read?"

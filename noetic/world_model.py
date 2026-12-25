@@ -434,6 +434,9 @@ class WorldStateModel:
 class InternetRetriever:
     """Fallback online retriever (Wikipedia, DuckDuckGo Instant Answer, Open-Meteo Weather)."""
 
+    def __init__(self, mind: Any = None) -> None:
+        self.mind = mind
+
     def fetch_weather(self, city: str):
         import urllib.parse
         import urllib.request
@@ -520,6 +523,10 @@ class InternetRetriever:
 
     def search_answer_fallback(self, query: str):
         """Try Wikipedia first, then DuckDuckGo Instant Answer."""
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "InternetRetriever", "search_answer_fallback"):
+            return None
         return self.fetch_wikipedia_summary(query) or self.fetch_duckduckgo_instant(query)
 
 

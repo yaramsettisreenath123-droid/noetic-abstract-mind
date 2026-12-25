@@ -161,6 +161,10 @@ def _answer_query(cortex: Any, subject: str, verb: str) -> Optional[str]:
 
 def handle_claim_logic(cortex: Any, text: str, lower: str) -> Optional[str]:
     """Return a belief-aware reply for capability claims/queries, else ``None``."""
+    from .cognitive_architecture import ensure_core_cycle
+
+    if not ensure_core_cycle(getattr(cortex, "mind", None), "ClaimLogic", "handle_claim_logic"):
+        return None
     sentences = _split_sentences(text)
     if not sentences:
         return None

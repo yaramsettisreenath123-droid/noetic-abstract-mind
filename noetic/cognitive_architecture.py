@@ -1252,6 +1252,8 @@ class StateTransitionEngine:
 
     def handle_conversational_learning(self, text: str) -> Optional[str]:
         """Connect normal conversation to learn_action_role() and learn_principle()."""
+        if not ensure_core_cycle(self._mind, "StateTransitionEngine", "handle_conversational_learning"):
+            return None
         import re
         raw = (text or "").strip()
         if not raw:
@@ -2629,7 +2631,9 @@ class MetaCognitionLayer:
         initial_candidate: str,
         max_retries: int = 2,
     ) -> Dict[str, Any]:
-        """Bounded Meta Reasoner retry loop before Critic."""
+        """Bounded Meta Reasoner retry loop before Critic (routes strictly through Core)."""
+        if self._mind is not None and not bool(getattr(self._mind, "core_enabled", True)):
+            return {"candidate": initial_candidate, "retried": False, "attempts": 0}
         c = self._mind
         candidate = initial_candidate or ""
         chk = self.meta_check(user_text, candidate)

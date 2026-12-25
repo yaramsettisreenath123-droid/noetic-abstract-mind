@@ -313,6 +313,10 @@ class BeliefStore:
         return matches[0] if matches else None
 
     def answer(self, subject: str, predicate: str) -> Optional[str]:
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "BeliefStore", "answer"):
+            return None
         belief = self.active_for(subject, predicate)
         return belief.object if belief is not None else None
 

@@ -5,13 +5,14 @@ import math
 import re
 import statistics
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Callable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 
 class OfflineCalculator:
     """Evaluate bounded math expressions without eval, imports, or network access."""
 
-    def __init__(self) -> None:
+    def __init__(self, mind: Any = None) -> None:
+        self.mind = mind
         self._last_purchase: Optional[Tuple[str, int, Decimal, Decimal, Decimal, Decimal]] = None
 
     _number_words = {
@@ -53,6 +54,10 @@ class OfflineCalculator:
 
     def calculate(self, text: str) -> Optional[str]:
         """Return a result for a recognizable calculation, otherwise None."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "OfflineCalculator", "calculate"):
+            return None
         expression = text.lower().strip()
         explicit = bool(re.match(r"^(?:calculate|compute|work\s+out|solve)\b", expression))
         purchase = re.search(

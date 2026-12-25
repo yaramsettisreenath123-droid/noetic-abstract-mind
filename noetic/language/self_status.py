@@ -17,6 +17,12 @@ from typing import Any, Dict, List, Optional, Sequence
 # Shared state helpers
 # ---------------------------------------------------------------------------
 
+def _core_allowed(cortex: Any, action: str) -> bool:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    return ensure_core_cycle(getattr(cortex, "mind", None), "SelfStatus", action)
+
+
 def _workspace(cortex: Any) -> Any:
     return getattr(getattr(cortex, "mind", None), "workspace", None)
 
@@ -351,7 +357,9 @@ def match_test_procedure(_cortex: Any, text: str, _lower: str) -> float:
 # Handlers
 # ---------------------------------------------------------------------------
 
-def handle_goal_card(cortex: Any, text: str, _lower: str) -> str:
+def handle_goal_card(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_goal_card"):
+        return None
     goal = _active_goal(cortex) or "No active goal is set yet"
     children = _subgoal_titles(cortex)
     chain = _goal_chain(cortex)
@@ -375,7 +383,9 @@ def handle_goal_card(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_self_assessment(cortex: Any, text: str, _lower: str) -> str:
+def handle_self_assessment(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_self_assessment"):
+        return None
     ws = _workspace(cortex)
     ws_state = ws.summary() if ws is not None and hasattr(ws, "summary") else {}
     world = _world_state(cortex)
@@ -466,7 +476,9 @@ def handle_self_assessment(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_architecture(cortex: Any, text: str, _lower: str) -> str:
+def handle_architecture(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_architecture"):
+        return None
     ws = _workspace(cortex)
     counts = _open_counts(cortex)
     lattice = getattr(getattr(cortex.mind, "memory", None), "lattice", None)
@@ -500,7 +512,9 @@ def handle_architecture(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_trajectory(cortex: Any, text: str, _lower: str) -> str:
+def handle_trajectory(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_trajectory"):
+        return None
     goal = _active_goal(cortex) or "strengthening grounded reasoning"
     children = _subgoal_titles(cortex)
     counts = _open_counts(cortex)
@@ -527,7 +541,9 @@ def handle_trajectory(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_knowledge_gaps(cortex: Any, text: str, _lower: str) -> str:
+def handle_knowledge_gaps(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_knowledge_gaps"):
+        return None
     ws = _workspace(cortex)
     gaps = list(getattr(ws, "unknowns", []) or []) if ws is not None else []
     weak = list(getattr(ws, "weak_beliefs", []) or []) if ws is not None else []
@@ -558,7 +574,9 @@ def handle_knowledge_gaps(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_investigation_questions(cortex: Any, text: str, _lower: str) -> str:
+def handle_investigation_questions(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_investigation_questions"):
+        return None
     ws = _workspace(cortex)
     questions: List[Dict[str, Any]] = []
     if ws is not None and hasattr(ws, "curiosity_engine"):
@@ -599,7 +617,9 @@ def handle_investigation_questions(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_subgoal_priority(cortex: Any, text: str, _lower: str) -> str:
+def handle_subgoal_priority(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_subgoal_priority"):
+        return None
     goal = _active_goal(cortex) or "No active goal is set yet"
     children = _subgoal_titles(cortex)
     counts = _open_counts(cortex)
@@ -623,7 +643,9 @@ def handle_subgoal_priority(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_goal_statement(cortex: Any, text: str, lower: str) -> str:
+def handle_goal_statement(cortex: Any, text: str, lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_goal_statement"):
+        return None
     goal_text: Optional[str] = None
     match = re.match(
         r"^\s*(?:the\s+)?next\s+feature\s+(?:should\s+be|must\s+be|needs\s+to\s+be|is)\s+(.+)$",
@@ -674,7 +696,9 @@ def handle_goal_statement(cortex: Any, text: str, lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_status_update(cortex: Any, text: str, _lower: str) -> str:
+def handle_status_update(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_status_update"):
+        return None
     first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), text.strip())
     summary = re.sub(r"\s+", " ", first_line)[:160].rstrip(" .,:;")
     reply = (
@@ -684,7 +708,9 @@ def handle_status_update(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, reply)
 
 
-def handle_goal_hierarchy(cortex: Any, text: str, _lower: str) -> str:
+def handle_goal_hierarchy(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_goal_hierarchy"):
+        return None
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return cortex._record_turn(text, "No goal hierarchy was found in that message.")
@@ -735,7 +761,9 @@ def _latest_claim(cortex: Any) -> tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def handle_epistemic_incomplete(cortex: Any, text: str, lower: str) -> str:
+def handle_epistemic_incomplete(cortex: Any, text: str, lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_epistemic_incomplete"):
+        return None
     ws = _workspace(cortex)
     world = _world_state(cortex)
 
@@ -826,7 +854,9 @@ def handle_epistemic_incomplete(cortex: Any, text: str, lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_learning_encouragement(cortex: Any, text: str, _lower: str) -> str:
+def handle_learning_encouragement(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_learning_encouragement"):
+        return None
     match = re.search(
         r"(?:i'?m|im|i\s+am)\s+(?:bad|weak|terrible|not\s+good)\s+at\s+([a-z0-9 _-]{2,40})"
         r".{0,120}?\b(?:can|could)\b.{0,40}?\b(?:still|learn|build|do)\b\s*(.+)$",
@@ -849,7 +879,9 @@ def handle_learning_encouragement(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, reply)
 
 
-def handle_strength(cortex: Any, text: str, _lower: str) -> str:
+def handle_strength(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_strength"):
+        return None
     goal = _active_goal(cortex)
     cortex.dialogue_state["subject"] = "your strength"
     lines = [
@@ -866,7 +898,9 @@ def handle_strength(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_user_reflection(cortex: Any, text: str, _lower: str) -> str:
+def handle_user_reflection(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_user_reflection"):
+        return None
     goal = _active_goal(cortex)
     profile = getattr(getattr(cortex, "mind", None), "user_profile", None)
     facts: List[str] = []
@@ -900,7 +934,9 @@ def handle_user_reflection(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_test_procedure(cortex: Any, text: str, _lower: str) -> str:
+def handle_test_procedure(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_test_procedure"):
+        return None
     match = re.match(
         r"^\s*(?:to\s+)?test(?:ing)?\s+(?:a|an|the)\s+([^\n:]{1,50}):\s*\n(.+)$",
         text,
@@ -922,7 +958,9 @@ def handle_test_procedure(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_governance_quarantine(cortex: Any, text: str, _lower: str) -> str:
+def handle_governance_quarantine(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_governance_quarantine"):
+        return None
     governance = getattr(getattr(cortex, "mind", None), "governance", None)
     items = governance.quarantined_items() if governance is not None else []
     lines = ["**Quarantined Memories**", ""]
@@ -937,7 +975,9 @@ def handle_governance_quarantine(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_governance_least_trust(cortex: Any, text: str, _lower: str) -> str:
+def handle_governance_least_trust(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_governance_least_trust"):
+        return None
     governance = getattr(getattr(cortex, "mind", None), "governance", None)
     items = governance.least_trustworthy_beliefs(limit=8) if governance is not None else []
     lines = ["**Least Trustworthy Governed Beliefs**", ""]
@@ -952,7 +992,9 @@ def handle_governance_least_trust(cortex: Any, text: str, _lower: str) -> str:
     return cortex._record_turn(text, "\n".join(lines))
 
 
-def handle_governance_contradiction_sources(cortex: Any, text: str, _lower: str) -> str:
+def handle_governance_contradiction_sources(cortex: Any, text: str, _lower: str) -> Optional[str]:
+    if not _core_allowed(cortex, "handle_governance_contradiction_sources"):
+        return None
     governance = getattr(getattr(cortex, "mind", None), "governance", None)
     items = governance.top_contradiction_sources(limit=8) if governance is not None else []
     lines = ["**Sources Ranked by Contradictions**", ""]

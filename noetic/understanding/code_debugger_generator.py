@@ -613,8 +613,12 @@ class OfflineCodeDebuggerGenerator:
             f"  • **Fix:** Check for missing colons (`:`), unclosed parentheses/quotes, or mismatched indentation."
         )
 
-    def explain_code(self, source_code: str) -> str:
+    def explain_code(self, source_code: str) -> Optional[str]:
         """Explain code structure, signatures, docstrings, complexity, and risks via AST."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "explain_code"):
+            return None
         code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `explain code:` and I will break down its structure, complexity, and risks."
@@ -672,8 +676,12 @@ class OfflineCodeDebuggerGenerator:
         self.mind.ast_layer.parse_source_code(code, module_name="explained_snippet")
         return "\n".join(lines)
 
-    def review_code(self, source_code: str) -> str:
+    def review_code(self, source_code: str) -> Optional[str]:
         """Combined deep review: structure explanation + static bug/security audit + sandbox safety check."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "review_code"):
+            return None
         code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `review code:` for a full structure, bug, and security review."
@@ -689,7 +697,11 @@ class OfflineCodeDebuggerGenerator:
             )
         return f"{exp}\n\n{dbg}{safety_note}"
 
-    def debug_code(self, source_code: str) -> str:
+    def debug_code(self, source_code: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "debug_code"):
+            return None
         code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `debug code:` and I will inspect it for bugs and fixes."
@@ -962,8 +974,12 @@ class OfflineCodeDebuggerGenerator:
         extra = f"\n  • ... (+{len(unique) - 25} more)" if len(unique) > 25 else ""
         return f"🐞 **Offline Debugger Found {len(unique)} Issue(s):**\n{bullet_list}{extra}"
 
-    def fix_code(self, source_code: str) -> str:
+    def fix_code(self, source_code: str) -> Optional[str]:
         """Apply safe AST fixes for mutable defaults and bare except clauses."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "fix_code"):
+            return None
         code = self._recover_pasted_code(source_code)
         if not code:
             return "Paste Python code after `fix code:` and I will apply safe mechanical fixes."
@@ -1068,7 +1084,11 @@ class OfflineCodeDebuggerGenerator:
             f"```python\n{rewritten}\n```{diff_block}"
         )
 
-    def generate_code(self, spec: str, language: Optional[str] = None) -> str:
+    def generate_code(self, spec: str, language: Optional[str] = None) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "generate_code"):
+            return None
         spec = spec.strip()
         if self.pending_spec_parts:
             previous_terms = self._task_terms(" ".join(self.pending_spec_parts))
@@ -1686,8 +1706,12 @@ if __name__ == "__main__":
 ''')
         return None
 
-    def recreate_code(self, requirements: str) -> str:
+    def recreate_code(self, requirements: str) -> Optional[str]:
         """Rebuild a Python implementation from a behavioral description."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "recreate_code"):
+            return None
         requirements = requirements.strip()
         if not requirements:
             return "Describe the behavior, inputs, outputs, and important edge cases after `recreate code:`."
@@ -1705,11 +1729,15 @@ if __name__ == "__main__":
             )
         return result
 
-    def generate_action_plan(self, goal: str) -> str:
+    def generate_action_plan(self, goal: str) -> Optional[str]:
         """
         Synthesize a structured JARVIS-style engineering/strategic action plan
         grounded in SemanticLattice, RAG passages, and SimulationWorld.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OfflineCodeDebuggerGenerator", "generate_action_plan"):
+            return None
         clean_goal = goal.strip() or "system optimization"
         grounded = self.mind.language.ground_concepts(clean_goal, max_hits=3) if hasattr(self.mind, "language") else []
         rag_hits = self.mind.rag_index.search(clean_goal, top_k=2) if hasattr(self.mind, "rag_index") else []

@@ -117,7 +117,7 @@ class NoeticMind:
         )
         self.rule_chainer = SymbolicRuleChainer(self)
         self.fol_engine = ProbabilisticFOLEngine(self)
-        self.analogy = StructureMappingEngine(self.memory, self.metacognition)
+        self.analogy = StructureMappingEngine(self.memory, self.metacognition, mind=self)
         self.gist_extractor = GistExtractor(self.memory)
         self.blender = ConceptualBlender(self.memory, self.metacognition)
         self.language = NaturalLanguageCortex(self)
@@ -167,7 +167,7 @@ class NoeticMind:
         self.world_state_path: Optional[str] = f"{db_path}.world.json" if db_path else None
         if self.world_state_path:
             self.world_state.load_json(self.world_state_path)
-        self.internet_retriever = InternetRetriever()
+        self.internet_retriever = InternetRetriever(self)
         self.data_api = DataCollectionAPI()
         self.self_healer = SelfHealingMonitor(self, log_path=f"{db_path}.self_heal.json" if db_path else None)
         from .workspace import GlobalWorkspace

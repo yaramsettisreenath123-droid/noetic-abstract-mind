@@ -278,7 +278,14 @@ class SymbolicTranslator:
 class SMTTheoremProver:
     """Z3 SMT solver acting as final authority on satisfiability and deductive proofs."""
 
-    def prove_goal(self, axioms: List[Any], goal: Any, expr_strs: Optional[List[str]] = None) -> FormalProofResult:
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
+
+    def prove_goal(self, axioms: List[Any], goal: Any, expr_strs: Optional[List[str]] = None) -> Optional[FormalProofResult]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "_mind", None), "SMTTheoremProver", "prove_goal"):
+            return None
         import z3
 
         # 1. Check if axioms themselves are consistent
@@ -352,7 +359,7 @@ class NeuroSymbolicHybridCore:
     def __init__(self, mind: Any = None) -> None:
         self._mind = mind
         self.translator = SymbolicTranslator()
-        self.prover = SMTTheoremProver()
+        self.prover = SMTTheoremProver(mind=mind)
         self.bridge = BidirectionalSolverBridge()
         self.proofs_run: int = 0
 
@@ -466,8 +473,12 @@ class NeuroSymbolicHybridCore:
         self.bridge.map_to_executable_steps(res, context_label=f"{a_k} -> {b_k}")
         return res
 
-    def verify_and_translate_ast(self, code_or_ast: Any) -> Dict[str, Any]:
+    def verify_and_translate_ast(self, code_or_ast: Any) -> Optional[Dict[str, Any]]:
         """Translate AST into formal expressions and verify satisfiability via Z3."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "NeuroSymbolicHybridCore", "verify_and_translate_ast"):
+            return None
         self.proofs_run += 1
         tr = self.translator.translate_ast(code_or_ast)
         sat_status = "UNKNOWN"

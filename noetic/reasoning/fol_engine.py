@@ -147,6 +147,10 @@ class ProbabilisticFOLEngine:
         limit: int = 12,
     ) -> List[FOLDerivation]:
         """Run FOL unification across all universal rules and return ranked derivations."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "mind", None), "ProbabilisticFOLEngine", "query"):
+            return []
         facts = self._facts()
         nodes = self.mind.memory.lattice.nodes
         derivations: List[FOLDerivation] = []
