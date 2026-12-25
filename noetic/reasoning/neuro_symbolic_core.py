@@ -752,5 +752,93 @@ class NeuroSymbolicHybridCore:
 
         return None
 
+    def solve_from_semantic_ir(self, semantic_ir: Optional[Dict[str, Any]], query_text: str) -> Optional[FormalProofResult]:
+        """Solve formal Z3 entailment/refutation/undetermined directly from reusable SemanticFrame logical structures."""
+        if not isinstance(semantic_ir, dict):
+            return None
+        premises = [p for p in (semantic_ir.get("premises") or []) if isinstance(p, dict)]
+        goals = [g for g in (semantic_ir.get("goals") or []) if isinstance(g, dict)]
+        if not premises or not any(g.get("goal_type") == "DEDUCTIVE_VALIDITY" for g in goals):
+            return None
+        try:
+            import z3
+        except Exception:
+            return None
+
+        Entity = z3.DeclareSort("IrEntity")
+        preds: Dict[str, Any] = {}
+        consts: Dict[str, Any] = {}
+        axioms: List[Any] = []
+        exprs: List[str] = []
+
+        def _norm_sym(s: str) -> str:
+            toks = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[a-z0-9-]+", (s or "").lower())]
+            if len(toks) >= 2 and toks[-1] in {"object", "thing", "entity", "item"}:
+                toks = toks[:-1]
+            return "_".join(toks) or "sym"
+
+        def _p(name: str) -> Any:
+            k = _norm_sym(name)
+            if k not in preds:
+                preds[k] = z3.Function(f"p_{k}", Entity, z3.BoolSort())
+            return preds[k]
+
+        def _c(name: str) -> Any:
+            k = _norm_sym(name)
+            if k not in consts:
+                consts[k] = z3.Const(f"c_{k}", Entity)
+            return consts[k]
+
+        x = z3.Const("x", Entity)
+        for p in premises:
+            kind = p.get("kind")
+            if kind == "universal" and p.get("subj") and p.get("pred"):
+                pa, pb = _p(p["subj"]), _p(p["pred"])
+                axioms.append(z3.ForAll([x], z3.Implies(pa(x), pb(x))))
+                exprs.append(str(p.get("formula") or f"∀x. {p['subj']}(x) → {p['pred']}(x)"))
+            elif kind == "negative_universal" and p.get("subj") and p.get("pred"):
+                pa, pb = _p(p["subj"]), _p(p["pred"])
+                axioms.append(z3.ForAll([x], z3.Implies(pa(x), z3.Not(pb(x)))))
+                exprs.append(str(p.get("formula") or f"∀x. {p['subj']}(x) → ¬{p['pred']}(x)"))
+            elif kind == "existential" and p.get("subj") and p.get("pred"):
+                pa, pb = _p(p["subj"]), _p(p["pred"])
+                w = z3.FreshConst(Entity, prefix="ex")
+                if p.get("polarity", True):
+                    axioms.append(z3.And(pa(w), pb(w)))
+                else:
+                    axioms.append(z3.And(pa(w), z3.Not(pb(w))))
+                exprs.append(str(p.get("formula") or ""))
+            elif kind == "state_assertion" and p.get("entity") and p.get("pred"):
+                ec, pr = _c(p["entity"]), _p(p["pred"])
+                axioms.append(pr(ec) if p.get("polarity", True) else z3.Not(pr(ec)))
+                exprs.append(str(p.get("formula") or ""))
+
+        if not axioms:
+            return None
+
+        ql = re.sub(r"\s+(?:explain|why|why\s+or\s+why\s+not)[?!.\s]*$", "", (query_text or "").lower()).strip()
+        m_q = re.search(
+            r"\b(?:can|could|does|must|is|are)\s+(?:(?:every|all|a|an|the)\s+)?([a-z0-9 _-]{1,35}?)\s+(?:(?:be|become|have|has)\s+)?(?:(?:a|an)\s+)?([a-z0-9 _-]{1,35}?)\??$",
+            ql,
+        )
+        if not m_q:
+            return None
+        sa, sb = _norm_sym(m_q.group(1)), _norm_sym(m_q.group(2))
+        if sa in ("it", "this", "that") and consts:
+            sa = list(consts.keys())[-1]
+        if sb not in preds:
+            return None
+        if sa in consts:
+            goal = preds[sb](consts[sa])
+        elif sa in preds:
+            axioms.append(preds[sa](z3.FreshConst(Entity, prefix=f"nz_{sa}")))
+            goal = z3.ForAll([x], z3.Implies(preds[sa](x), preds[sb](x)))
+        else:
+            return None
+
+        res = self.prover.prove_goal(axioms, goal, expr_strs=exprs)
+        self.bridge.map_to_executable_steps(res, context_label=f"semantic_ir:{sa}->{sb}")
+        return res
+
     def stats(self) -> Dict[str, Any]:
         return {"proofs_run": self.proofs_run, "z3_authority": True}

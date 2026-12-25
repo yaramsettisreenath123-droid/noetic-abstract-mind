@@ -782,26 +782,67 @@ class NoeticMind:
                 return str(res["answer"]), "RelationalLogicEngine"
         return None, ""
 
+    def get_last_arbitration(self) -> Dict[str, Any]:
+        """Return Core's per-turn candidate provenance and winning-module selection ledger."""
+        ctx = getattr(self, "active_turn_context", None)
+        if ctx is None:
+            return {}
+        arb = dict(ctx.stage_outputs.get("core_arbitration") or {})
+        if not arb:
+            arb = {
+                "winning_module": ctx.active_source,
+                "winning_tier": ctx.active_tier,
+                "winning_confidence": round(float(ctx.confidence or 0.0), 3),
+                "selection_reason": (ctx.hierarchy_decisions[-1].get("reason") if ctx.hierarchy_decisions else "direct core decision"),
+                "candidates_count": len(ctx.candidates_evaluated),
+                "candidates": list(ctx.candidates_evaluated),
+            }
+        return arb
+
     def classify_epistemic_insufficiency(self, user_text: str, semantic_ir: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
         """Distinguish missing external/local knowledge from insufficient reasoning evidence in supplied premises."""
         raw = (user_text or "").strip()
         low = raw.lower()
         ir = semantic_ir if isinstance(semantic_ir, dict) else getattr(self, "_current_semantic_ir", None)
         premises = (ir.get("premises") or []) if isinstance(ir, dict) else []
+        operations = (ir.get("operations") or []) if isinstance(ir, dict) else []
         goals = (ir.get("goals") or []) if isinstance(ir, dict) else []
+        formal_kinds = {
+            "universal", "negative_universal", "existential",
+            "conditional_rule", "disjunctive", "conjunctive_requirement",
+        }
         has_logical_premises = bool(
             (
                 premises
                 and any(
-                    p.get("kind") in ("universal", "negative_universal", "existential", "conditional_rule", "disjunctive", "conjunctive_requirement")
+                    isinstance(p, dict) and p.get("kind") in formal_kinds
                     for p in premises
                 )
             )
             or (
-                any(g.get("goal_type") in ("DEDUCTIVE_VALIDITY", "CAUSE_IDENTIFICATION") for g in goals)
+                any(isinstance(g, dict) and g.get("goal_type") in ("DEDUCTIVE_VALIDITY", "CAUSE_IDENTIFICATION") for g in goals)
                 and bool(re.search(r"\b(?:if|every|all|some|no|either|requires?|given)\b", low))
             )
+            or (
+                len(premises) >= 2
+                and bool(re.search(r"\b(?:can\s+we\s+conclude|what\s+can\s+be\s+concluded|does\s+this\s+(?:prove|establish)|what\s+follows)\b", low))
+            )
         )
+        ctx = getattr(self, "active_turn_context", None)
+        diag = {
+            "kind": "insufficient_reasoning_evidence" if has_logical_premises else "insufficient_knowledge",
+            "premises_count": len(premises),
+            "operations_count": len(operations),
+            "logical_forms": [p.get("formula") for p in premises if isinstance(p, dict) and p.get("formula")][:6],
+            "goal_type": (goals[0].get("goal_type") if goals and isinstance(goals[0], dict) else "GENERAL_INFO"),
+            "reason": (
+                "self-contained premises supplied but conclusion is underdetermined or missing linking axiom"
+                if has_logical_premises
+                else "query requires external or unstored factual knowledge not supplied in prompt"
+            ),
+        }
+        if ctx is not None:
+            ctx.stage_outputs["abstention_diagnosis"] = diag
         if has_logical_premises:
             return (
                 "**Insufficient Reasoning Evidence (Underdetermined):** The supplied premises are consistent with multiple outcomes "
@@ -1726,6 +1767,8 @@ class NoeticMind:
                 self._submit_core_response(rel_first, "relational_logic", 0.94)
                 return rel_first
             smt_res = self.neuro_symbolic_core.prove_nl_entailment(raw)
+            if smt_res is None and hasattr(self.neuro_symbolic_core, "solve_from_semantic_ir"):
+                smt_res = self.neuro_symbolic_core.solve_from_semantic_ir(getattr(self, "_current_semantic_ir", None), raw)
             if smt_res is not None:
                 reply = (
                     f"{smt_res.explanation}\n"

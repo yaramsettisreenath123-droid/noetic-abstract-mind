@@ -1161,6 +1161,6 @@ class NaturalLanguageCortex:
 
         return self._record_turn(
             raw,
-            "I don't know — I don't have enough verified local evidence to answer that confidently. "
+            "I don't know (Insufficient Knowledge) — I don't have enough verified local evidence or external data to answer that confidently. "
             "You can teach me a fact, ingest local text, or ask a more specific question.",
         )

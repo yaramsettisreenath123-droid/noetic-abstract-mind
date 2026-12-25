@@ -3132,6 +3132,67 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("additive identity", r_id.lower(), r_id)
         self.assertNotIn("don't know", r_id.lower(), r_id)
 
+    def test_semantic_logical_structures_arbitration_abstention_and_generalization(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Semantic representation converts premises into reusable logical structures (formula, quantifier, polarity)
+        r_marine = m.converse(
+            "Every bioluminescent siphonophore is an invertebrate. No invertebrate has a bony spine. "
+            "Specimen Sigma is a bioluminescent siphonophore. Can Specimen Sigma have a bony spine?"
+        )
+        ir_m = m.active_turn_context.stage_outputs.get("semantic_ir") or {}
+        formulas = [p.get("formula", "") for p in (ir_m.get("premises") or []) if isinstance(p, dict)]
+        self.assertTrue(any("∀x." in f for f in formulas), formulas)
+        self.assertIn("no", r_marine.lower(), r_marine)
+
+        # Verify NeuroSymbolicHybridCore.solve_from_semantic_ir solves directly from canonical IR alone
+        custom_ir = {
+            "premises": [
+                {"kind": "universal", "quantifier": "∀", "subj": "cryptophyte", "pred": "photosynthetic", "polarity": True, "formula": "∀x. cryptophyte(x) → photosynthetic(x)"},
+                {"kind": "negative_universal", "quantifier": "∀", "subj": "photosynthetic", "pred": "heterotrophic", "polarity": False, "formula": "∀x. photosynthetic(x) → ¬heterotrophic(x)"},
+                {"kind": "state_assertion", "entity": "isolate_7", "pred": "cryptophyte", "polarity": True, "formula": "cryptophyte(isolate_7)"},
+            ],
+            "goals": [{"goal_type": "DEDUCTIVE_VALIDITY"}],
+        }
+        ir_proof = m.neuro_symbolic_core.solve_from_semantic_ir(custom_ir, "Can isolate_7 be heterotrophic?")
+        self.assertIsNotNone(ir_proof)
+        self.assertEqual(ir_proof.status, "REFUTED")
+
+        # 2. Core arbitration ledger identifies winning module, candidate provenance, and selection reason
+        r_rate_new = m.converse(
+            "An aerogel kiln follows this rule: whenever airflow increases by 5, dissipation increases by 25. "
+            "If airflow 4 produces dissipation 22, what dissipation should airflow 10 produce, assuming the rule holds consistently?"
+        )
+        self.assertIn("52", r_rate_new, r_rate_new)
+        arb = m.get_last_arbitration()
+        self.assertEqual(arb.get("winning_module"), "relational_logic", arb)
+        self.assertGreaterEqual(arb.get("candidates_count", 0), 1, arb)
+        self.assertTrue(arb.get("selection_reason"), arb)
+        self.assertEqual(arb.get("winning_tier"), "VERIFIED_FACT", arb)
+
+        # 3. Abstention routing clearly separates underdetermined self-contained premises vs missing external evidence
+        r_under = m.converse(
+            "An assay states: every active catalyst is stabilized, and some unstabilized compounds fluoresce. "
+            "A vial contains an unknown compound that did not stabilize. Can we conclude it is an active catalyst?"
+        )
+        self.assertIn("no", r_under.lower(), r_under)
+
+        r_self_uncertain = m.converse(
+            "Every superconductor operates below critical temperature. Some metallic alloys operate below critical temperature. "
+            "Can we conclude a newly forged metallic alloy is a superconductor?"
+        )
+        diag_unc = m.active_turn_context.stage_outputs.get("abstention_diagnosis") or {}
+        if "insufficient" in r_self_uncertain.lower():
+            self.assertEqual(diag_unc.get("kind"), "insufficient_reasoning_evidence", diag_unc)
+        self.assertNotIn("insufficient knowledge", r_self_uncertain.lower(), r_self_uncertain)
+
+        r_ext_gap = m.converse("Who calibrated the cryogenic spectrometer in Zurich last Autumn?")
+        self.assertIn("insufficient knowledge", r_ext_gap.lower(), r_ext_gap)
+        diag_ext = m.active_turn_context.stage_outputs.get("abstention_diagnosis") or {}
+        self.assertEqual(diag_ext.get("kind"), "insufficient_knowledge", diag_ext)
+        arb_ext = m.get_last_arbitration()
+        self.assertEqual(arb_ext.get("winning_module"), "insufficient_knowledge", arb_ext)
+
 
 if __name__ == "__main__":
     unittest.main()

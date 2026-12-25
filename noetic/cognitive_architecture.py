@@ -288,6 +288,7 @@ class TurnContext:
     stage_outputs: Dict[str, Any] = field(default_factory=dict)
     hierarchy_decisions: List[Dict[str, Any]] = field(default_factory=list)
     rejected_candidates: List[Dict[str, Any]] = field(default_factory=list)
+    candidates_evaluated: List[Dict[str, Any]] = field(default_factory=list)
     world_snapshot: Dict[str, Any] = field(default_factory=dict)
     belief_snapshot: List[Dict[str, Any]] = field(default_factory=list)
     semantic_frames: List[Dict[str, str]] = field(default_factory=list)
@@ -319,6 +320,17 @@ class TurnContext:
             chal_rank = 0 if force_safety else 7
             cur_rank = 10 if not self.active_source else 7
 
+        def _log_cand(outcome: str, chosen_reason: str) -> None:
+            self.candidates_evaluated.append({
+                "source": src,
+                "tier": chal_tier,
+                "rank": chal_rank,
+                "confidence": round(float(confidence), 3),
+                "outcome": outcome,
+                "reason": chosen_reason,
+                "preview": (reply or "").strip().splitlines()[0][:120] if reply else "",
+            })
+
         if self.final_locked and not force_safety:
             entry = {
                 "action": "blocked_locked",
@@ -330,6 +342,7 @@ class TurnContext:
             }
             self.hierarchy_decisions.append(entry)
             self.rejected_candidates.append({"source": src, "tier": chal_tier, "reason": entry["reason"]})
+            _log_cand("blocked", entry["reason"])
             return False
 
         # Empty slot accepts the first proposal.
@@ -346,6 +359,7 @@ class TurnContext:
                 "challenger_tier": chal_tier,
                 "reason": reason or "initial candidate",
             })
+            _log_cand("accepted", reason or "initial candidate")
             return True
 
         # Strict hierarchy upgrade or explicit safety override.
@@ -363,6 +377,7 @@ class TurnContext:
                 "challenger_tier": chal_tier,
                 "reason": reason or "higher tier outranks current candidate",
             })
+            _log_cand("accepted_override", reason or f"outranked {prev_src} ({prev_tier})")
             return True
 
         # Same-tier replacement or filling a refusal gap only when current decision is NOT Core-verified/protected.
@@ -386,6 +401,7 @@ class TurnContext:
                 "challenger_tier": chal_tier,
                 "reason": reason or "filled refusal from non-protected tier",
             })
+            _log_cand("accepted_fill_refusal", reason or f"replaced refusal from {prev_src}")
             return True
 
         # Same-tier strictly higher-confidence replacement when explicitly permitted.
@@ -400,6 +416,7 @@ class TurnContext:
                 "challenger_tier": chal_tier,
                 "reason": reason or "same source updated reply",
             })
+            _log_cand("accepted_update", reason or "same source updated reply")
             return True
 
         # Blocked: challenger does not outrank current source.
@@ -418,6 +435,7 @@ class TurnContext:
         }
         self.hierarchy_decisions.append(entry)
         self.rejected_candidates.append({"source": src, "tier": chal_tier, "reason": entry["reason"]})
+        _log_cand("blocked", entry["reason"])
         return False
 
     def to_dict(self) -> Dict[str, Any]:

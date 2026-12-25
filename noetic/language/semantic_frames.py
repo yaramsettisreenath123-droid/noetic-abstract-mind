@@ -251,27 +251,93 @@ class SemanticFrameExtractor:
             elif is_q:
                 continue
 
-            cl = clause.lower()
-            if re.search(r"\b(?:every|all|each|any)\s+", cl):
-                premises.append({"kind": "universal", "text": clause})
+            cl = clause.lower().strip().rstrip(".!;")
+            def _clean_t(tok: str) -> str:
+                return re.sub(r"^(?:a|an|the|any|each|every)\s+", "", tok.strip(" .,:;\"'")).strip().lower()
+
+            m_u = re.match(
+                r"^(?:if\s+|whenever\s+)?(?:every|all|each|any)\s+([a-z][a-z0-9 _-]{1,40}?)\s+(?:is\s+(?:a|an|listed\s+in|in)\s+|are\s+(?:in\s+)?|has\s+|have\s+|can\s+|knows?\s+)([a-z][a-z0-9 _-]{1,45})$",
+                cl,
+            )
+            m_nu = re.match(
+                r"^(?:no|none\s+of\s+the)\s+([a-z][a-z0-9 _-]{1,40}?)\s+(?:is|are|can|has|have)\s+([a-z][a-z0-9 _-]{1,45})$",
+                cl,
+            )
+            m_ex = re.match(
+                r"^some\s+([a-z][a-z0-9 _-]{1,40}?)\s+(?:are\s+not\s+|aren'?t\s+|cannot\s+)?(?:are|is|can|have|knows?|shine|glow|float|remain)?\s*([a-z][a-z0-9 _-]{1,45})$",
+                cl,
+            )
+            if m_u:
+                su, pr = _clean_t(m_u.group(1)), _clean_t(m_u.group(2))
+                premises.append({
+                    "kind": "universal", "quantifier": "∀", "subj": su, "pred": pr, "polarity": True,
+                    "formula": f"∀x. {su}(x) → {pr}(x)", "text": clause,
+                })
+            elif re.search(r"\b(?:every|all|each|any)\s+", cl):
+                premises.append({"kind": "universal", "quantifier": "∀", "formula": f"∀({clause})", "text": clause})
+            elif m_nu:
+                su, pr = _clean_t(m_nu.group(1)), _clean_t(m_nu.group(2))
+                premises.append({
+                    "kind": "negative_universal", "quantifier": "∀", "subj": su, "pred": pr, "polarity": False,
+                    "formula": f"∀x. {su}(x) → ¬{pr}(x)", "text": clause,
+                })
             elif re.search(r"\bno\s+[a-z]", cl):
-                premises.append({"kind": "negative_universal", "text": clause})
+                premises.append({"kind": "negative_universal", "quantifier": "∀¬", "formula": f"∀¬({clause})", "text": clause})
+            elif m_ex:
+                su, pr = _clean_t(m_ex.group(1)), _clean_t(m_ex.group(2))
+                pol = not bool(re.search(r"\b(?:not|n't|never|missing)\b", cl))
+                premises.append({
+                    "kind": "existential", "quantifier": "∃", "subj": su, "pred": pr, "polarity": pol,
+                    "formula": f"∃x. {su}(x) ∧ {'¬' if not pol else ''}{pr}(x)", "text": clause,
+                })
             elif re.search(r"\bsome\s+[a-z]", cl):
-                premises.append({"kind": "existential", "text": clause})
+                premises.append({"kind": "existential", "quantifier": "∃", "formula": f"∃({clause})", "text": clause})
             elif re.search(r"\beither\b.+\bor\b", cl):
-                premises.append({"kind": "disjunctive", "text": clause})
+                m_d = re.search(r"([a-z][a-z0-9 _-]{2,35}?)\s+(?:whenever|if)\s+either\s+(.+?)\s+or\s+(.+)$", cl)
+                if m_d:
+                    out_s, l_s, r_s = _clean_t(m_d.group(1)), _clean_t(m_d.group(2)), _clean_t(m_d.group(3))
+                    premises.append({
+                        "kind": "disjunctive", "quantifier": "DISJ", "outcome": out_s, "left": l_s, "right": r_s,
+                        "formula": f"{out_s} ↔ ({l_s} ∨ {r_s})", "text": clause,
+                    })
+                else:
+                    premises.append({"kind": "disjunctive", "quantifier": "DISJ", "formula": f"OR({clause})", "text": clause})
             elif re.search(r"\brequires?\b", cl):
-                premises.append({"kind": "conjunctive_requirement", "text": clause})
+                m_rq = re.match(r"^(.+?)\s+requires?\s+(.+)$", cl)
+                if m_rq:
+                    su, req_s = _clean_t(m_rq.group(1)), _clean_t(m_rq.group(2))
+                    premises.append({
+                        "kind": "conjunctive_requirement", "quantifier": "CONJ", "subj": su, "req": req_s,
+                        "formula": f"{su} → {req_s}", "text": clause,
+                    })
+                else:
+                    premises.append({"kind": "conjunctive_requirement", "quantifier": "CONJ", "formula": f"REQ({clause})", "text": clause})
             elif re.search(r"\b(?:whenever|if)\b", cl):
-                premises.append({"kind": "conditional_rule", "text": clause})
+                m_imp = re.search(r"\bif\s+([^,]{2,50}?),\s*(?:then\s+)?(.+)$", cl)
+                if m_imp:
+                    ant_s, cons_s = _clean_t(m_imp.group(1)), _clean_t(m_imp.group(2))
+                    premises.append({
+                        "kind": "conditional_rule", "quantifier": "COND", "antecedent": ant_s, "consequent": cons_s,
+                        "formula": f"{ant_s} → {cons_s}", "text": clause,
+                    })
+                else:
+                    premises.append({"kind": "conditional_rule", "quantifier": "COND", "formula": f"IMP({clause})", "text": clause})
             elif re.search(r"\b(?:believes?|thinks?|assumes?)\b", cl):
-                premises.append({"kind": "agent_belief", "text": clause})
-            elif re.search(r"\b(?:observes?|sees?|saw|finds?|found|reports?|reported|measures?|measured)\b", cl):
-                premises.append({"kind": "observation", "text": clause})
-            elif re.search(r"\b(?:at\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", cl):
-                premises.append({"kind": "temporal_event", "text": clause})
+                premises.append({"kind": "agent_belief", "quantifier": "BELIEF", "formula": f"Bel({clause})", "text": clause})
+            elif re.search(r"\b(?:observes?|sees?|saw|finds?|found|reports?|reported|measures?|measured|records?)\b", cl):
+                premises.append({"kind": "observation", "quantifier": "OBS", "formula": f"Obs({clause})", "text": clause})
+            elif re.search(r"\b(?:at\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", cl):
+                premises.append({"kind": "temporal_event", "quantifier": "TIME", "formula": f"AtTime({clause})", "text": clause})
             else:
-                premises.append({"kind": "state_assertion", "text": clause})
+                m_st = re.match(r"^(?:a\s+|an\s+|the\s+)?([a-z0-9 _-]{2,35}?)\s+(?:is|was)\s+(not\s+)?([a-z0-9 _-]{2,40})$", cl)
+                if m_st:
+                    ent_s, pol_s, pr_s = _clean_t(m_st.group(1)), not bool(m_st.group(2)), _clean_t(m_st.group(3))
+                    premises.append({
+                        "kind": "state_assertion", "quantifier": "STATE", "entity": ent_s, "pred": pr_s, "polarity": pol_s,
+                        "formula": f"{'¬' if not pol_s else ''}{pr_s}({ent_s})", "text": clause,
+                    })
+                else:
+                    premises.append({"kind": "state_assertion", "quantifier": "STATE", "formula": f"Fact({clause})", "text": clause})
 
             # Extract operations
             if re.search(r"\b(?:plans?\s+to|scheduled)\b", cl):

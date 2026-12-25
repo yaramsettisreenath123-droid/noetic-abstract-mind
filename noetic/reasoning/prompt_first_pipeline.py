@@ -416,6 +416,15 @@ class PromptFirstPipeline:
                     "challenger_tier": stage5_tier,
                     "reason": "dispatch_user_turn authoritative return",
                 })
+                ctx.candidates_evaluated.append({
+                    "source": stage5_source,
+                    "tier": stage5_tier,
+                    "rank": s5_rank,
+                    "confidence": round(stage5_conf, 3),
+                    "outcome": "accepted",
+                    "reason": "dispatch_user_turn authoritative return",
+                    "preview": (candidate or "").strip().splitlines()[0][:120],
+                })
         if ctx.active_source and ctx.active_source not in {
             "NaturalLanguageCortex",
             "ThoughtToAnswerPipeline",
@@ -848,6 +857,19 @@ class PromptFirstPipeline:
                 stages.append("formal_verifier_gate")
             ctx.confidence = float(final_conf)
             ctx.final_locked = True
+            last_dec = ctx.hierarchy_decisions[-1] if ctx.hierarchy_decisions else {}
+            ctx.stage_outputs["core_arbitration"] = {
+                "winning_module": ctx.active_source,
+                "winning_tier": ctx.active_tier,
+                "winning_confidence": round(float(final_conf), 3),
+                "selection_reason": str(last_dec.get("reason") or f"selected by Core ({eval_res.verdict})"),
+                "critic_verdict": eval_res.verdict,
+                "semantic_ir_goal": (
+                    (ctx.stage_outputs.get("semantic_ir") or {}).get("goals") or [{}]
+                )[0].get("goal_type", "GENERAL_INFO"),
+                "candidates_count": len(ctx.candidates_evaluated),
+                "candidates": list(ctx.candidates_evaluated),
+            }
             if ctx.active_source not in {
                 "NaturalLanguageCortex",
                 "ThoughtToAnswerPipeline",
