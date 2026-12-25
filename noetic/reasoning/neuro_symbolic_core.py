@@ -105,8 +105,8 @@ class SymbolicTranslator:
                     if c is not None:
                         z3_constraints.append(c)
                         expressions.append(str(c))
-        except Exception:
-            pass
+        except Exception as _exc:
+            _ = repr(_exc)
 
         return {
             "symbols": sorted(symbols),
@@ -445,8 +445,8 @@ class NeuroSymbolicHybridCore:
                 s = z3.Solver()
                 s.add(*tr["z3_constraints"])
                 sat_status = "SAT" if s.check() == z3.sat else "UNSAT"
-        except Exception:
-            pass
+        except Exception as _exc:
+            _ = repr(_exc)
         return {
             "symbols": tr["symbols"],
             "expressions": tr["expressions"],

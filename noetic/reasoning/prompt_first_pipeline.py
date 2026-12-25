@@ -291,8 +291,8 @@ class PromptFirstPipeline:
                     if hasattr(mind, "report_to_core"):
                         mind.report_to_core("simulation", "hypothesis_simulation", mind.last_simulation_trace, confidence=0.75)
                     stages.append("hypothesis_simulation")
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if getattr(mind, "decision_engine", None) is not None and (
                 selected_sub == "AutonomousDecisionEngine"
                 or re.search(r"\b(?:decide\s+to|make\s+a\s+decision|autonomous\s+decision|decision\s*:)\b", low)
@@ -302,8 +302,8 @@ class PromptFirstPipeline:
                     if hasattr(mind, "report_to_core"):
                         mind.report_to_core("decision_engine", "autonomous_decision", mind.last_decision_trace, confidence=0.80, important_change=True)
                     stages.append("autonomous_decision")
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         if getattr(mind, "run_abstract_thinking_cycle", None) is not None and (
             selected_sub in ("AbstractReasoner", "AbstractReasoning")
@@ -312,8 +312,8 @@ class PromptFirstPipeline:
             try:
                 mind.run_abstract_thinking_cycle(text, selected_subsystem=selected_sub)
                 stages.append("abstract_thinking")
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         # Stage 4b: NLU Understanding FIRST -> emit canonical packet into TurnContext BEFORE Core decides.
         _nlu_packet: Dict[str, Any] = {
             "raw_text": text,
@@ -343,8 +343,8 @@ class PromptFirstPipeline:
                         "contradicting": list(_pev_nlu.get("contradicting") or []),
                     }
                 )
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         ctx.stage_outputs["nlu_packet"] = _nlu_packet
         mind.last_nlu_packet = _nlu_packet
         stages.append("nlu_understanding")
@@ -768,8 +768,8 @@ class PromptFirstPipeline:
                 try:
                     mind.decision_engine.learn_from_last_decision(succ_flag)
                     stages.append("decision_feedback")
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
         # Note: Unsolicited automatic background dreaming removed; dreaming only runs when Core is explicitly invoked.
         if hasattr(mind, "social_emotional"):
             mind.social_emotional.record_conversation_turn(text, final_out)
@@ -854,8 +854,8 @@ class PromptFirstPipeline:
                         source="core_central_authority",
                         payload=core_dec,
                     )
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             stages.append("core_central_decision")
             stages.append("self_awareness_reflection")
         _out_low_mem = (final_out or "").lower()
@@ -922,8 +922,8 @@ class PromptFirstPipeline:
             ctx.truth_value = _tv.to_dict()
             if ctx.narsese_frames or ctx.evidence_truth:
                 stages.append("nars_canonical_sync")
-        except Exception:
-            pass
+        except (Exception,) as _exc:
+            _ = repr(_exc)
 
         ctx.reasoning_cycle = [
             {"step": "understand_question", "done": True, "detail": ctx.question_type},

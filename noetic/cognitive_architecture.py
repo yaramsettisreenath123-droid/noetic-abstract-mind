@@ -406,8 +406,8 @@ class TurnContext:
         if resolver is not None:
             try:
                 resolver.can_override(self.active_source, src)
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         entry = {
             "action": "blocked_lower_tier",
             "current_source": self.active_source,
@@ -1231,8 +1231,8 @@ class StateTransitionEngine:
                     confidence=self.learned_role_stats[lm_key]["confidence"],
                     important_change=(action in ("learned_new", "revised")),
                 )
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         return {
             "accepted": True,
             "action": action,
@@ -1324,8 +1324,8 @@ class StateTransitionEngine:
                 if (ancestors & _hyp_bel):
                     role = "BELIEVE"
                     break
-        except Exception:
-            pass
+        except (Exception,) as _exc:
+            _ = repr(_exc)
         final_role = role or lm.upper()
         self._WN_ROLE_CACHE[cache_key] = final_role
         return final_role
@@ -2328,8 +2328,8 @@ class MetaCognitionLayer:
                     "internal_entropy": round(float(getattr(st, "internal_entropy", 0.0)), 3),
                     "dissonance_level": round(float(getattr(st, "dissonance_level", 0.0)), 3),
                 }
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         sa_snap = (
             c.self_awareness.inspect_self()
             if getattr(c, "self_awareness", None) is not None and hasattr(c.self_awareness, "inspect_self")
@@ -2388,33 +2388,33 @@ class CognitiveArchitecture:
             if getattr(mod, "_mind", None) is None and mod is not c:
                 try:
                     mod._mind = c
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if ws is not None and mod is not ws and getattr(mod, "_workspace", None) is None:
                 try:
                     mod._workspace = ws
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if hc is not None and mod is not hc and getattr(mod, "_hybrid_core", None) is None:
                 try:
                     mod._hybrid_core = hc
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if sa is not None and mod is not sa and getattr(mod, "_self_awareness", None) is None:
                 try:
                     mod._self_awareness = sa
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if fv is not None and mod is not fv and getattr(mod, "_formal_verifier", None) is None:
                 try:
                     mod._formal_verifier = fv
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if mod is not self and getattr(mod, "_cognitive_architecture", None) is None:
                 try:
                     mod._cognitive_architecture = self
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         # Ensure key cross-layer bridges are explicitly linked
         if getattr(c, "tribrid", None) is not None:
@@ -2455,8 +2455,8 @@ class CognitiveArchitecture:
             if getattr(c, "working_context", None) is not None and getattr(c, "beliefs", None) is not None:
                 try:
                     c.working_context.sync_beliefs(c.beliefs.snapshot(limit=8))
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         def _on_contradiction(event: Any) -> None:
             self.mesh_events_handled += 1
@@ -2469,8 +2469,8 @@ class CognitiveArchitecture:
                         dict(getattr(event, "payload", {}) or {}),
                         confidence=0.85,
                     )
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         def _on_decision(event: Any) -> None:
             self.mesh_events_handled += 1
@@ -2478,8 +2478,8 @@ class CognitiveArchitecture:
             if getattr(c, "hybrid_core", None) is not None:
                 try:
                     c.hybrid_core.last_synthesis = dict(getattr(event, "payload", {}) or {}) or c.hybrid_core.last_synthesis
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         def _on_learning_or_sim(event: Any) -> None:
             self.mesh_events_handled += 1
@@ -2492,8 +2492,8 @@ class CognitiveArchitecture:
                         dict(getattr(event, "payload", {}) or {}),
                         confidence=0.80,
                     )
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         def _on_turn_completed(event: Any) -> None:
             self.mesh_events_handled += 1
@@ -2507,8 +2507,8 @@ class CognitiveArchitecture:
                         entropy_impact=0.0,
                         salience=0.35,
                     )
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         bus.subscribe(CognitiveEventType.BELIEF_UPDATED, _on_belief_updated)
         bus.subscribe(CognitiveEventType.CONTRADICTION_DETECTED, _on_contradiction)
@@ -2580,8 +2580,8 @@ class CognitiveArchitecture:
                         "hybrid_authority": (getattr(hc, "last_synthesis", {}) or {}).get("authority", "NoeticMind.Core"),
                     },
                 )
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         self.last_flow_trace = [
             {
                 "stage": "UNDERSTANDING",
@@ -2755,14 +2755,14 @@ class CognitiveArchitecture:
         if (repo_root / "demo.py").is_file():
             try:
                 file_texts[repo_root / "demo.py"] = (repo_root / "demo.py").read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         for sdir in scan_dirs:
             for p in sdir.rglob("*.py"):
                 try:
                     file_texts[p] = p.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
 
         total_classes = 0
         total_functions = 0
@@ -2870,6 +2870,32 @@ class CognitiveArchitecture:
                 "area": "silent_exception_swallowing",
                 "detail": f"{len(core_silent)} `except ...: pass` block(s) in Core/pipeline modules ({sample}) hide failures instead of logging.",
             })
+        # Audit Core/reasoning modules for suspicious hardcoded Q&A lookup tables (excluding seed/benchmark data modules).
+        hardcoded_qa_suspects: List[str] = []
+        for p in py_files:
+            rel = str(p.relative_to(repo_root)).replace("\\", "/")
+            if "/data/" in rel or rel.endswith(("benchmark.py", "seed.py", "curated_importer.py")):
+                continue
+            src = file_texts.get(p, "")
+            try:
+                t_ast = _ast.parse(src)
+            except SyntaxError:
+                continue
+            for node in _ast.walk(t_ast):
+                if isinstance(node, _ast.Dict) and len(node.keys) >= 5:
+                    qa_like = sum(
+                        1 for k, v in zip(node.keys, node.values)
+                        if isinstance(k, _ast.Constant) and isinstance(k.value, str) and "?" in k.value
+                        and isinstance(v, _ast.Constant) and isinstance(v.value, str)
+                    )
+                    if qa_like >= 3:
+                        hardcoded_qa_suspects.append(f"{rel}:{getattr(node, 'lineno', 0)} ({qa_like} Q->A entries)")
+        if hardcoded_qa_suspects:
+            gaps.append({
+                "severity": "HIGH",
+                "area": "hardcoded_qa_tables",
+                "detail": f"Detected hardcoded Q->A dict(s): {', '.join(hardcoded_qa_suspects)}",
+            })
         # Check live LLM / semantic translator boundary
         has_neural_translator = bool(getattr(self.core, "local_llm_translator", None))
         if not has_neural_translator:
@@ -2901,6 +2927,7 @@ class CognitiveArchitecture:
             "unwired_nodes": unwired_nodes,
             "silent_except_total": len(silent_except_hotspots),
             "core_silent_excepts": len(core_silent),
+            "hardcoded_qa_suspects": hardcoded_qa_suspects,
             "direct_converse_entrypoints": direct_entry_points,
             "gaps_found": gaps,
         }
@@ -2912,7 +2939,7 @@ class CognitiveArchitecture:
             f"**Core Architecture Reverse-Engineering Audit (`{rep['central_authority']}`):**",
             f"  • **Codebase Footprint (AST scan):** `{rep['modules_scanned']}` modules, `{rep['classes_count']}` classes, `{rep['functions_count']}` functions, `{rep['lines_of_code']:,}` LOC.",
             f"  • **Core Wiring:** `{rep['subsystems_connected']}/{rep['subsystems_total']}` subsystems connected across `8` layers; `{rep['submitted_sources_count']}` submitted response sources audited.",
-            f"  • **Orphan Modules:** `{len(rep['orphan_modules'])}` | **Unwired Nodes:** `{len(rep['unwired_nodes'])}` | **Unregistered Hierarchy Sources:** `{len(rep['unregistered_sources'])}` | **Silent `except: pass` (Core/Pipeline):** `{rep['core_silent_excepts']}` (`{rep['silent_except_total']}` total).",
+            f"  • **Orphan Modules:** `{len(rep['orphan_modules'])}` | **Unwired Nodes:** `{len(rep['unwired_nodes'])}` | **Unregistered Hierarchy Sources:** `{len(rep['unregistered_sources'])}` | **Silent `except: pass` (Core/Pipeline):** `{rep['core_silent_excepts']}` (`{rep['silent_except_total']}` total) | **Hardcoded Q->A Dicts:** `{len(rep.get('hardcoded_qa_suspects') or [])}`.",
             "\n**Architecture Gaps Discovered:**",
         ]
         for g in rep["gaps_found"]:

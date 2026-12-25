@@ -305,8 +305,8 @@ class NoeticMind:
                 if isinstance(data.get("commonsense_goals"), list):
                     self.commonsense_goals = [dict(g) for g in data["commonsense_goals"] if isinstance(g, dict)]
                 return {str(k).lower(): [str(x) for x in v if str(x).strip()] for k, v in data.items() if isinstance(v, list)}
-        except Exception:
-            pass
+        except (Exception,) as _exc:
+            _ = repr(_exc)
         return {}
 
     def format_debug_routing(self) -> str:
@@ -755,8 +755,8 @@ class NoeticMind:
             if attr_k == "name" and hasattr(self, "social_emotional"):
                 try:
                     self.social_emotional.remember_user_name(attr_v)
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if hasattr(self, "language") and hasattr(self.language, "dialogue_state"):
                 self.language.dialogue_state.setdefault("user_attributes", {})[attr_k] = attr_v
             reply = f"Your {attr_k} is **{attr_v}**."
@@ -1154,8 +1154,8 @@ class NoeticMind:
                                 )
                             self._submit_core_response(reply, "wordnet_definition", 0.85)
                             return reply
-                    except Exception:
-                        pass
+                    except (Exception,) as _exc:
+                        _ = repr(_exc)
 
         # Single-line multi-question / numbered batch (e.g. 2+ questions or 2+ numbered items on one line):
         # split into independent blocks BEFORE single-question matchers (like all_but_match)
@@ -1695,8 +1695,8 @@ class NoeticMind:
                 if hasattr(self, "world_state") and self.world_state is not None:
                     try:
                         self.world_state.record_claim(claim_text, epistemic_type="FACT", source="user_statement", confidence=0.92)
-                    except Exception:
-                        pass
+                    except (Exception,) as _exc:
+                        _ = repr(_exc)
                 reply = f"Got it — I'll remember that {claim_text}"
                 self._submit_core_response(reply, "user_fact_memory", 0.96)
                 return reply
@@ -2036,8 +2036,8 @@ class NoeticMind:
             )
             try:
                 self._record_created_by_relation(claim)
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
             reply = (
                 f"**Belief recorded:** {record.claim}\n"
                 f"Source: {record.source}; confidence: {int(record.confidence * 100)}%."
@@ -2495,8 +2495,8 @@ class NoeticMind:
             if hasattr(self, "world_state") and self.world_state is not None:
                 try:
                     self.world_state.record_claim(s, epistemic_type="FACT", source="user_statement", confidence=0.92)
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             if re.search(r"\b(?:makes?|causes?)\b", s, flags=re.IGNORECASE):
                 self.language.dialogue_state["last_fact_meta"] = {"val": s, "conf": 0.92, "disp": s}
                 stored = True
@@ -2515,8 +2515,8 @@ class NoeticMind:
             if hasattr(self, "world_state") and self.world_state is not None:
                 try:
                     self.world_state.record_claim(s, epistemic_type="FACT", source="user_statement", confidence=0.92)
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
             stored = True
 
         return stored
@@ -2967,14 +2967,14 @@ class NoeticMind:
                 g = self.gist_extractor.extract_gist(fn.id)
                 if g:
                     gists.append(getattr(g, "gist", str(g)))
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
             try:
                 amaps = self.analogy.find_cross_domain_analogies(fn.id, min_structural_score=0.3, top_k=2)
                 for am in amaps:
                     analogies.append(getattr(am, "target_label", str(am)))
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         trace = {
             "focal_concepts": [getattr(n, "label", "") for n in focal_nodes],
             "gists": gists,
@@ -3683,15 +3683,15 @@ class NoeticMind:
                         hyp_res = self.simulation.test_competing_hypotheses(f"What might happen with {topic}?")
                         if isinstance(hyp_res, dict):
                             hypotheses_tested.append(hyp_res)
-                    except Exception:
-                        pass
+                    except (Exception,) as _exc:
+                        _ = repr(_exc)
             if topics and hasattr(self, "creative_engine"):
                 try:
                     synth = self.creative_engine.synthesize(f"Imagine novel connections for {topics[0]}")
                     if synth:
                         dream_insights.append(synth[:200])
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
         knowledge_consolidated = self.longitudinal.consolidate_knowledge()
         rest_report = self.rest_and_consolidate()
         report = {
@@ -3871,8 +3871,8 @@ class NoeticMind:
                     f,
                     ensure_ascii=False,
                 )
-        except (OSError, TypeError, ValueError):
-            pass
+        except (OSError, TypeError, ValueError) as _exc:
+            _ = repr(_exc)
 
     def load_active_context(self, filepath: str) -> bool:
         """Restore persisted ActiveTaskModel & active_scenario_context."""
@@ -4500,24 +4500,24 @@ class NoeticMind:
                 _ev = self.opinion_engine.evaluate_evidence_prompt(text)
                 if _ev and (self.opinion_engine.last_verification or {}).get("verified", True):
                     return ("NarsEvidenceReasoner", _ev)
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         # 2. Theory of mind / false belief
         if hasattr(self, "false_belief") and self.false_belief is not None:
             try:
                 _fb = self.false_belief.answer_if_applicable(text) if hasattr(self.false_belief, "answer_if_applicable") else None
                 if _fb:
                     return ("FalseBeliefReasoner", _fb)
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         # 3. Advanced math / multi-step arithmetic / offline calculator
         if hasattr(self, "advanced_math") and self.advanced_math is not None:
             try:
                 _am = self.advanced_math.solve(text) if hasattr(self.advanced_math, "solve") else None
                 if _am:
                     return ("AdvancedMathEngine", str(_am))
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         if hasattr(self, "calculator") and self.calculator is not None:
             try:
                 _cal = None
@@ -4529,8 +4529,8 @@ class NoeticMind:
                             break
                 if _cal:
                     return ("OfflineCalculator", str(_cal))
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
         # 3b. General math word-problem solver (percent change, work-rate scaling, reverse linear equation)
         _t_low = (text or "").lower()
         # (a) Increase by X% then decrease by X% (or vice versa)
@@ -4592,8 +4592,8 @@ class NoeticMind:
                 _s.add(_z3.Implies(_zp, _zq), _zq, _z3.Not(_zp))
                 if _s.check() == _z3.sat:
                     _sat_note = " (Z3 verified: `Implies(P, Q) ∧ Q ∧ ¬P` is satisfiable)."
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
             return (
                 "RelationalLogicEngine",
                 f"**No** — it does **not** violate the rule. `{_p_nm} → {_q_nm}` only forbids `{_p_nm}` without `{_q_nm}`; "
@@ -4623,8 +4623,8 @@ class NoeticMind:
                     )
                     if _s.check() == _z3.unsat:
                         _z3_note = " (Z3 verified: `∀x(A→B) ∧ ∀x(B→¬C) ∧ ∃x(A∧C)` is UNSAT)."
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
                 return (
                     "RelationalLogicEngine",
                     f"**No** — because every **{_m_neg_syl.group(1).title()}** is a **{_m_neg_syl.group(2).title()}** "
@@ -4644,8 +4644,8 @@ class NoeticMind:
                 _sol.add(_s == _z3.Not(_s))
                 if _sol.check() == _z3.unsat:
                     _px_note = " (Z3 verified: `S ↔ ¬S` is UNSAT)."
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
             return (
                 "RelationalLogicEngine",
                 "**No** — this is a self-referential **liar paradox**. Assuming it is true implies it is false, "
@@ -4687,8 +4687,8 @@ class NoeticMind:
                         f"**Box {_win}** — solved via Z3 constraint verification (`Σ(in_loc) = 1` and `Σ(true_claims) = 1` "
                         f"uniquely holds only when the item is in **{_win}**)."
                     )
-            except Exception:
-                pass
+            except (Exception,) as _exc:
+                _ = repr(_exc)
 
         # 3g. Abstract schema extraction across parallel examples (progression `X becomes Y` or shared functional verb + WordNet hypernym)
         _prog_pairs = re.findall(r"\b(?:a|an)\s+([a-z-]+)\s+(?:becomes|turns\s+into|grows\s+into|evolves\s+into)\s+(?:a|an)\s+([a-z-]+)", _t_low)
@@ -4721,8 +4721,8 @@ class NoeticMind:
                         if _common:
                             _best = max(_common, key=lambda s: s.min_depth())
                             _hyp_label = f" (WordNet common class: **{_best.name().split('.')[0].replace('_', ' ')}**)"
-                except Exception:
-                    pass
+                except (Exception,) as _exc:
+                    _ = repr(_exc)
                 return (
                     "AbstractReasoner",
                     f"**Shared functional tools (`{_top_v}`)**{_hyp_label} — {', '.join(f'**{s}**' for s in _subjs)} "

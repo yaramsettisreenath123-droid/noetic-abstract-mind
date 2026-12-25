@@ -2826,6 +2826,8 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(rep["unwired_nodes"], [])
         # All 32 previously discovered unregistered Core sources must now be registered!
         self.assertEqual(rep["unregistered_sources"], [], f"Unregistered: {rep['unregistered_sources']}")
+        self.assertEqual(rep["core_silent_excepts"], 0, f"Core silent excepts remain: {rep['core_silent_excepts']}")
+        self.assertEqual(rep["hardcoded_qa_suspects"], [], f"Hardcoded Q->A dicts found: {rep['hardcoded_qa_suspects']}")
         self.assertFalse(any("UNGUARDED" in ep for ep in rep["direct_converse_entrypoints"]))
         self.assertGreater(rep["modules_scanned"], 100)
         self.assertGreater(rep["lines_of_code"], 30000)
