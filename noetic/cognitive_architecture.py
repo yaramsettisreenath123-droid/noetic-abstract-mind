@@ -621,7 +621,19 @@ class StateTransitionEngine:
         raw = (text or "").strip()
         if not raw:
             return None
-        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        sents: List[str] = []
+        for _rs in raw_sents:
+            if not _rs.endswith("?") and not re.search(r"\b(?:if|suppose|plan|plans|belief|believes|thinks)\b", _rs, re.IGNORECASE):
+                _sub_clauses = [
+                    c.strip()
+                    for c in re.split(r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+", _rs, flags=re.IGNORECASE)
+                    if c.strip()
+                ]
+                if len(_sub_clauses) >= 2:
+                    sents.extend(_sub_clauses)
+                    continue
+            sents.append(_rs)
         if not sents:
             return None
 
@@ -637,6 +649,7 @@ class StateTransitionEngine:
         last_agent: Optional[str] = None
         last_item: Optional[str] = None
         last_item_plural: Optional[str] = None
+        last_moved_obj: Optional[str] = None
         step_idx = 0
 
         def _fmt_q(v: float) -> str:
@@ -1565,6 +1578,28 @@ class StateTransitionEngine:
                 xc = next((c for c in root.children if c.dep_ == "xcomp" and c.pos_ == "VERB"), None)
                 if xc is not None:
                     root = xc
+            def _np_phrase(tok: Any) -> str:
+                parts_np = [
+                    c for c in tok.subtree
+                    if c is tok
+                    or c.dep_ in ("compound", "flat", "nummod", "amod", "appos")
+                    or (c.i == tok.i + 1 and c.text.isalnum() and c.text.isupper())
+                ]
+                parts_np = sorted(parts_np, key=lambda t: t.i)
+                words_np = [
+                    t.text for t in parts_np
+                    if not (
+                        t.text.lower() in ("the", "a", "an")
+                        and (t.i < tok.i or t.dep_ == "det")
+                        and not (t.i > tok.i and t.text.isupper())
+                    )
+                ]
+                phrase = " ".join(words_np).strip() or tok.text.strip()
+                # Preserve Title/Named identifiers like "Laboratory A" / "Storage C"; lowercase common nouns.
+                if len(words_np) >= 2 and any(w[:1].isupper() for w in words_np):
+                    return phrase
+                return phrase.lower()
+
             actor = ""
             obj = ""
             loc = ""
@@ -1573,27 +1608,28 @@ class StateTransitionEngine:
             obj_tok = None
             for tok in root.children:
                 if tok.dep_ == "nsubj":
-                    actor = tok.text.lower()
+                    actor = _np_phrase(tok)
                 elif tok.dep_ in ("nsubjpass", "dobj", "obj"):
-                    obj = tok.text.lower()
+                    obj = _np_phrase(tok).lower()
                     obj_tok = tok
                 elif tok.dep_ == "agent":
                     pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                     if pobj is not None:
-                        actor = pobj.text.lower()
+                        actor = _np_phrase(pobj)
                 elif tok.dep_ == "prep":
                     pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                     if pobj is not None:
                         pt = tok.text.lower()
+                        p_phrase = _np_phrase(pobj)
                         if pt == "from":
-                            src_ent = pobj.text.lower()
+                            src_ent = p_phrase.lower()
                             if not loc:
-                                loc = pobj.text.lower()
+                                loc = p_phrase
                         elif pt in ("to", "into"):
-                            dst_ent = pobj.text.lower()
-                            loc = pobj.text.lower()
-                        elif pt in ("inside", "in", "on", "onto", "at", "under"):
-                            loc = pobj.text.lower()
+                            dst_ent = p_phrase.lower()
+                            loc = p_phrase
+                        elif pt in ("inside", "in", "on", "onto", "at", "under") and not dst_ent:
+                            loc = p_phrase
             # Handle PP-attachment ambiguity where spaCy attaches "to/in <loc>"
             # under the direct object ("relocated the compass [to the crate]").
             if (not loc or (not src_ent and not dst_ent)) and obj_tok is not None:
@@ -1602,11 +1638,12 @@ class StateTransitionEngine:
                         pobj = next((c for c in sub.children if c.dep_ == "pobj"), None)
                         if pobj is not None:
                             pt = sub.text.lower()
+                            p_phrase = _np_phrase(pobj)
                             if pt == "from":
-                                src_ent = src_ent or pobj.text.lower()
+                                src_ent = src_ent or p_phrase.lower()
                             elif pt in ("to", "into"):
-                                dst_ent = dst_ent or pobj.text.lower()
-                            loc = loc or pobj.text.lower()
+                                dst_ent = dst_ent or p_phrase.lower()
+                            loc = loc or p_phrase
                             break
             if not loc or (not src_ent and not dst_ent):
                 for tok in doc:
@@ -1614,11 +1651,12 @@ class StateTransitionEngine:
                         pobj = next((c for c in tok.children if c.dep_ == "pobj"), None)
                         if pobj is not None:
                             pt = tok.text.lower()
+                            p_phrase = _np_phrase(pobj)
                             if pt == "from":
-                                src_ent = src_ent or pobj.text.lower()
+                                src_ent = src_ent or p_phrase.lower()
                             elif pt in ("to", "into"):
-                                dst_ent = dst_ent or pobj.text.lower()
-                            loc = loc or pobj.text.lower()
+                                dst_ent = dst_ent or p_phrase.lower()
+                            loc = loc or p_phrase
             if not src_ent:
                 import re as _re_sf
                 m_sr = _re_sf.search(r"\bfrom\s+(?:the\s+|a\s+|my\s+)?([a-z][a-z0-9_-]*)\b", text.lower())
@@ -1651,7 +1689,19 @@ class StateTransitionEngine:
         raw = (text or "").strip()
         if not raw:
             return None
-        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        sents: List[str] = []
+        for _rs in raw_sents:
+            if not _rs.endswith("?") and not re.search(r"\b(?:if|suppose|plan|plans|belief|believes|thinks)\b", _rs, re.IGNORECASE):
+                _sub_clauses = [
+                    c.strip()
+                    for c in re.split(r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+", _rs, flags=re.IGNORECASE)
+                    if c.strip()
+                ]
+                if len(_sub_clauses) >= 2:
+                    sents.extend(_sub_clauses)
+                    continue
+            sents.append(_rs)
         if not sents:
             return None
 
@@ -1669,6 +1719,7 @@ class StateTransitionEngine:
         last_agent: Optional[str] = None
         last_item: Optional[str] = None
         last_item_plural: Optional[str] = None
+        last_moved_obj: Optional[str] = None
         step_idx = 0
 
         def _fmt_q(v: float) -> str:
@@ -2017,9 +2068,11 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: SUBTRACT({ag}.{it}, -{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # MOVE: "<Agent> moves/puts/places <obj> to/in/into/on <loc>"
+            # MOVE: "<Agent> moves/puts/places/transfers/relocates <obj> to/in/into/on <loc>"
             m_mv = re.search(
-                rf"\b{ag_tok}\s+(?:moves?|moved|puts?|put|places?|placed)\s+(?:the\s+)?([a-z][a-z0-9_-]*)\s+(?:to|in|into|on|onto)\s+(?:the\s+)?([A-Za-z0-9_-]+)",
+                rf"\b{ag_tok}\s+(?:moves?|moved|puts?|put|places?|placed|transfers?|transferred|relocates?|relocated|carries?|carried|brings?|brought|shifts?|shifted|stores?|stored|returns?|returned)\s+"
+                r"(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([a-z][a-z0-9_-]*)\s+"
+                r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
                 sent,
                 re.IGNORECASE,
             )
@@ -2032,6 +2085,13 @@ class StateTransitionEngine:
                     step_idx += 1
                     events.append({"type": "FUTURE_SIM_MOVE", "object": obj, "from": prev, "to": loc})
                     trace.append(f"Event{step_idx}: FUTURE_SIM_MOVE(object={obj}, from={prev}, to={loc})")
+                elif re.match(r"^(?:earlier|before\s+that|previously|originally|prior\s+to\s+that)\b", s_low) and obj in locations:
+                    hist = location_history.setdefault(obj, [])
+                    if not hist or hist[0] != loc:
+                        hist.insert(0, loc)
+                    step_idx += 1
+                    events.append({"type": "HISTORICAL_MOVE", "object": obj, "at": loc})
+                    trace.append(f"Event{step_idx}: HISTORICAL_MOVE(object={obj}, earlier_at={loc}) -> State{step_idx}: {_snap_state()}")
                 else:
                     locations[obj] = loc
                     hist = location_history.setdefault(obj, [])
@@ -2078,8 +2138,10 @@ class StateTransitionEngine:
                     events.append({"type": "AMBIGUOUS_ACTION", "source": "semantic_frame", "lemma": sf["verb_lemma"], "object": sf.get("object", ""), "amount": qty_amb, "tracked": tracked})
                     trace.append(f"Event{step_idx}: SEMANTIC_AMBIGUITY(lemma={sf['verb_lemma']}) -> awaiting direction")
                     continue
-                if sf and sf.get("role") == "MOVE" and sf.get("object") and sf.get("location"):
-                    m_obj, m_loc = sf["object"], sf["location"]
+                if sf and sf.get("role") == "MOVE" and sf.get("location") and (sf.get("object") or last_moved_obj):
+                    m_obj, m_loc = (sf.get("object") or last_moved_obj or ""), sf["location"]
+                    if m_obj in ("it", "them", "this", "that") and last_moved_obj:
+                        m_obj = last_moved_obj
                     prev = locations.get(m_obj)
                     if re.search(r"\b(?:plans?|planning|intends?|going\s+to|will|if|tomorrow)\b", s_low):
                         projected_locations[m_obj] = m_loc
@@ -2087,9 +2149,9 @@ class StateTransitionEngine:
                         events.append({"type": "FUTURE_SIM_MOVE", "source": "semantic_frame", "lemma": sf["verb_lemma"], "actor": sf["actor"], "object": m_obj, "from": prev, "to": m_loc})
                         trace.append(f"Event{step_idx}: SEMANTIC_FRAME_FUTURE_MOVE(obj={m_obj}, to={m_loc})")
                         continue
-                    # Out-of-order temporal marker: "Earlier, ..." / "Before that, ..." / "Previously, ..."
+                    # Out-of-order temporal marker: "Earlier, ..." / "Before that, ..." / "Before <Place>..." / "Previously, ..."
                     # records a historical state WITHOUT overwriting the newer current location.
-                    if re.match(r"^(?:earlier|before\s+that|previously|originally|prior\s+to\s+that)\b", s_low) and m_obj in locations:
+                    if re.match(r"^(?:earlier|before\s+(?:that|[a-z0-9_-]+)|previously|originally|prior\s+to\s+(?:that|[a-z0-9_-]+))\b", s_low) and m_obj in locations:
                         hist = location_history.setdefault(m_obj, [])
                         if not hist or hist[0] != m_loc:
                             hist.insert(0, m_loc)
@@ -2098,6 +2160,7 @@ class StateTransitionEngine:
                         trace.append(f"Event{step_idx}: HISTORICAL_MOVE(obj={m_obj}, earlier_at={m_loc}) -> State{step_idx}: {_snap_state()}")
                         continue
                     locations[m_obj] = m_loc
+                    last_moved_obj = m_obj
                     hist = location_history.setdefault(m_obj, [])
                     if not hist or hist[-1] != m_loc:
                         hist.append(m_loc)
@@ -2249,13 +2312,18 @@ class StateTransitionEngine:
         loc_ans: Optional[str] = None
         loc_ops: List[str] = []
         _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
+        _has_any_move = any(e.get("type") == "MOVE" for e in events)
+        _is_false_belief_prompt = bool(
+            re.search(r"\b(?:think|thinks|thought|believe|believes|look\s+(?:for|first)|search(?:\s+first)?|while\s+[a-z]+\s+is\s+(?:away|gone|out)|without\s+[a-z]+\s+(?:seeing|knowing))\b", q_low)
+        )
         _is_story_or_pronoun = bool(
-            re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|them|then\s+(?:to|into|in|on))\b", q_low)
+            _is_false_belief_prompt
+            or re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|them|then\s+(?:to|into|in|on))\b", q_low)
             or re.search(r"\b(?:moves?|moved|puts?|put|places?|placed|shifts?|shifted|transfers?|transferred|relocates?|relocated|carries?|carried)\s+it\b", q_low)
             or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
             or (not _has_semantic_move and re.search(r"\b(?:originally|initially|first)\b", q_low))
         )
-        if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low) and _has_semantic_move and not _is_story_or_pronoun:
+        if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low) and _has_any_move and not _is_story_or_pronoun:
             q_tail = sents[-1].lower()
             matched_objs = [
                 k for k in locations
@@ -2266,18 +2334,24 @@ class StateTransitionEngine:
             if target_obj is not None:
                 hist = location_history.get(target_obj) or [locations[target_obj]]
                 verb_be = "are" if (len(target_obj) > 3 and target_obj.endswith("s") and not target_obj.endswith("ss")) else "is"
+                def _fmt_loc_phrase(lv: str) -> str:
+                    if re.search(r"[A-Z]", lv) or re.match(r"^[a-z]+\s+[a-z0-9]$", lv, re.I):
+                        return f"**{lv}**"
+                    return f"the **{lv}**"
+
+                loc_cur = locations[target_obj]
                 loc_parts: List[str] = []
                 if re.search(r"\bwhere\s+(?:is|are)\b", q_tail):
                     if target_obj in projected_locations:
-                        loc_parts.append(f"**The {target_obj} {verb_be} currently in the {locations[target_obj]}** (planned move: **{projected_locations[target_obj]}**).")
+                        loc_parts.append(f"**The {target_obj} {verb_be} currently in** {_fmt_loc_phrase(loc_cur)} (planned move: **{projected_locations[target_obj]}**).")
                     else:
-                        loc_parts.append(f"**The {target_obj} {verb_be} in the {locations[target_obj]}**.")
+                        loc_parts.append(f"**The {target_obj} {verb_be} in** {_fmt_loc_phrase(loc_cur)}.")
                 if re.search(r"\b(?:originally|initially|first)\b", q_tail):
-                    loc_parts.append(f"**The {target_obj} was originally in the {hist[0]}** (now in the {locations[target_obj]}).")
+                    loc_parts.append(f"**The {target_obj} was originally in** {_fmt_loc_phrase(hist[0])} (now in {_fmt_loc_phrase(loc_cur)}).")
                 elif re.search(r"\b(?:previously|before)\b", q_tail) and len(hist) >= 2:
-                    loc_parts.append(f"**The {target_obj} was previously in the {hist[-2]}** (now in the {locations[target_obj]}).")
+                    loc_parts.append(f"**The {target_obj} was previously in** {_fmt_loc_phrase(hist[-2])} (now in {_fmt_loc_phrase(loc_cur)}).")
                 if not loc_parts:
-                    loc_parts.append(f"**The {target_obj} {verb_be} in the {locations[target_obj]}**.")
+                    loc_parts.append(f"**The {target_obj} {verb_be} in** {_fmt_loc_phrase(loc_cur)}.")
                 loc_ans = " ".join(loc_parts)
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")

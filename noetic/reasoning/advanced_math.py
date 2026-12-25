@@ -230,11 +230,11 @@ class AdvancedMathEngine:
         return {"kind": "two_draw_probability", "answer": f"**{probability.numerator}/{probability.denominator}** ({100 * float(probability):.2f}%), using {n}/{total} × {n-1}/{total-1} without replacement."}
 
     def _solve_ordered_balance(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
-        """Apply explicit quantity changes in their stated order."""
+        """Apply explicit quantity changes in their stated order (add, subtract, percent, double, triple, halve, scale)."""
         # Normalize thousands separators inside numbers ("2,400" -> "2400").
         low = re.sub(r"(\d),(\d{3})\b", r"\1\2", low)
         if not re.search(
-            r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|now|have|final|current|balance|quantity|result|total|usable)\b"
+            r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|remaining|now|have|final|current|balance|quantity|result|total|usable)\b"
             r"|\bwhat\s+quantity\s+remains?\b",
             low,
         ):
@@ -248,7 +248,7 @@ class AdvancedMathEngine:
         )
         if re.search(r"\b(?:if|suppose)\b", low) or (re.search(r"\bplan(?:s|ning)?\s+to\b", low) and not asks_current_only):
             return None
-        start = re.search(r"\b(?:has|have|contains?|holds?|starts?\s+with|begins?\s+with)\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+        start = re.search(r"\b(?:has|have|contains?|holds?|starts?\s+(?:with|at)|begins?\s+(?:with|at))\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
         if not start:
             return None
         value = Fraction(start.group(1)); item = start.group(2).rstrip("s")
@@ -260,17 +260,67 @@ class AdvancedMathEngine:
         # Support "receives a refund of N" as an inflow addition.
         tail = re.sub(r"\b(?:receives?|gets?)\s+(?:a\s+)?refund\s+of\s+\$?(\d+(?:\.\d+)?)\b", r"receives \1", tail)
         # Expand "remove 45 and 30" -> "remove 45, remove 30" (with separator so next verb isn't eaten as noun).
-        tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|pays?|gives?|drains?|releases?|deducts?|withdraws?|adds?|receives?|earns?|buys?|consumes?|collects?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
-        operations = re.finditer(
-            r"\b(sells?|spends?|pays?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|drains?|pours?(?:\s+out)?|releases?|deducts?|withdraws?|empties?|spills?|buys?|gets?|receives?|earns?|adds?|gains?|collects?|deposits?|wins?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
-            tail,
+        tail = re.sub(r"\b(removes?|loses?|drops?|sells?|spends?|transfers?|pays?|gives?|drains?|releases?|deducts?|withdraws?|decreases?|reduces?|subtracts?|adds?|receives?|earns?|buys?|consumes?|collects?|increases?|restocks?|replenishes?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
+
+        words = {
+            "one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5),
+            "half": Fraction(1, 2), "one-half": Fraction(1, 2), "one half": Fraction(1, 2),
+            "quarter": Fraction(1, 4), "one-quarter": Fraction(1, 4), "one quarter": Fraction(1, 4), "a quarter": Fraction(1, 4),
+            "third": Fraction(1, 3), "one-third": Fraction(1, 3), "one third": Fraction(1, 3), "a third": Fraction(1, 3),
+        }
+        _sub_verbs = (
+            "sell", "spend", "pay", "use", "give", "donat", "lose", "remov", "consum",
+            "ship", "transfer", "drain", "pour", "releas", "deduct", "withdraw", "empt",
+            "spill", "drop", "decreas", "reduc", "subtract", "cut", "leak", "evaporat",
         )
+        _delta_pat = (
+            r"\b(?P<verb>sells?|spends?|pays?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|"
+            r"ships?|transfers?|drains?|pours?(?:\s+out)?|releases?|deducts?|withdraws?|empties?|spills?|"
+            r"drops?|decreases?(?:\s+by)?|reduces?(?:\s+by)?|subtracts?|cuts?(?:\s+by)?|leaks?|evaporates?|"
+            r"buys?|gets?|receives?|earns?|adds?|gains?|collects?|deposits?|wins?|increases?(?:\s+by)?|"
+            r"restocks?|replenishes?|refills?|tops?\s+up)\s*"
+            r"(?:(?P<frac>one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?"
+            r"(?:another\s+)?\$?(?P<amt>\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?(?P<noun>[a-z]+)?"
+        )
+        _scale_pat = (
+            r"\b(?P<scale>doubles?|doubled|triples?|tripled|quadruples?|quadrupled|halves?|halved|"
+            r"cuts?\s+in\s+half|multipl(?:y|ies|ied)\s+by\s+(?P<mfac>\d+(?:\.\d+)?)|"
+            r"divid(?:e|es|ed)\s+by\s+(?P<dfac>\d+(?:\.\d+)?))\b"
+        )
+        combined_re = re.compile(f"{_scale_pat}|{_delta_pat}", re.IGNORECASE)
+        allowed_nouns = {
+            "of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new",
+            "to", "from", "into", "and", "then", "another", "percent", "unit", "units", "through",
+            "contents", "stock", "inventory", "balance", "amount", "quantity", "total", "it", "them",
+        }
         changed = False
-        words = {"one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5), "half": Fraction(1,2), "one-half": Fraction(1,2), "one half": Fraction(1,2), "quarter": Fraction(1,4), "one-quarter": Fraction(1,4), "one quarter": Fraction(1,4), "a quarter": Fraction(1,4), "third": Fraction(1,3), "one-third": Fraction(1,3), "one third": Fraction(1,3), "a third": Fraction(1,3)}
-        for op in operations:
-            verb, fraction_word, amount_s, noun = op.groups()
+        for op in combined_re.finditer(tail):
+            scale = op.group("scale")
+            if scale:
+                sl = scale.lower()
+                if sl.startswith("doubl"):
+                    value *= 2
+                elif sl.startswith("tripl"):
+                    value *= 3
+                elif sl.startswith("quadrupl"):
+                    value *= 4
+                elif sl.startswith("halv") or "in half" in sl:
+                    value /= 2
+                elif op.group("mfac"):
+                    value *= Fraction(op.group("mfac"))
+                elif op.group("dfac"):
+                    d_v = Fraction(op.group("dfac"))
+                    if d_v != 0:
+                        value /= d_v
+                changed = True
+                continue
+
+            verb = op.group("verb") or ""
+            fraction_word = op.group("frac")
+            amount_s = op.group("amt")
+            noun = op.group("noun")
             is_pct = bool((amount_s and amount_s.strip().endswith("%")) or (noun and noun == "percent"))
-            if not is_pct and noun and noun not in {"of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new", "to", "from", "into", "and", "another", "percent", "unit", "units", "through", "contents"} and noun.rstrip("s") != item:
+            if not is_pct and noun and noun not in allowed_nouns and noun.rstrip("s") != item:
                 continue
             if fraction_word:
                 amount = words[fraction_word]
@@ -283,7 +333,7 @@ class AdvancedMathEngine:
                     amount = Fraction(amt_clean)
             else:
                 continue
-            if verb.startswith(("sell", "spend", "pay", "use", "give", "donat", "lose", "remov", "consum", "ship", "transfer", "drain", "pour", "releas", "deduct", "withdraw", "empt", "spill")):
+            if verb.startswith(_sub_verbs):
                 value -= amount
             else:
                 value += amount

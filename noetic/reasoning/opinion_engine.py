@@ -123,9 +123,22 @@ class OpinionEngine:
         # Structured quantitative & structural evidence
         rates = [
             (int(a), int(b))
-            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?out\s+of\s+(\d+)", low)
+            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of)\s+(\d+)", low)
             if int(b) > 0
         ]
+        if len(rates) < 2:
+            rates = [
+                (int(a), int(b))
+                for a, b in _re.findall(r"\b(\d+)\s*/\s*(\d+)\b", low)
+                if int(b) > 0
+            ]
+        # Extract named failure/success subjects when comparing modules/systems/options
+        rate_subjects = _re.findall(
+            r"\b((?:module|system|option|device|machine|sensor|server|component|model|method|team|algorithm)\s+[a-z0-9_-]+|[A-Z][a-z]+)\s+"
+            r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of)\s+\d+",
+            raw,
+            _re.IGNORECASE,
+        )
         m_ind = _re.search(num_pat + r"\s+independent\b", low)
         m_rep = _re.search(num_pat + r"\s+(?:repeated|identical|duplicate[sd]?|copies?|same|unverified|second[- ]hand)\b", low)
         n_ind = _to_int(m_ind.group(1)) if m_ind else 0
@@ -188,8 +201,14 @@ class OpinionEngine:
             and _re.search(r"\b(?:no\s+explanation|without\s+explanation|black[- ]box|unexplainable|cannot\s+explain|can't\s+explain)\b", low)
         )
 
+        is_failure_framing = bool(
+            _re.search(r"\b(?:fails?|failures?|errors?|bugs?|defects?|faults?|crashes?)\b", low)
+            and _re.search(r"\b(?:investigat\w*|inspect\w*|debug\w*|fix\w*|priorit\w*|troubleshoot\w*|worst|more\s+(?:unreliable|error-prone|likely\s+to\s+fail)|first)\b", low)
+        )
         # Classify reasoning type from extracted features (NOT raw keyword hacks)
-        if len(rates) >= 2 and any(k in low for k in ("reliable", "better", "trust", "accuracy", "accurate", "success", "succeeds", "choose", "prefer", "percentage", "valid", "greater", "correct")):
+        if len(rates) >= 2 and is_failure_framing:
+            rtype = "FAILURE_RATE_COMPARISON"
+        elif len(rates) >= 2 and any(k in low for k in ("reliable", "better", "trust", "accuracy", "accurate", "success", "succeeds", "choose", "prefer", "percentage", "valid", "greater", "correct")):
             rtype = "RELIABILITY_COMPARISON"
         elif has_ind_vs_rep:
             rtype = "SOURCE_INDEPENDENCE"
@@ -223,6 +242,7 @@ class OpinionEngine:
             "supporting_count": sup_cnt,
             "contradicting_count": con_cnt,
             "rates": rates,
+            "rate_subjects": rate_subjects,
             "independent_count": n_ind,
             "repeated_count": n_rep,
             "has_independent_vs_repeated": has_ind_vs_rep,
@@ -568,7 +588,26 @@ class OpinionEngine:
             return None
         low = raw.lower()
 
-        # 1. Reliability rate comparison directly from extracted rates
+        # 1. Reliability & failure-rate comparisons directly from extracted rates
+        if rtype == "FAILURE_RATE_COMPARISON":
+            rates = ev.get("rates") or []
+            subjs = ev.get("rate_subjects") or []
+            if len(rates) >= 2:
+                (a, b), (c, d) = rates[0], rates[1]
+                pct1, pct2 = (a / b) * 100.0, (c / d) * 100.0
+                lbl1 = subjs[0].strip() if len(subjs) >= 1 else "the first option"
+                lbl2 = subjs[1].strip() if len(subjs) >= 2 else "the second option"
+                if pct2 >= pct1:
+                    w_lbl, w_a, w_b, w_pct = lbl2, c, d, pct2
+                    l_lbl, l_a, l_b, l_pct = lbl1, a, b, pct1
+                else:
+                    w_lbl, w_a, w_b, w_pct = lbl1, a, b, pct1
+                    l_lbl, l_a, l_b, l_pct = lbl2, c, d, pct2
+                return (
+                    f"**Investigate {w_lbl} first** — it has a much higher failure rate "
+                    f"(`{w_a}/{w_b}` = **`{w_pct:.1f}%`**) compared to {l_lbl} (`{l_a}/{l_b}` = **`{l_pct:.1f}%`**)."
+                )
+
         if rtype == "RELIABILITY_COMPARISON":
             rates = ev.get("rates") or []
             if len(rates) >= 2:

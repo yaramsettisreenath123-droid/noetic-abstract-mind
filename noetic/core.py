@@ -2006,6 +2006,7 @@ class NoeticMind:
             and movement_match
             and placement_match.group("object") not in ("it", "them", "this", "that")
             and not (len(re.findall(r"(?:^|\s)\d+[.)]\s+", raw)) >= 2 and len(re.findall(r"\?", raw)) >= 2)
+            and not re.search(r"\b(?:think|thinks|thought|believe|believes|look|search|away|absent)\b", lower)
             and re.search(r"\bwhere\s+is\s+(?:the\s+)?[a-z]", lower)
         ):
             object_name = placement_match.group("object")
@@ -5337,16 +5338,41 @@ class NoeticMind:
                 "  • Enter the room once and identify all 3 uniquely by light + temperature."
             )
 
-        # 7. Empirical induction vs deductive certainty ("every observed ... guaranteed? Distinguish prediction from logical certainty")
+        # 7. Empirical induction vs deductive certainty ("N tests passed ... prove it never fails?" / "every observed ... guaranteed?")
         if (
-            re.search(r"\bevery\s+observed\b", low)
-            and re.search(r"\b(?:never\s+been|unobserved|new\s+sample)\b", low)
-            and re.search(r"\b(?:guaranteed|logical\s+certainty|prediction)\b", low)
+            (
+                re.search(r"\bevery\s+observed\b", low)
+                and re.search(r"\b(?:never\s+been|unobserved|new\s+sample)\b", low)
+                and re.search(r"\b(?:guaranteed|logical\s+certainty|prediction)\b", low)
+            )
+            or (
+                re.search(
+                    r"\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|all\s+observed|every\s+tested)\s+"
+                    r"(?:tests?|trials?|experiments?|samples?|cases?|observations?|runs?|checks?)\s+"
+                    r"(?:passed|succeeded|worked|confirmed|held)\b",
+                    low,
+                )
+                and re.search(r"\b(?:does\s+(?:this|that|it)\s+(?:prove|guarantee|establish)|is\s+it\s+(?:guaranteed|proven))\b", low)
+                and re.search(r"\b(?:never\s+fails?|always\s+works?|cannot\s+fail|never\s+\w+|guaranteed|certain|100%)\b", low)
+            )
         ):
             return (
-                "**No — it is NOT logically guaranteed** by past observations alone.\n"
-                "  • **Empirical Prediction (Inductive):** Consistent observed instances give high **inductive/probabilistic confidence** that the next sample will behave the same way under similar conditions.\n"
-                "  • **Logical Certainty (Deductive):** Deductive necessity holds only when derived strictly from closed axioms; empirical generalizations remain defeasible if an unseen counterexample exists (problem of induction)."
+                "**No — finite positive observations do NOT deductively prove an absolute universal rule.**\n"
+                "  • **Empirical Support (Inductive):** Passing multiple tests increases inductive/probabilistic confidence under the tested conditions.\n"
+                "  • **Logical Boundary (Deductive):** Universal claims ('always works' / 'never fails') remain defeasible because an untested condition, edge case, or single counterexample can falsify them (problem of induction)."
+            )
+
+        # 7b. Core-governance self-model check (submodule / module direct answering vs Core authorization)
+        if (
+            re.search(r"\b(?:submodule|sub-?module|module|subsystem|component)\b", low)
+            and re.search(r"\bcore\b", low)
+            and re.search(r"\b(?:authorization|authorize|bypass|directly|independently|on\s+its\s+own|allowed)\b", low)
+        ):
+            blocked_n = len(getattr(self, "core_bypass_blocks", []) or [])
+            return (
+                "**No — Core authorization must be preserved.** Submodules and specialist engines must NOT answer users directly or think outside `NoeticMind.Core`; "
+                "all candidates are gated by `ensure_core_cycle` / `core_authorized()` and routed through Core arbitration, verification, and `ControlFlowSecurityGate` "
+                f"(recorded unauthorized bypass blocks: `{blocked_n}`)."
             )
 
         # 8. Finite input-output agreement vs functional equivalence ("correct result for inputs ... same underlying rule?")

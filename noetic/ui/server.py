@@ -8,7 +8,7 @@ import argparse
 import json
 import os
 import sys
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 from ..core import NoeticMind
 
@@ -168,7 +168,12 @@ class NoeticDashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
-def start_dashboard_server(mind: Optional[NoeticMind] = None, host: str = "127.0.0.1", port: int = 8765) -> HTTPServer:
+class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def start_dashboard_server(mind: Optional[NoeticMind] = None, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
     """Instantiate and start the dashboard web server."""
     if mind is None:
         mind = NoeticMind.create_preloaded(name="Noetic-Brain-Core")
@@ -183,7 +188,7 @@ def start_dashboard_server(mind: Optional[NoeticMind] = None, host: str = "127.0
     NoeticDashboardHandler.mind = mind
     NoeticDashboardHandler.html_content = html_content
 
-    server = HTTPServer((host, port), NoeticDashboardHandler)
+    server = _ReusableThreadingHTTPServer((host, port), NoeticDashboardHandler)
     return server
 
 

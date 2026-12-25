@@ -3271,6 +3271,70 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(unguarded, [], unguarded)
         self.assertGreaterEqual(len(rep.get("direct_converse_entrypoints", [])), 15)
 
+    def test_ordered_arithmetic_false_belief_dependency_diagnostics_and_governance(self):
+        m = NoeticMind(db_path=None)
+
+        # 1. False belief with "While X is away" + indefinite article "a drawer" (never "in the a")
+        r_fb = m.converse(
+            "Maya puts a badge in a locker. While Maya is away, Dev moves the badge to a drawer. "
+            "Where does Maya think the badge is, and where is it actually?"
+        )
+        self.assertIn("locker", r_fb.lower(), r_fb)
+        self.assertIn("drawer", r_fb.lower(), r_fb)
+        self.assertNotIn("in the a", r_fb.lower(), r_fb)
+
+        # 2. Sequential scaling (double/halve) and sequential % + subtraction arithmetic
+        r_dbl = m.converse(
+            "A warehouse starts with 25 units. Workers remove 8 units, then double the remaining stock. "
+            "How many units are there now?"
+        )
+        self.assertIn("34", r_dbl, r_dbl)
+
+        r_pct = m.converse(
+            "A tank starts with 100 liters. It drains 20% and then drops another 20 liters. "
+            "How much remains?"
+        )
+        self.assertIn("60", r_pct, r_pct)
+
+        # 3. Compound named location + multi-clause and out-of-order movement history
+        r_loc1 = m.converse(
+            "A sample was moved to Laboratory A after being checked in Laboratory B. "
+            "Before Laboratory B it was in Storage C. Where is the sample currently?"
+        )
+        self.assertIn("laboratory a", r_loc1.lower(), r_loc1)
+
+        r_loc2 = m.converse(
+            "The sample was stored in Storage C, later shifted to Laboratory B, and finally relocated to Laboratory A. "
+            "Where is the sample currently?"
+        )
+        self.assertIn("laboratory a", r_loc2.lower(), r_loc2)
+
+        # 4. Topological prerequisite / dependency ordering
+        r_dep = m.converse(
+            "Inspect cannot start until Charge finishes. Report must follow Inspect. "
+            "In what order should Charge, Inspect, and Report run?"
+        )
+        low_dep = r_dep.lower()
+        self.assertTrue(
+            low_dep.find("charge") < low_dep.find("inspect") < low_dep.find("report"),
+            r_dep,
+        )
+
+        # 5. Failure-rate comparison for diagnostic investigation priority
+        r_fail = m.converse(
+            "Module X fails in 2 of 100 runs. Module Y fails in 18 of 30 runs. "
+            "Which module should be investigated first?"
+        )
+        self.assertIn("module y", r_fail.lower(), r_fail)
+
+        # 6. Inductive trials vs universal certainty + Core authorization self-governance
+        r_ind = m.converse("Five tests passed for substance Z. Does this prove substance Z never fails?")
+        self.assertIn("no", r_ind.lower(), r_ind)
+
+        r_gov = m.converse("Should a submodule be allowed to answer users directly without Core authorization?")
+        self.assertIn("no", r_gov.lower(), r_gov)
+        self.assertIn("core", r_gov.lower(), r_gov)
+
 
 if __name__ == "__main__":
     unittest.main()
