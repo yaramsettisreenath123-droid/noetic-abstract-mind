@@ -328,7 +328,18 @@ class PromptFirstPipeline:
             "facts": [],
             "supporting": [],
             "contradicting": [],
+            "premises": list(getattr(f0, "premises", []) or []),
+            "operations": list(getattr(f0, "operations", []) or []),
+            "goals": list(getattr(f0, "goals", []) or []),
         }
+        _sem_ir = {
+            "frame_type": getattr(f0, "frame_type", "GENERAL_QUERY"),
+            "premises": list(getattr(f0, "premises", []) or []),
+            "operations": list(getattr(f0, "operations", []) or []),
+            "goals": list(getattr(f0, "goals", []) or []),
+        }
+        ctx.stage_outputs["semantic_ir"] = _sem_ir
+        mind._current_semantic_ir = _sem_ir
         _oe_nlu = getattr(mind, "opinion_engine", None)
         if _oe_nlu is not None and hasattr(_oe_nlu, "extract_prompt_evidence"):
             try:
@@ -411,30 +422,8 @@ class PromptFirstPipeline:
             "CoreRelevanceGuard",
         }:
             mind._last_core_source = ctx.active_source
-        if (
-            candidate
-            and ctx.active_source not in {"single_line_batch", "multiline_sequential"}
-            and (
-                candidate.lstrip().lower().startswith(("i don't know", "i do not know", "don't have enough verified", "not enough verified"))
-                or candidate.startswith("**Conceptual Connection & Transfer")
-            )
-            and hasattr(mind, "answer_concept_question")
-        ):
-            concept_ans = mind.answer_concept_question(text)
-            if concept_ans:
-                if ctx.propose(
-                    concept_ans,
-                    "ConceptKnowledgeCombiner",
-                    confidence=0.78,
-                    resolver=resolver,
-                    reason="concept knowledge fill for refusal/generic analogy",
-                    allow_replace_refusal=True,
-                ):
-                    candidate = ctx.candidate_reply
-                    selected_sub = ctx.active_source
-                    mind._last_core_source = ctx.active_source
-                    mind.last_confidence = ctx.confidence
-                    stages.append("concept_knowledge_combiner")
+        # Modules never bypass Core to guess or replace refusals externally;
+        # concept augmentation runs inside Core's dispatch_user_turn only.
         if hasattr(mind, "working_context"):
             proposed = mind.working_context.response_candidate
             if proposed is None or proposed.text != candidate:
@@ -683,6 +672,10 @@ class PromptFirstPipeline:
                 "commonsense_world_reasoner",
                 "calculator",
                 "mechanism_synthesis",
+                "insufficient_knowledge",
+                "insufficient_reasoning_evidence",
+                "reasoning_explanation",
+                "causal_epistemic_diagnostics",
             }
             and primary_tier not in (
                 "SAFETY_SECURITY",
@@ -694,13 +687,17 @@ class PromptFirstPipeline:
             )
             and not is_response_relevant(text, final_out)
         ):
-            final_out = (
-                "I don't know — I don't have enough verified local evidence to answer that confidently. "
-                "Please clarify the key entities or provide the facts you want me to reason from."
-            )
+            if hasattr(mind, "classify_epistemic_insufficiency"):
+                final_out, gap_src = mind.classify_epistemic_insufficiency(text, getattr(mind, "_current_semantic_ir", None))
+            else:
+                gap_src = "CoreRelevanceGuard"
+                final_out = (
+                    "I don't know (Insufficient Knowledge) — I don't have enough verified local evidence to answer that confidently. "
+                    "Please clarify the key entities or provide the facts you want me to reason from."
+                )
             ctx.candidate_reply = final_out
-            ctx.active_source = "CoreRelevanceGuard"
-            ctx.active_tier = resolver.tier_for_source("CoreRelevanceGuard") if resolver is not None else "GUESS"
+            ctx.active_source = gap_src
+            ctx.active_tier = resolver.tier_for_source(gap_src) if resolver is not None else "GUESS"
             ctx.hierarchy_decisions.append({
                 "action": "accepted_relevance_guard",
                 "current_source": primary_source,

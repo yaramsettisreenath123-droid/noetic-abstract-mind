@@ -522,9 +522,11 @@ class SelfHealingMonitor:
                     rs["confidence"] = round(max(0.20, float(rs.get("confidence", 0.75)) - 0.20), 3)
                     rs["status"] = "review_needed"
                     flagged_rules.append(lm_k)
-        # Bounded deterministic recovery strategies — no arbitrary loops, no guessing.
+        # Bounded deterministic recovery via Core ONLY — modules cannot bypass Core
+        # or directly invoke peer reasoning modules.
         strategies = ("sanitize_output", "state_transition", "math_engine", "relational_logic")
         attempts = 0
+        req_core = getattr(m, "request_core_recovery", None)
         for strat in strategies:
             if attempts >= max_attempts:
                 break
@@ -535,18 +537,10 @@ class SelfHealingMonitor:
                     cleaned = m.verbalizer.clean_final_output(candidate)
                     if cleaned and cleaned != candidate:
                         alt, alt_source = cleaned, source or "verbalizer_cleanup"
-            elif strat == "state_transition" and getattr(m, "state_transition_engine", None) is not None:
-                res = m.state_transition_engine.execute_transitions(user_text)
-                if res and res.get("answer"):
-                    alt, alt_source = str(res["answer"]), "StateTransitionEngine"
-            elif strat == "math_engine" and getattr(m, "advanced_math", None) is not None:
-                res = m.advanced_math.solve(user_text)
-                if res and res.get("answer"):
-                    alt, alt_source = str(res["answer"]), "AdvancedMathEngine"
-            elif strat == "relational_logic" and getattr(m, "relational_logic", None) is not None:
-                res = m.relational_logic.solve(user_text)
-                if res and res.get("answer"):
-                    alt, alt_source = str(res["answer"]), "RelationalLogicEngine"
+            elif callable(req_core):
+                rec = req_core(user_text, strategy=strat)
+                if isinstance(rec, tuple) and len(rec) >= 2 and rec[0]:
+                    alt, alt_source = str(rec[0]), str(rec[1])
 
             if not alt:
                 continue

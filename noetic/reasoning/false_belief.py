@@ -631,6 +631,14 @@ def solve_false_belief(text: str) -> Optional[str]:
     low_clean = clean.lower()
     if len(re.findall(r"(?:^|\s)\d+[.)]\s+", clean)) >= 2 and len(re.findall(r"\?", clean)) >= 2:
         return None
+    if (
+        (
+            re.search(r"\b(?:at|before)\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", low_clean)
+            or len(re.findall(r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", low_clean)) >= 2
+        )
+        and not re.search(r"\b(?:will\s+[a-z]+\s+look|where\s+(?:does|will)\s+[a-z]+\s+(?:think|believe))\b", low_clean)
+    ):
+        return None
     # Handle event cancellation ("The meeting is tomorrow. The meeting was cancelled. When is the meeting?")
     cancel_m = re.search(
         r"\b(?:the|a|an)\s+([a-z0-9 _-]{2,25}?)\s+(?:was|is|has\s+been)\s+(cancelled|canceled)\b",

@@ -873,15 +873,33 @@ class StateTransitionEngine:
                     for ev in events_t
                 ]
                 norm_evs.sort(key=lambda x: (x[0], 0 if x[2] == "reported" else 1))
+                # Seed initial origin if earliest event has "from X" (for queries strictly before earliest move)
+                m_init_from = re.search(
+                    r"\bfrom\s+(?:the\s+)?([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+to\b",
+                    raw,
+                )
+                if m_init_from:
+                    norm_evs.insert(0, (0, m_init_from.group(1).strip(), "initial"))
+
                 q_s = sents[-1].lower()
-                m_qd = re.search(r"\bon\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", q_s)
                 parts_out = []
-                if m_qd:
-                    q_dn = _days[m_qd.group(1)]
-                    prior = [loc for dn, loc, _src in norm_evs if dn <= q_dn]
+                # Parse ALL specific weekday queries ("on Thursday", "on Monday and on Wednesday", "before Wednesday")
+                for m_qd in re.finditer(r"\b(on|before|prior\s+to)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", q_s):
+                    prep_d, day_w = m_qd.group(1), m_qd.group(2)
+                    q_dn = _days[day_w]
+                    if prep_d.startswith(("before", "prior")):
+                        prior = [loc for dn, loc, _src in norm_evs if dn < q_dn]
+                        lbl_d = f"Before {day_w.title()}"
+                    else:
+                        prior = [loc for dn, loc, _src in norm_evs if dn <= q_dn]
+                        lbl_d = f"On {day_w.title()}"
                     if prior:
-                        parts_out.append(f"On **{m_qd.group(1).title()}**: **{prior[-1]}**")
-                if re.search(r"\b(?:now|currently|after)\b", q_s):
+                        parts_out.append(f"**{lbl_d}:** **{prior[-1]}**" if lbl_d.startswith("Before") else f"On **{day_w.title()}**: **{prior[-1]}**")
+                asks_latest_wd = bool(
+                    re.search(r"\b(?:now|currently|today|latest|final|at\s+the\s+end)\b", q_s)
+                    or re.search(r"\bafter\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|the\s+last|all)\b", q_s)
+                )
+                if asks_latest_wd or not parts_out:
                     parts_out.append(f"Currently (latest state): **{norm_evs[-1][1]}**")
                 if parts_out:
                     active_ctx = getattr(self._mind, "active_turn_context", None)
@@ -912,30 +930,50 @@ class StateTransitionEngine:
                 f"(an unexecuted plan stays hypothetical and does not change the actual world state)."
             )
 
-        # AM/PM timeline & out-of-order history reconstruction:
+        # AM/PM & HH:MM timeline & out-of-order history reconstruction:
         # Supports "Where...", "Which location...", and "Reconstruct ... history" queries,
-        # excludes repeated/future reports when direct observations exist, handles "noon" as 12:00,
-        # and parses compound clauses ("from A to B at 9 AM, then from B to C at 11 AM") individually.
+        # excludes repeated/future reports when direct observations exist, handles "noon" as 12:00 (720 min),
+        # seeds pre-move origin from "from X to Y", and ensures time-specific queries do NOT append latest state
+        # unless the prompt explicitly asks for current/latest state.
+        def _parse_ampm_minutes(tok: str) -> int:
+            tl = tok.strip().lower()
+            if tl == "noon":
+                return 12 * 60
+            m_hp = re.match(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", tl)
+            if not m_hp:
+                return 0
+            hr = int(m_hp.group(1)) % 12 + (12 if m_hp.group(3) == "pm" else 0)
+            mn = int(m_hp.group(2) or 0)
+            return hr * 60 + mn
+
+        def _fmt_ampm(tok: str) -> str:
+            tl = tok.strip().lower()
+            if tl == "noon":
+                return "noon"
+            m_hp = re.match(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", tl)
+            if not m_hp:
+                return tok
+            mins = f":{m_hp.group(2)}" if m_hp.group(2) else ""
+            return f"{m_hp.group(1)}{mins} {m_hp.group(3).upper()}"
+
         if (
             re.search(r"\b(?:where|which\s+location|reconstruct|location\s+history)\b", low)
-            and (len(re.findall(r"\b\d{1,2}\s*(?:am|pm)\b", low)) >= 2 or ("noon" in low and re.search(r"\b\d{1,2}\s*(?:am|pm)\b", low)))
+            and (
+                len(re.findall(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b", low)) >= 2
+                or ("noon" in low and re.search(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b", low))
+            )
         ):
             # Out-of-order "from X to Y at <time>" reconstruction (e.g. T15)
             _from_to_evs: List[tuple] = []
             for s in sents:
-                sl = s.lower()
                 for m_ft in re.finditer(
-                    r"\bfrom\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+to\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+at\s+(noon|\d{1,2}\s*(?:am|pm))\b",
+                    r"\bfrom\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+to\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+at\s+(noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b",
                     s,
                     re.IGNORECASE,
                 ):
                     t_tok = m_ft.group(3).lower().strip()
-                    if t_tok == "noon":
-                        hr_ft, t_disp = 12, "12:00 PM"
-                    else:
-                        m_hp = re.match(r"(\d{1,2})\s*(am|pm)", t_tok)
-                        hr_ft = int(m_hp.group(1)) % 12 + (12 if m_hp.group(2) == "pm" else 0)
-                        t_disp = f"{m_hp.group(1)} {m_hp.group(2).upper()}"
+                    hr_ft = _parse_ampm_minutes(t_tok)
+                    t_disp = "12:00 PM" if t_tok == "noon" else _fmt_ampm(t_tok)
                     _from_to_evs.append((hr_ft, t_disp, m_ft.group(1).strip(), m_ft.group(2).strip()))
             if len(_from_to_evs) >= 2 and ("reconstruct" in low or "history" in low):
                 _from_to_evs.sort(key=lambda x: x[0])
@@ -944,11 +982,10 @@ class StateTransitionEngine:
                 )
                 return f"**Chronological Location History:** {chain_desc}. Latest confirmed location: **{_from_to_evs[-1][3]}**."
 
-            # Split each non-question sentence into transition clauses so compound moves
-            # ("... to Room B at 9 AM, then ... to Room C at 11 AM") never collapse to a single pair.
             t_evs: List[tuple] = []
             direct_locs: List[tuple] = []
             reported_locs: List[tuple] = []
+            initial_origin: Optional[str] = None
             for s in sents[:-1]:
                 clauses = [
                     c.strip()
@@ -960,47 +997,61 @@ class StateTransitionEngine:
                     if re.search(r"\b(?:plans?\s+to|will\s+move|going\s+to|scheduled|tomorrow)\b", cl_low):
                         continue
                     is_rep = bool(re.search(r"\b(?:reports?|reported|repeats?|repeated|claims?|second[- ]hand)\b", cl_low))
+                    if initial_origin is None and not is_rep:
+                        m_orig_from = re.search(
+                            r"\bfrom\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)\s+to\b",
+                            cl,
+                            re.IGNORECASE,
+                        )
+                        if m_orig_from:
+                            initial_origin = m_orig_from.group(1).strip().rstrip(".,;!?")
                     m_loc = re.findall(
                         r"\b(?:in|into|inside|on|at|to)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+(?:in|on)\s+the\s+[A-Za-z][A-Za-z0-9_-]*|\s+(?:[A-Z0-9][A-Za-z0-9_-]*|room|table|office|drawer|study|closet|shelf|locker|cabinet|garage|kitchen|bedroom|hall|yard|box|bag|desk))?)",
                         cl,
                     )
-                    locs_clean = [x.strip().rstrip(".,;!?") for x in m_loc if not re.match(r"^\d{1,2}\s*(?:am|pm)$", x.strip(), re.IGNORECASE)]
+                    locs_clean = [x.strip().rstrip(".,;!?") for x in m_loc if not re.match(r"^\d{1,2}(?::\d{2})?\s*(?:am|pm)$", x.strip(), re.IGNORECASE)]
                     if not locs_clean and re.search(r"\breported\s+outside\b", cl_low):
                         locs_clean = ["outside"]
                     if not locs_clean:
                         continue
                     loc_val = locs_clean[-1]
-                    m_tm = re.search(r"\b(noon|\d{1,2}\s*(?:am|pm))\b", cl_low)
+                    m_tm = re.search(r"\b(noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", cl_low)
                     if m_tm:
                         t_tok = m_tm.group(1)
-                        hr = 12 if t_tok == "noon" else (int(re.match(r"(\d{1,2})", t_tok).group(1)) % 12 + (12 if "pm" in t_tok else 0))
+                        hr_min = _parse_ampm_minutes(t_tok)
                         if is_rep:
-                            reported_locs.append((hr, loc_val, t_tok.upper()))
+                            reported_locs.append((hr_min, loc_val, _fmt_ampm(t_tok)))
                         else:
-                            direct_locs.append((hr, loc_val, t_tok.upper()))
-                            t_evs.append((hr, loc_val))
-            # If no direct observation exists, fall back to reported observations; never let a repeated stale report overwrite direct observation!
+                            direct_locs.append((hr_min, loc_val, _fmt_ampm(t_tok)))
+                            t_evs.append((hr_min, loc_val))
             if not t_evs and reported_locs:
-                t_evs = [(hr, loc) for hr, loc, _ in reported_locs]
+                t_evs = [(hr_min, loc) for hr_min, loc, _ in reported_locs]
             if t_evs:
                 t_evs.sort(key=lambda x: x[0])
+                if initial_origin:
+                    t_evs.insert(0, (-1, initial_origin))
                 q_s = sents[-1].lower()
                 parts_out = []
                 loc_at_q = t_evs[-1][1]
-                if "noon" in q_s:
-                    prior = [loc for hr, loc in t_evs if hr <= 12]
+                for m_tq in re.finditer(r"\b(at|before|prior\s+to)\s+(noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", q_s):
+                    q_prep, q_tok = m_tq.group(1), m_tq.group(2)
+                    qh_min = _parse_ampm_minutes(q_tok)
+                    if q_prep.startswith(("before", "prior")):
+                        prior = [loc for hm, loc in t_evs if hm < qh_min]
+                        t_lbl = f"Before {_fmt_ampm(q_tok)}"
+                    else:
+                        prior = [loc for hm, loc in t_evs if hm <= qh_min]
+                        t_lbl = f"At {_fmt_ampm(q_tok)}"
                     if prior:
                         loc_at_q = prior[-1]
-                        parts_out.append(f"At noon: **{prior[-1]}**")
-                elif re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s):
-                    mq = re.search(r"\bat\s+(\d{1,2})\s*(am|pm)\b", q_s)
-                    qh = int(mq.group(1)) % 12 + (12 if mq.group(2) == "pm" else 0)
-                    prior = [loc for hr, loc in t_evs if hr <= qh]
-                    if prior:
-                        loc_at_q = prior[-1]
-                        parts_out.append(f"At {mq.group(1)} {mq.group(2).upper()}: **{prior[-1]}**")
-                latest_label = "Latest confirmed location" if ("confirmed" in q_s or not reported_locs) else "Latest movement-log location"
-                parts_out.append(f"{latest_label}: **{t_evs[-1][1]}**")
+                        parts_out.append(f"{t_lbl}: **{prior[-1]}**")
+                asks_latest = bool(
+                    re.search(r"\b(?:now|currently|latest|confirmed|present|final|at\s+the\s+end)\b", q_s)
+                    or re.search(r"\bafter\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm)|the\s+last|all)\b", q_s)
+                )
+                if asks_latest or not parts_out:
+                    latest_label = "Latest confirmed location" if ("confirmed" in q_s or not reported_locs) else "Latest movement-log location"
+                    parts_out.append(f"{latest_label}: **{t_evs[-1][1]}**")
                 if reported_locs and re.search(r"\b(?:conflicting\s+report|conflict|report\s+be\s+handled)\b", q_s):
                     rep_hr, rep_loc, rep_tm = reported_locs[-1]
                     parts_out.append(
@@ -2296,38 +2347,18 @@ class MetaCognitionLayer:
         if chk.get("accepted", True):
             return {"candidate": candidate, "retried": False, "attempts": 0}
 
+        # Strict Core obedience: MetaCognitionLayer requests retries through Core (never bypassing peer modules).
         strategies = ("state_transition", "specialist_operator", "concept_rule")
         resolver = getattr(c, "conflict_resolver", None)
+        req_retry = getattr(c, "request_core_retry", None)
         for attempt, strat in enumerate(strategies[:max_retries], 1):
             alt: Optional[str] = None
             win_source: str = "MetaReasonerRetry"
             win_conf: float = 0.75
-            if strat == "state_transition" and getattr(c, "state_transition_engine", None) is not None:
-                ste_r = c.state_transition_engine.execute_transitions(user_text)
-                if ste_r and ste_r.get("answer"):
-                    alt = ste_r["answer"]
-                    win_source = "StateTransitionEngine"
-                    win_conf = float(ste_r.get("confidence", 0.88) or 0.88)
-            elif strat == "specialist_operator" and getattr(c, "question_type_detector", None) is not None:
-                qt = c.question_type_detector.detect(user_text)
-                if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(c, "advanced_math", None) is not None:
-                    r = c.advanced_math.solve(user_text)
-                    alt = r.get("answer") if r else None
-                    win_source = "AdvancedMathEngine"
-                    win_conf = 0.90
-                elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(c, "commonsense", None) is not None:
-                    alt = c.commonsense.reason(user_text)
-                    win_source = "CommonSenseWorldReasoner"
-                    win_conf = 0.82
-                elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(c, "relational_logic", None) is not None:
-                    r = c.relational_logic.solve(user_text)
-                    alt = r.get("answer") if r else None
-                    win_source = "RelationalLogicEngine"
-                    win_conf = 0.88
-            elif strat == "concept_rule" and hasattr(c, "answer_concept_question"):
-                alt = c.answer_concept_question(user_text)
-                win_source = "ConceptKnowledgeCombiner"
-                win_conf = 0.78
+            if callable(req_retry):
+                res = req_retry(user_text, strategy=strat, reason=chk.get("reason", ""))
+                if isinstance(res, tuple) and len(res) >= 3 and res[0]:
+                    alt, win_source, win_conf = str(res[0]), str(res[1]), float(res[2])
 
             if alt and self.meta_check(user_text, alt).get("accepted", False):
                 win_tier = resolver.tier_for_source(win_source) if resolver is not None else "VERIFIED_FACT"

@@ -173,19 +173,20 @@ class CognitiveCritic:
                 if rep.contamination_penalty >= 0.70 or rep.overall_confidence < 0.42:
                     verdict = "REVISED"
                     self.revisions_made += 1
-                    fallback_res = (
-                        self.mind.reason_from_prompt_fallback(user_text)
-                        if hasattr(self.mind, "reason_from_prompt_fallback")
-                        else None
-                    )
-                    if fallback_res is not None:
-                        eng_name, reason_ans = fallback_res
-                        revised = reason_ans
+                    # Strict Core authority: critic delegates recovery through Core (never directly invoking fallback modules).
+                    if hasattr(self.mind, "request_core_retry") and getattr(self.mind, "_in_core_cycle", False):
+                        rec_res = self.mind.request_core_retry(user_text, strategy="critic_fallback", reason="critic_low_confidence")
+                    else:
+                        rec_res = None
+                    if isinstance(rec_res, tuple) and len(rec_res) >= 2 and rec_res[0]:
+                        revised, eng_name = str(rec_res[0]), str(rec_res[1])
                         if self.mind is not None and hasattr(self.mind, "workspace") and self.mind.workspace is not None:
                             from ..workspace import CognitiveEventType
                             evt_fb = getattr(CognitiveEventType, "REASONING_FALLBACK_ACTIVATED", None)
                             if evt_fb is not None:
                                 self.mind.workspace.bus.emit(evt_fb, source="cognitive_critic", payload={"engine": eng_name})
+                    elif hasattr(self.mind, "classify_epistemic_insufficiency"):
+                        revised, _ep_src = self.mind.classify_epistemic_insufficiency(user_text)
                     else:
                         is_factual_q = (
                             user_text.rstrip().endswith("?")
@@ -193,13 +194,13 @@ class CognitiveCritic:
                         ) and len(user_text) < 220
                         if is_factual_q:
                             revised = (
-                                "I don't have a reliable stored fact for that exact topic yet, and I want to avoid giving you an unrelated answer. "
-                                "Could you share a bit more context or teach me directly?"
+                                "I don't know (Insufficient Knowledge) — I don't have a reliable stored fact for that exact topic yet, "
+                                "and I want to avoid giving you an unrelated answer. Could you share more context or teach me directly?"
                             )
                         else:
                             revised = (
-                                "I want to make sure I respond to what you're actually getting at rather than guessing — "
-                                "could you tell me in a sentence what you'd like me to focus on or answer?"
+                                "Cannot determine confidently from the prompt (Insufficient Reasoning Evidence) — "
+                                "could you specify the key premises or what you'd like me to focus on?"
                             )
                 else:
                     verdict = "LOW_CONFIDENCE"

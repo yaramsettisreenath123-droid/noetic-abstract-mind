@@ -168,6 +168,8 @@ class ConflictResolutionHierarchy:
         "mechanism_synthesis": "VERIFIED_FACT",
         "state_transition_engine": "VERIFIED_FACT",
         "StateTransitionEngine": "VERIFIED_FACT",
+        "insufficient_reasoning_evidence": "VERIFIED_FACT",
+        "insufficient_knowledge": "GUESS",
         "hypothetical_simulation": "CRITIC_AND_SIMULATION",
         "hypothetical_causal_simulation": "CRITIC_AND_SIMULATION",
         "all_subject_simulation": "CRITIC_AND_SIMULATION",

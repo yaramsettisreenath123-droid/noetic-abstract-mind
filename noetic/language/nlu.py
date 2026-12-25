@@ -1028,19 +1028,31 @@ class NaturalLanguageCortex:
         if claim_reply is not None:
             return self._record_turn(raw, claim_reply)
 
-        # A self-contained prompt supplies the premises it asks about
-        # ("All cats are animals. Felix is a cat. Is Felix an animal?").
-        # Reason from the prompt before generic intent handlers, creative
-        # templates, claim recording, or retrieval.  A stale index hit or a
-        # template written for a different scenario can only add noise.
-        if is_self_contained_reasoning(raw):
+        # A self-contained prompt supplies structured premises or operations.
+        # Check Core IR so unrelated intent/QA/persona retrieval never hijacks reasoning.
+        _sem_ir = getattr(self.mind, "_current_semantic_ir", None) if self.mind is not None else None
+        _formal_kinds = {
+            "universal", "negative_universal", "existential",
+            "conditional_rule", "disjunctive", "conjunctive_requirement",
+            "temporal_event", "agent_belief",
+        }
+        _has_formal_ir = bool(
+            isinstance(_sem_ir, dict)
+            and (
+                any(p.get("kind") in _formal_kinds for p in (_sem_ir.get("premises") or []) if isinstance(p, dict))
+                or len(_sem_ir.get("operations") or []) >= 1
+            )
+        )
+        _has_structured_premises = bool(is_self_contained_reasoning(raw) or _has_formal_ir)
+        if _has_structured_premises:
             reasoned_first = self._core_reasoning_reply(raw)
             if reasoned_first is not None:
                 return reasoned_first
 
-        intent_reply = self.intent_registry.dispatch(self, raw, lower)
-        if intent_reply is not None:
-            return intent_reply
+        if not _has_formal_ir:
+            intent_reply = self.intent_registry.dispatch(self, raw, lower)
+            if intent_reply is not None:
+                return intent_reply
 
         discourse_reply = handle_discourse_followup(self, raw, lower)
         if discourse_reply is not None:
@@ -1081,11 +1093,11 @@ class NaturalLanguageCortex:
             }
             return self._record_turn(raw, calculation)
 
-        memory_reply = self._memory_reply(raw, lower)
+        memory_reply = None if _has_structured_premises else self._memory_reply(raw, lower)
         if memory_reply is not None:
             return memory_reply
 
-        if re.match(r"^(?:tell\s+me\s+more|what\s+else|expand\s+on\s+(?:it|that)|explain\s+(?:it|that))\b", lower):
+        if not _has_structured_premises and re.match(r"^(?:tell\s+me\s+more|what\s+else|expand\s+on\s+(?:it|that)|explain\s+(?:it|that))\b", lower):
             topics = list(self.active_topics)
             if topics:
                 primary = topics[0]
@@ -1102,11 +1114,11 @@ class NaturalLanguageCortex:
                     reply += "."
                 return self._record_turn(raw, reply)
 
-        grounded = self._grounded_qa_reply(raw)
+        grounded = None if _has_structured_premises else self._grounded_qa_reply(raw)
         if grounded is not None:
             return grounded
 
-        grounded_rag = self._grounded_rag_reply(raw)
+        grounded_rag = None if _has_structured_premises else self._grounded_rag_reply(raw)
         if grounded_rag is not None:
             return grounded_rag
 
@@ -1120,7 +1132,7 @@ class NaturalLanguageCortex:
             ))
         )
         natural_reply = (
-            None if is_information_request
+            None if (is_information_request or _has_structured_premises)
             else self.persona_memory.find_natural_reply(raw)
         )
         if natural_reply:
@@ -1160,6 +1172,15 @@ class NaturalLanguageCortex:
                     )
                 except Exception:
                     pass
+
+        if hasattr(self.mind, "classify_epistemic_insufficiency"):
+            ep_reply, ep_src = self.mind.classify_epistemic_insufficiency(raw, _sem_ir)
+            self.last_retrieval_trace = {
+                "source": ep_src,
+                "query": raw,
+                "score": 0.25,
+            }
+            return self._record_turn(raw, ep_reply)
 
         return self._record_turn(
             raw,

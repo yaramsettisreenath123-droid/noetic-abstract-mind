@@ -698,8 +698,125 @@ class NoeticMind:
     def participation_audit(self) -> Dict[str, str]:
         return dict(self.turn_participation)
 
+    def _isolate_unrelated_context(self, user_text: str) -> None:
+        """Clear transient per-turn/story state whenever a turn switches to an unrelated topic."""
+        raw = (user_text or "").strip()
+        low = raw.lower()
+        is_explicit_followup = bool(
+            re.match(
+                r"^(?:explain(?:\s+your)?\s+reasoning|explain\s+(?:why|that|it|your\s+answer)|show\s+your\s+(?:work|reasoning)|"
+                r"why(?:\s+not)?|tell\s+me\s+more|what\s+else|what\s+about\s+|what\s+changed|what\s+conflict|"
+                r"where\s+is\s+(?:it|he|she|they)\s+actually|what\s+is\s+the\s+(?:first|second|next)\s+step)[?!.\s]*$",
+                low,
+            )
+            or re.match(r"^\s*(?:actually|correction|update)\s*:", low)
+        )
+        if is_explicit_followup:
+            return
+        _ctx_stop = {
+            "the", "a", "an", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of", "and", "or",
+            "what", "where", "when", "why", "how", "which", "who", "can", "could", "would", "should", "does", "did",
+            "that", "this", "it", "they", "there", "with", "from", "into", "about", "explain", "answer",
+        }
+        q_toks = {w for w in re.findall(r"[a-z]{3,}", low) if w not in _ctx_stop}
+        story = getattr(self, "_last_story_context", "") or ""
+        if story:
+            s_toks = {w for w in re.findall(r"[a-z]{3,}", story.lower()) if w not in _ctx_stop}
+            if q_toks and not (q_toks & s_toks):
+                self._last_story_context = ""
+        lang = getattr(self, "language", None)
+        if lang is not None and hasattr(lang, "dialogue_state"):
+            prev_subj = str(lang.dialogue_state.get("subject") or "").lower()
+            prev_toks = {w for w in re.findall(r"[a-z]{3,}", prev_subj) if w not in _ctx_stop}
+            if prev_toks and q_toks and not (q_toks & prev_toks):
+                lang.dialogue_state.pop("subject", None)
+                if hasattr(lang, "active_topics"):
+                    lang.active_topics = []
+
+    def request_core_retry(self, user_text: str, strategy: str = "state_transition", reason: str = "") -> Tuple[Optional[str], str, float]:
+        """Core-governed retry executor used by MetaCognitionLayer and CognitiveCritic (no module bypass)."""
+        self.mark_subsystem_used("Executive")
+        self.mark_subsystem_used("MetaCognition")
+        if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
+            ste_r = self.state_transition_engine.execute_transitions(user_text)
+            if ste_r and ste_r.get("answer"):
+                return str(ste_r["answer"]), "StateTransitionEngine", float(ste_r.get("confidence", 0.88) or 0.88)
+        elif strategy == "specialist_operator" and getattr(self, "question_type_detector", None) is not None:
+            qt = self.question_type_detector.detect(user_text)
+            if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(self, "advanced_math", None) is not None:
+                r = self.advanced_math.solve(user_text)
+                if r and r.get("answer"):
+                    return str(r["answer"]), "AdvancedMathEngine", 0.90
+            elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(self, "commonsense", None) is not None:
+                ans = self.commonsense.reason(user_text)
+                if ans:
+                    return ans, "CommonSenseWorldReasoner", 0.82
+            elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(self, "relational_logic", None) is not None:
+                r = self.relational_logic.solve(user_text)
+                if r and r.get("answer"):
+                    return str(r["answer"]), "RelationalLogicEngine", 0.88
+        elif strategy == "concept_rule" and hasattr(self, "answer_concept_question"):
+            ans = self.answer_concept_question(user_text)
+            if ans:
+                return ans, "ConceptKnowledgeCombiner", 0.78
+        elif strategy == "critic_fallback" and hasattr(self, "reason_from_prompt_fallback"):
+            fb = self.reason_from_prompt_fallback(user_text)
+            if fb is not None:
+                return fb[1], fb[0], 0.82
+        return None, "", 0.0
+
+    def request_core_recovery(self, user_text: str, strategy: str = "state_transition") -> Tuple[Optional[str], str]:
+        """Core-governed self-healing recovery router (monitors detect; only Core invokes operators)."""
+        self.mark_subsystem_used("Executive")
+        if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
+            res = self.state_transition_engine.execute_transitions(user_text)
+            if res and res.get("answer"):
+                return str(res["answer"]), "StateTransitionEngine"
+        elif strategy == "math_engine" and getattr(self, "advanced_math", None) is not None:
+            res = self.advanced_math.solve(user_text)
+            if res and res.get("answer"):
+                return str(res["answer"]), "AdvancedMathEngine"
+        elif strategy == "relational_logic" and getattr(self, "relational_logic", None) is not None:
+            res = self.relational_logic.solve(user_text)
+            if res and res.get("answer"):
+                return str(res["answer"]), "RelationalLogicEngine"
+        return None, ""
+
+    def classify_epistemic_insufficiency(self, user_text: str, semantic_ir: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
+        """Distinguish missing external/local knowledge from insufficient reasoning evidence in supplied premises."""
+        raw = (user_text or "").strip()
+        low = raw.lower()
+        ir = semantic_ir if isinstance(semantic_ir, dict) else getattr(self, "_current_semantic_ir", None)
+        premises = (ir.get("premises") or []) if isinstance(ir, dict) else []
+        goals = (ir.get("goals") or []) if isinstance(ir, dict) else []
+        has_logical_premises = bool(
+            (
+                premises
+                and any(
+                    p.get("kind") in ("universal", "negative_universal", "existential", "conditional_rule", "disjunctive", "conjunctive_requirement")
+                    for p in premises
+                )
+            )
+            or (
+                any(g.get("goal_type") in ("DEDUCTIVE_VALIDITY", "CAUSE_IDENTIFICATION") for g in goals)
+                and bool(re.search(r"\b(?:if|every|all|some|no|either|requires?|given)\b", low))
+            )
+        )
+        if has_logical_premises:
+            return (
+                "**Insufficient Reasoning Evidence (Underdetermined):** The supplied premises are consistent with multiple outcomes "
+                "and do not logically determine a unique conclusion — provide the missing premise, rule, or disambiguating evidence.",
+                "insufficient_reasoning_evidence",
+            )
+        return (
+            "I don't know (Insufficient Knowledge) — I don't have enough verified local evidence or external data to answer that confidently. "
+            "You can teach me the relevant facts, ingest local text, or ask a more specific question.",
+            "insufficient_knowledge",
+        )
+
     def converse(self, user_text: str) -> str:
         """Core entry point: run a full cycle through the unified 8-layer CognitiveArchitecture."""
+        self._isolate_unrelated_context(user_text)
         if hasattr(self, "cognitive_architecture"):
             return self.cognitive_architecture.run_cognitive_cycle(user_text)
         return self.prompt_first_pipeline.run(user_text)
@@ -1396,12 +1513,15 @@ class NoeticMind:
             self._submit_core_response(reply, "dream_consolidation", 0.98)
             return reply
 
-        plan_reply = self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None
+        _sem_ir = getattr(self, "_current_semantic_ir", None)
+        _ir_goals = [g.get("goal_type") for g in (_sem_ir.get("goals") or []) if isinstance(g, dict)] if isinstance(_sem_ir, dict) else []
+
+        plan_reply = None if "TEMPORAL_STATE_AT" in _ir_goals else (self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None)
         if plan_reply:
             self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
             return plan_reply
 
-        adv_math_res = self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None
+        adv_math_res = None if ("INITIAL_VALUE" in _ir_goals or "TEMPORAL_STATE_AT" in _ir_goals) else (self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None)
         if adv_math_res and adv_math_res.get("answer"):
             self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
             return adv_math_res["answer"]

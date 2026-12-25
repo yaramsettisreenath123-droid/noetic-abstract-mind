@@ -27,6 +27,9 @@ class SemanticFrame:
     external_disruptions: List[str] = field(default_factory=list)
     question_focus: str = ""
     confidence: float = 0.75
+    premises: List[Dict[str, Any]] = field(default_factory=list)
+    operations: List[Dict[str, Any]] = field(default_factory=list)
+    goals: List[Dict[str, Any]] = field(default_factory=list)
 
     def is_causal(self) -> bool:
         return self.frame_type in {
@@ -196,6 +199,8 @@ class SemanticFrameExtractor:
             frame_type = "FACT_TEACH"
             conf = 0.85
 
+        premises, operations, goals = self._extract_premises_ops_goals(raw, low, question_focus)
+
         frame = SemanticFrame(
             frame_type=frame_type,
             turn_mode=turn_mode,
@@ -206,6 +211,9 @@ class SemanticFrameExtractor:
             external_disruptions=external_disruptions,
             question_focus=question_focus,
             confidence=conf,
+            premises=premises,
+            operations=operations,
+            goals=goals,
         )
         self.extractions_count += 1
         self.last_frame = frame
@@ -220,6 +228,109 @@ class SemanticFrameExtractor:
                     payload={"frame_type": frame_type, "turn_mode": turn_mode},
                 )
         return frame
+
+    @staticmethod
+    def _extract_premises_ops_goals(
+        raw: str,
+        low: str,
+        question_focus: str,
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Decompose arbitrary natural-language prompts into structured (premises, operations, goals) IR."""
+        premises: List[Dict[str, Any]] = []
+        operations: List[Dict[str, Any]] = []
+        goals: List[Dict[str, Any]] = []
+
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw or "") if s.strip()]
+        for s in sents:
+            sl = s.lower()
+            is_q = s.endswith("?")
+            # Conditional/interrogative premise clause ("If ..., can we conclude?")
+            clause = s
+            if is_q and "," in s and re.match(r"^(?:if|given|when|suppose|assuming)\b", sl):
+                clause = s.rsplit(",", 1)[0].strip()
+            elif is_q:
+                continue
+
+            cl = clause.lower()
+            if re.search(r"\b(?:every|all|each|any)\s+", cl):
+                premises.append({"kind": "universal", "text": clause})
+            elif re.search(r"\bno\s+[a-z]", cl):
+                premises.append({"kind": "negative_universal", "text": clause})
+            elif re.search(r"\bsome\s+[a-z]", cl):
+                premises.append({"kind": "existential", "text": clause})
+            elif re.search(r"\beither\b.+\bor\b", cl):
+                premises.append({"kind": "disjunctive", "text": clause})
+            elif re.search(r"\brequires?\b", cl):
+                premises.append({"kind": "conjunctive_requirement", "text": clause})
+            elif re.search(r"\b(?:whenever|if)\b", cl):
+                premises.append({"kind": "conditional_rule", "text": clause})
+            elif re.search(r"\b(?:believes?|thinks?|assumes?)\b", cl):
+                premises.append({"kind": "agent_belief", "text": clause})
+            elif re.search(r"\b(?:observes?|sees?|saw|finds?|found|reports?|reported|measures?|measured)\b", cl):
+                premises.append({"kind": "observation", "text": clause})
+            elif re.search(r"\b(?:at\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", cl):
+                premises.append({"kind": "temporal_event", "text": clause})
+            else:
+                premises.append({"kind": "state_assertion", "text": clause})
+
+            # Extract operations
+            if re.search(r"\b(?:plans?\s+to|scheduled)\b", cl):
+                operations.append({"op": "PLAN_MOVE", "text": clause})
+            elif re.search(r"\b(?:moves?|moved|transfers?|transferred|relocates?|relocated|puts?|placed?|stored|carries|carried)\b", cl):
+                operations.append({"op": "MOVE", "text": clause})
+            for m_op in re.finditer(
+                r"\b(tripl\w*|doubl\w*|halv\w*|half\s+(?:was|were)\s+removed|"
+                r"(?:add(?:ed|s)?|receives?|earns?|gains?|increases?\s+by)\s+\d+(?:\.\d+)?%?|"
+                r"(?:subtracts?|subtracted|spends?|spent|loses?|lost|gives?\s+away|consumes?|uses?|decreases?\s+by|removes?)\s+\d+(?:\.\d+)?%?|"
+                r"\d+(?:\.\d+)?\s+(?:[a-z]+\s+){0,2}(?:was|were)\s+(?:added|removed|subtracted))\b",
+                cl,
+            ):
+                tok = m_op.group(1)
+                if tok.startswith("tripl"):
+                    op_kind = "TRIPLE"
+                elif tok.startswith("doubl"):
+                    op_kind = "DOUBLE"
+                elif tok.startswith(("halv", "half")):
+                    op_kind = "HALVE"
+                elif any(k in tok for k in ("add", "receiv", "earn", "gain", "increas")):
+                    op_kind = "ADD"
+                else:
+                    op_kind = "SUBTRACT"
+                operations.append({"op": op_kind, "text": tok})
+
+        # Extract structured goals from questions
+        q_target = (question_focus or raw).strip()
+        ql = q_target.lower()
+        t_anchors = re.findall(
+            r"\b(?:(?:at|before)\s+(?:noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))|(?:on|before)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b",
+            ql,
+        )
+        asks_latest = bool(re.search(r"\b(?:now|currently|latest|present|afterwards|after\s+[a-z]+day|after\s+the\s+latest)\b", ql))
+        if t_anchors:
+            goals.append({
+                "goal_type": "TEMPORAL_STATE_AT",
+                "time_anchors": t_anchors,
+                "asks_latest": asks_latest,
+                "text": q_target,
+            })
+        elif re.search(r"\b(?:original(?:ly)?\s+(?:present|number|value|amount|quantity)|was\s+originally|starting\s+(?:number|value))\b", ql):
+            goals.append({"goal_type": "INITIAL_VALUE", "text": q_target})
+        elif re.search(r"\b(?:how\s+many|how\s+much|what\s+output|current\s+balance|current\s+quantity)\b", ql):
+            goals.append({"goal_type": "TARGET_QUANTITY", "text": q_target})
+        elif re.search(r"\b(?:believe|look\s+first|think)\b.*\b(?:actually|real|really|located)\b", ql):
+            goals.append({"goal_type": "BELIEF_VS_ACTUAL", "text": q_target})
+        elif re.search(r"\b(?:update\s+(?:the\s+|its\s+|his\s+|her\s+)?belief|abandon\s+[^?]+\s+or\s+revise)\b", ql):
+            goals.append({"goal_type": "BELIEF_REVISION", "text": q_target})
+        elif re.search(r"\b(?:logically\s+equivalent|same\s+meaning)\b", ql):
+            goals.append({"goal_type": "EQUIVALENCE", "text": q_target})
+        elif re.search(r"\b(?:exact\s+cause|additional\s+evidence|necessarily\s+mean|defective)\b", ql):
+            goals.append({"goal_type": "CAUSE_IDENTIFICATION", "text": q_target})
+        elif re.search(r"\b(?:can\s+(?:it|a|an|we)|could\s+(?:a|an|it)|does\s+this\s+prove|can\s+we\s+conclude|conclude\s+that|violate\s+the\s+rule)\b", ql):
+            goals.append({"goal_type": "DEDUCTIVE_VALIDITY", "text": q_target})
+        else:
+            goals.append({"goal_type": "GENERAL_INFO", "text": q_target})
+
+        return premises, operations, goals
 
     def stats(self) -> Dict[str, Any]:
         return {

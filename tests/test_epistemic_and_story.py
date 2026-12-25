@@ -2889,7 +2889,7 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             "Where was the crate at 9 AM, according to the movement records, and how should the conflicting report be handled?"
         )
         self.assertIn("At 9 AM: **Bay B**", r_tmp, r_tmp)
-        self.assertIn("Bay C", r_tmp, r_tmp)
+        self.assertNotIn("Bay C", r_tmp, f"Time-specific 9 AM query leaked later 11 AM state: {r_tmp}")
         self.assertIn("Conflicting Report Handling", r_tmp, r_tmp)
 
         # 8. Unexecuted plan vs current state
@@ -2925,6 +2925,78 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_exp = m.converse("explain your reasoning")
         self.assertIn("Reasoning Trace", r_exp, r_exp)
         self.assertNotIn("plenty of food", r_exp.lower(), r_exp)
+
+    def test_semantic_ir_temporal_epistemic_isolation_and_no_module_bypass(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Semantic understanding extracts structured (premises, operations, goals) into TurnContext
+        r_alg = m.converse(
+            "A counter doubles an unknown value, adds 6, and subtracts 2 to obtain 24. What was the original value?"
+        )
+        self.assertIn("10", r_alg, r_alg)
+        ir = m.active_turn_context.stage_outputs.get("semantic_ir") or {}
+        self.assertTrue(len(ir.get("premises", [])) >= 1, ir)
+        self.assertTrue(any(op.get("op") in ("DOUBLE", "ADD", "SUBTRACT") for op in ir.get("operations", [])), ir)
+        self.assertEqual(ir.get("goals", [{}])[0].get("goal_type"), "INITIAL_VALUE", ir)
+
+        # 2. Time-specific temporal queries NEVER return the latest state (both weekday and AM/PM, including HH:MM & pre-move)
+        r_wd_past = m.converse(
+            "A sensor was in Sector Alpha on Monday, moved to Sector Beta on Wednesday, and transferred to Sector Gamma on Friday. "
+            "Where was it on Tuesday?"
+        )
+        self.assertIn("Sector Alpha", r_wd_past, r_wd_past)
+        self.assertNotIn("Sector Beta", r_wd_past, r_wd_past)
+        self.assertNotIn("Sector Gamma", r_wd_past, r_wd_past)
+
+        r_pre_move = m.converse(
+            "A case moved from Vault One to Vault Two at 9:30 AM, then from Vault Two to Vault Three at 2:15 PM. "
+            "Where was the case at 8:45 AM?"
+        )
+        self.assertIn("Vault One", r_pre_move, r_pre_move)
+        self.assertNotIn("Vault Three", r_pre_move, r_pre_move)
+
+        # 3. Separate Insufficient Knowledge vs Insufficient Reasoning Evidence
+        r_ik = m.converse("Who designed the Zephyr orbital telescope?")
+        self.assertIn("insufficient knowledge", r_ik.lower(), r_ik)
+
+        r_ire = m.converse(
+            "Every Kestrel is an Aviary. Some Aviary are nocturnal. Can we conclude that every Kestrel is nocturnal?"
+        )
+        self.assertTrue(
+            "undetermined" in r_ire.lower() or "insufficient reasoning evidence" in r_ire.lower(),
+            r_ire,
+        )
+
+        # 4. Module-bypass removal: SelfHealingMonitor & MetaCognitionLayer only call Core recovery/retry
+        import inspect
+        from noetic import self_healing, cognitive_architecture
+        sh_src = inspect.getsource(self_healing.SelfHealingMonitor.heal_turn)
+        mc_src = inspect.getsource(cognitive_architecture.MetaCognitionLayer.retry_loop)
+        self.assertNotIn("state_transition_engine.execute_transitions", sh_src)
+        self.assertNotIn("advanced_math.solve", sh_src)
+        self.assertNotIn("relational_logic.solve", sh_src)
+        self.assertNotIn("state_transition_engine.execute_transitions", mc_src)
+        self.assertNotIn("advanced_math.solve", mc_src)
+        self.assertNotIn("relational_logic.solve", mc_src)
+        self.assertIn("request_core_recovery", sh_src)
+        self.assertIn("request_core_retry", mc_src)
+
+        # 5. Conversational context isolation across unrelated turns
+        r_story = m.converse(
+            "Alice put the brass compass in the cedar drawer. Alice left the room. Bob moved the compass to the metal safe. "
+            "Where will Alice look for the compass?"
+        )
+        self.assertIn("drawer", r_story.lower(), r_story)
+        # Immediately switch to an unrelated entity/topic: prior Alice/compass context must NOT leak!
+        r_unrel = m.converse("What is the boiling point of Xylofluid?")
+        self.assertNotIn("alice", r_unrel.lower(), r_unrel)
+        self.assertNotIn("compass", r_unrel.lower(), r_unrel)
+        self.assertNotIn("drawer", r_unrel.lower(), r_unrel)
+        self.assertIn("i don't know", r_unrel.lower(), r_unrel)
+        # Unrelated follow-up naming a missing object must not pull compass from prior story either
+        r_unrel2 = m.converse("Where is the obsidian statue?")
+        self.assertNotIn("drawer", r_unrel2.lower(), r_unrel2)
+        self.assertNotIn("safe", r_unrel2.lower(), r_unrel2)
 
 
 if __name__ == "__main__":
