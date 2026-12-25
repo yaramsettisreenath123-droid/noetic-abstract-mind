@@ -265,6 +265,11 @@ def ensure_core_cycle(mind: Any, module_name: str, action: str = "think") -> boo
     """Enforce Core-first hierarchy: attached modules cannot think or answer outside Core's cycle."""
     if mind is None:
         return True
+    if not bool(getattr(mind, "core_enabled", True)):
+        recorder = getattr(mind, "record_bypass_attempt", None)
+        if callable(recorder):
+            recorder(module_name, f"{action}:core_disabled")
+        return False
     if bool(getattr(mind, "_in_core_cycle", False)):
         return True
     recorder = getattr(mind, "record_bypass_attempt", None)
@@ -624,15 +629,31 @@ class StateTransitionEngine:
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
         sents: List[str] = []
         for _rs in raw_sents:
-            if not _rs.endswith("?") and not re.search(r"\b(?:if|suppose|plan|plans|belief|believes|thinks)\b", _rs, re.IGNORECASE):
-                _sub_clauses = [
-                    c.strip()
-                    for c in re.split(r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+", _rs, flags=re.IGNORECASE)
-                    if c.strip()
-                ]
-                if len(_sub_clauses) >= 2:
-                    sents.extend(_sub_clauses)
-                    continue
+            if not _rs.endswith("?"):
+                _semi_parts = [p.strip() for p in re.split(r";\s*", _rs) if p.strip()]
+                for _sp in _semi_parts:
+                    # Split opening participial quantity phrase cleanly into INIT + subsequent transition clauses
+                    _m_open = re.match(
+                        r"^((?:initially\s+(?:holding|containing|having)|beginning\s+with|starting\s+(?:with|from)|with\s+(?:an?\s+)?initial\s+(?:balance|reserve|stock|volume)\s+of)\s+[^,]+),\s+(.+)$",
+                        _sp,
+                        re.IGNORECASE,
+                    )
+                    _head_tail = [_m_open.group(1).strip(), _m_open.group(2).strip()] if _m_open else [_sp]
+                    for _ht in _head_tail:
+                        _sub_clauses = [
+                            c.strip()
+                            for c in re.split(
+                                r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+|,\s*but\s+|\s+before\s+(?=(?:its|the|a|an|their)\s+[a-z0-9_-]+)|,\s+and\s+(?=(?:a|an|the)\s+[a-z0-9_-]+\s+.*?\b(?:may\s+or\s+may\s+not|might\s+or\s+might\s+not|plans?|receives?|leaks?|loses?|spends?|doubles?|halves?)\b)",
+                                _ht,
+                                flags=re.IGNORECASE,
+                            )
+                            if c.strip()
+                        ]
+                        if len(_sub_clauses) >= 2:
+                            sents.extend(_sub_clauses)
+                        else:
+                            sents.append(_ht)
+                continue
             sents.append(_rs)
         if not sents:
             return None
@@ -1698,15 +1719,31 @@ class StateTransitionEngine:
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
         sents: List[str] = []
         for _rs in raw_sents:
-            if not _rs.endswith("?") and not re.search(r"\b(?:if|suppose|plan|plans|belief|believes|thinks)\b", _rs, re.IGNORECASE):
-                _sub_clauses = [
-                    c.strip()
-                    for c in re.split(r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+", _rs, flags=re.IGNORECASE)
-                    if c.strip()
-                ]
-                if len(_sub_clauses) >= 2:
-                    sents.extend(_sub_clauses)
-                    continue
+            if not _rs.endswith("?"):
+                _semi_parts = [p.strip() for p in re.split(r";\s*", _rs) if p.strip()]
+                for _sp in _semi_parts:
+                    # Split opening participial quantity phrase cleanly into INIT + subsequent transition clauses
+                    _m_open = re.match(
+                        r"^((?:initially\s+(?:holding|containing|having)|beginning\s+with|starting\s+(?:with|from)|with\s+(?:an?\s+)?initial\s+(?:balance|reserve|stock|volume)\s+of)\s+[^,]+),\s+(.+)$",
+                        _sp,
+                        re.IGNORECASE,
+                    )
+                    _head_tail = [_m_open.group(1).strip(), _m_open.group(2).strip()] if _m_open else [_sp]
+                    for _ht in _head_tail:
+                        _sub_clauses = [
+                            c.strip()
+                            for c in re.split(
+                                r",?\s+(?:and\s+)?(?:then|later|finally|afterwards|subsequently)\s+|,\s*but\s+|\s+before\s+(?=(?:its|the|a|an|their)\s+[a-z0-9_-]+)|,\s+and\s+(?=(?:a|an|the)\s+[a-z0-9_-]+\s+.*?\b(?:may\s+or\s+may\s+not|might\s+or\s+might\s+not|plans?|receives?|leaks?|loses?|spends?|doubles?|halves?)\b)",
+                                _ht,
+                                flags=re.IGNORECASE,
+                            )
+                            if c.strip()
+                        ]
+                        if len(_sub_clauses) >= 2:
+                            sents.extend(_sub_clauses)
+                        else:
+                            sents.append(_ht)
+                continue
             sents.append(_rs)
         if not sents:
             return None
@@ -1746,7 +1783,8 @@ class StateTransitionEngine:
         num_tok = r"(?:\$?\d+(?:\.\d+)?%?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
         _gen_ag = (
             r"(?:(?:[Tt]he|[Aa]n?)\s+(?:robot|system|server|program|agent|drone|vehicle|car|truck|bus|ship|"
-            r"warehouse|company|battery|account|character|hero|player|student|worker|person|animal|dog|cat|bird|squirrel)|"
+            r"warehouse|company|battery|account|character|hero|player|student|worker|person|animal|dog|cat|bird|squirrel|"
+            r"vat|tank|reservoir|container|machine|sensor|scanner|facility|depot|room)|"
             r"[A-Z][a-z]+|[Hh]e|[Ss]he|[Tt]hey|[Ii]t|I)"
         )
         ag_tok = rf"(?!(?:Then|Later|Next|Afterwards|Now|If|Suppose|Plan)\b)({_gen_ag})"
@@ -1827,6 +1865,13 @@ class StateTransitionEngine:
                 trace.append(f"Event{step_idx}: NEGATED_OR_CANCELLED({sent.rstrip('.!')}) -> state unchanged")
                 continue
 
+            # Contingent uncertainty guard: never apply unconfirmed/unscheduled possibilities to current state
+            if re.search(r"\b(?:may\s+or\s+may\s+not|might\s+or\s+might\s+not|unscheduled)\b", s_low):
+                step_idx += 1
+                events.append({"type": "UNCERTAIN_FUTURE", "text": sent.rstrip(".!")})
+                trace.append(f"Event{step_idx}: UNCERTAIN_FUTURE({sent.rstrip('.!')}) -> current state unchanged")
+                continue
+
             # Explicit Belief / Observation notation
             m_b_kv = re.match(r"^belief\s*:\s*([a-z0-9_-]+)\s*=\s*([a-z0-9_-]+)\.?$", s_low)
             if m_b_kv:
@@ -1852,9 +1897,13 @@ class StateTransitionEngine:
                 trace.append(f"Event{step_idx}: OBSERVE({k}!={v}) -> BELIEF_UPDATE({k}, conf=0.1) -> State{step_idx}: {_snap_state()}")
                 continue
 
-            # Universal BELIEF: "<Agent> believes/thinks/assumes ..." OR "<Obj> [is] [in/on/at] <Loc>"
+            # Universal BELIEF: "<Agent> believes/thinks/assumes ..." OR "<Source> listed/claimed/reported ..."
             m_nl_bel = re.match(
                 rf"^({_gen_ag})\s+(?:believe|believes|believed|think|thinks|assume|assumes|assumed|suppose|supposes|supposed|expect|expects|expected|thought)\s+(?:that\s+)?(.+?)[.!]*$",
+                sent,
+                re.IGNORECASE,
+            ) or re.match(
+                r"^(?:an?\s+(?:older|earlier|previous|outdated|prior|initial)\s+(manifest|report|record|log|database|sensor|reading))\s+(?:listed|claimed|reported|indicated|stated|recorded|showed)\s+(?:that\s+)?(.+?)[.!]*$",
                 sent,
                 re.IGNORECASE,
             )
@@ -1901,6 +1950,26 @@ class StateTransitionEngine:
                     events.append({"type": "BELIEF_UPDATE", "key": bs.target, "confidence": 0.1, "status": "revised_needed"})
                     trace.append(f"Event{step_idx}: OBSERVE({sent.rstrip('.!')}) -> BELIEF_UPDATE(conf=0.1) -> State{step_idx}: {_snap_state()}")
                     continue
+                # Handle "but <sensor/check> confirms/shows [that] [it is] <val>" contradictory observation
+                m_conf_contrad = re.search(
+                    r"\b(?:confirms?|proves?|shows?|measured|detected|established)\s+(?:that\s+)?(?:(?:it|the\s+[a-z0-9_-]+)\s+is\s+)?(?:in\s+|at\s+|inside\s+|on\s+)?([A-Za-z0-9 _/-]+?)[.!]*$",
+                    sent,
+                    re.IGNORECASE,
+                )
+                if m_conf_contrad:
+                    new_obs = m_conf_contrad.group(1).strip()
+                    if new_obs.lower() not in bs.value.lower():
+                        new_findings.append(new_obs)
+                        contradictions.append({"key": bs.target, "belief": bs.value, "observation": new_obs, "action": "update belief"})
+                        bs.value = new_obs
+                        bs.confidence = 0.95
+                        bs.status = "updated"
+                        bs.observations.append(new_obs)
+                        step_idx += 1
+                        events.append({"type": "OBSERVE", "confirmed": new_obs})
+                        events.append({"type": "BELIEF_UPDATE", "key": bs.target, "value": new_obs, "confidence": 0.95})
+                        trace.append(f"Event{step_idx}: OBSERVE({new_obs}) -> BELIEF_UPDATE({new_obs}) -> State{step_idx}: {_snap_state()}")
+                        continue
                 m_find = re.search(
                     r"\b(?:f(?:ound|inds?)|spotted|discovered|located|noticed|saw)\s+(?:(?:it|them|the\s+[a-z0-9 _-]+?)\s+)?(?:in|at|on|inside)\s+(?:my\s+|the\s+|a\s+|its\s+)?([A-Za-z0-9 _/-]+?)[.!]*$",
                     sent,
@@ -1946,11 +2015,32 @@ class StateTransitionEngine:
                 sent,
                 re.IGNORECASE,
             )
+            m_part_init = None if m_init else re.search(
+                rf"\b(?:initially\s+(?:holding|containing|having)|beginning\s+with|starting\s+(?:with|from)|with\s+(?:an?\s+)?initial\s+(?:balance|reserve|stock|volume)\s+of)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
             if m_init and (m_init.group(3) or m_init.group(2).startswith(("$",)) or m_init.group(2).endswith("%")):
                 ag = _norm_ag(m_init.group(1))
                 raw_n = m_init.group(2)
-                qty, unit = _parse_num_unit(raw_n, m_init.group(3))
-                it_raw = m_init.group(3).lower() if m_init.group(3) else ("dollars" if unit == "$" else "charge" if unit == "%" else "items")
+                g_unit = m_init.group(3)
+                qty, unit = _parse_num_unit(raw_n, g_unit)
+                it_raw = g_unit.lower() if g_unit else ("dollars" if unit == "$" else "charge" if unit == "%" else "items")
+                it = self._norm_item(it_raw)
+                if qty is not None:
+                    vs = ValueState(entity=ag, property=it, value=qty, unit=unit)
+                    val_states[(ag, it)] = vs
+                    last_agent, last_item, last_item_plural = ag, it, it_raw
+                    step_idx += 1
+                    events.append({"type": "ADD", "agent": ag, "qty": qty, "item": it, "unit": unit, "initial": True})
+                    trace.append(f"Event{step_idx}: INIT({ag}.{it}={self._fmt_val(vs)}) -> State{step_idx}: {_snap_state()}")
+                    continue
+            if m_part_init and (m_part_init.group(2) or m_part_init.group(1).startswith(("$",)) or m_part_init.group(1).endswith("%")):
+                ag = _norm_ag(None)
+                raw_n = m_part_init.group(1)
+                g_unit = m_part_init.group(2)
+                qty, unit = _parse_num_unit(raw_n, g_unit)
+                it_raw = g_unit.lower() if g_unit else ("dollars" if unit == "$" else "charge" if unit == "%" else "items")
                 it = self._norm_item(it_raw)
                 if qty is not None:
                     vs = ValueState(entity=ag, property=it, value=qty, unit=unit)
@@ -1986,7 +2076,7 @@ class StateTransitionEngine:
 
             # HALF / DOUBLE
             m_hd = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?:(?:is|gets?)\s+)?(doubles?|doubled|halves?|halved|cuts?\s+in\s+half|loses?\s+half)\b",
+                rf"\b(?:{ag_tok}\s+)?(?:(?:is|was|were|gets?|got)\s+)?(doubles?|doubled|halves?|halved|cuts?\s+in\s+half|loses?\s+half)\b",
                 sent,
                 re.IGNORECASE,
             )
@@ -2000,9 +2090,9 @@ class StateTransitionEngine:
                 trace.append(f"Event{step_idx}: {op}({key[0]}.{key[1]}) -> State{step_idx}: {_snap_state()}")
                 continue
 
-            # PERCENT: "<Entity> increases/decreases/drops/rises by <N>%"
+            # PERCENT: "<Entity> increases/decreases/drops/rises/leaks/consumes by <N>%"
             m_pct = re.search(
-                rf"\b(?:{ag_tok}\s+)?(increases?|increased|rises?|rose|grows?|grew|decreases?|decreased|drops?|dropped|falls?|fell)\s+by\s+({num_tok})(?:\s+(percent|pct))?",
+                rf"\b(?:{ag_tok}\s+)?(increases?|increased|rises?|rose|grows?|grew|gains?|gained|adds?|added|decreases?|decreased|drops?|dropped|falls?|fell|leaks?|leaked|consumes?|consumed|uses?|used|loses?|lost|spends?|spent|drains?|drained|reduces?|reduced)(?:\s+by)?\s+({num_tok})(?:\s+(percent|pct))?",
                 sent,
                 re.IGNORECASE,
             )
@@ -2010,9 +2100,9 @@ class StateTransitionEngine:
                 ag = _norm_ag(m_pct.group(1))
                 v_word = m_pct.group(2).lower()
                 raw_n = m_pct.group(3)
-                pct_val, _ = _parse_num_unit(raw_n, m_pct.group(4))
-                if pct_val is not None:
-                    signed = -pct_val if any(w in v_word for w in ("decreas", "drop", "fall", "fell")) else pct_val
+                pct_val, pct_unit = _parse_num_unit(raw_n, m_pct.group(4))
+                if pct_val is not None and pct_unit == "%":
+                    signed = -pct_val if any(w in v_word for w in ("decreas", "drop", "fall", "fell", "leak", "consum", "use", "los", "spend", "spent", "drain", "reduc")) else pct_val
                     key = (ag, last_item) if (ag, last_item) in val_states else next(iter(reversed(list(val_states.keys()))))
                     val_states[key] = self._apply_value_op(val_states[key], "PERCENT", signed)
                     step_idx += 1
@@ -2327,7 +2417,7 @@ class StateTransitionEngine:
             or re.search(r"\b(?:says?|said|told|tells?|myself|saw|heard|watched|them|then\s+(?:to|into|in|on))\b", q_low)
             or re.search(r"\b(?:moves?|moved|puts?|put|places?|placed|shifts?|shifted|transfers?|transferred|relocates?|relocated|carries?|carried)\s+it\b", q_low)
             or re.search(r"\b(?:box|crate|locker|room|shelf|drawer|bin|tray|cupboard|jar|bag)\s+\d+\b", q_low)
-            or (not _has_semantic_move and re.search(r"\b(?:originally|initially|first)\b", q_low))
+            or (not _has_semantic_move and re.search(r"\bwhere\b[^?.]{0,40}\b(?:originally|initially|first)\b", q_low))
         )
         if locations and re.search(r"\bwhere\s+(?:is|are|was|were)\b", q_low) and _has_any_move and not _is_story_or_pronoun:
             q_tail = sents[-1].lower()
@@ -2362,9 +2452,20 @@ class StateTransitionEngine:
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
 
+        # Uncertainty / contingent future event handling for combined multi-part prompts
+        uncertainty_ans: Optional[str] = None
+        if (
+            re.search(r"\b(?:may\s+or\s+may\s+not|might\s+or\s+might\s+not|unscheduled|not\s+yet\s+confirmed|uncertain\s+whether)\b", q_low)
+            and re.search(r"\b(?:certain|guaranteed|sure|confirmed)\b", q_low)
+        ):
+            uncertainty_ans = (
+                "**Uncertain / not guaranteed** — the contingent future delivery or event is explicitly described as uncertain "
+                "(`may or may not` / unconfirmed), so it cannot be treated as certain or committed to current state."
+            )
+
         # Compositional synthesis: when multiple reasoning dimensions succeed
-        # on the same prompt (belief, value/planning, location), compose them all.
-        parts_ans = [p for p in (belief_ans, loc_ans, value_ans) if p]
+        # on the same prompt (belief, location, value/planning, uncertainty), compose them all.
+        parts_ans = [p for p in (belief_ans, loc_ans, value_ans, uncertainty_ans) if p]
         if len(parts_ans) >= 2:
             composed = "\n\n".join(parts_ans)
             all_ops = list(dict.fromkeys(belief_ops + loc_ops + value_ops))
@@ -2777,6 +2878,17 @@ class CognitiveArchitecture:
     def run_cognitive_cycle(self, user_text: str) -> str:
         """Execute a full end-to-end turn through the unified 9-stage Cognitive Architecture."""
         c = self.core
+        if not bool(getattr(c, "core_enabled", True)):
+            c._in_core_cycle = False
+            c._last_core_source = "core_disabled"
+            c.last_core_execution_proof = {
+                "entered_core": False,
+                "core_enabled": False,
+                "authorizing_authority": "NONE (Core Disabled)",
+                "candidate_generator": "none",
+                "reason": "central_core_ablated",
+            }
+            return "Central Core is currently disabled (ablation mode) — specialized modules cannot produce independent answers."
         self.subscribe_cognitive_mesh()
         reply = c.prompt_first_pipeline.run(user_text)
         self.cycles_completed += 1

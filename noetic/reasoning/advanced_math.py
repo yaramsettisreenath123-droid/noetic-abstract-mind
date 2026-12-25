@@ -239,6 +239,10 @@ class AdvancedMathEngine:
             low,
         ):
             return None
+        # Defer combined multi-domain prompts (belief revision / location / uncertainty alongside math)
+        # to compositional reasoning so secondary sub-questions are not dropped.
+        if re.search(r"\b(?:believes?|belief|contradict|where\s+(?:is|was)\b|sensor\s+(?:location|position))\b", low):
+            return None
         # Leave hypothetical/future-projection clauses to StateTransitionEngine so
         # initial vs projected states remain isolated — unless the question asks
         # strictly for the current quantity/balance.
@@ -248,13 +252,16 @@ class AdvancedMathEngine:
         )
         if re.search(r"\b(?:if|suppose)\b", low) or (re.search(r"\bplan(?:s|ning)?\s+to\b", low) and not asks_current_only):
             return None
-        start = re.search(r"\b(?:has|have|contains?|holds?|starts?\s+(?:with|at)|begins?\s+(?:with|at))\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+        start = (
+            re.search(r"\b(?:has|have|contains?|holds?|starts?\s+(?:with|at)|begins?\s+(?:with|at))\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+            or re.search(r"\b(?:initially\s+(?:holding|containing|having)|beginning\s+with|starting\s+(?:with|from)|with\s+(?:an?\s+)?initial\s+(?:balance|reserve|stock|volume)\s+of)\s+\$?(\d+(?:\.\d+)?)\s+([a-z]+)", low)
+        )
         if not start:
             return None
         value = Fraction(start.group(1)); item = start.group(2).rstrip("s")
         tail = low[start.end():]
-        # Ignore future/scheduled/unarrived/planned clauses when computing current balance.
-        tail = re.sub(r"[^.!?;,]*\b(?:plans?\s+to|planning\s+to|schedules?|scheduled|tomorrow|next\s+week|not\s+arrived|have\s+not\s+arrived)\b[^.!?;,]*", "", tail)
+        # Ignore future/scheduled/unarrived/planned/uncertain clauses when computing current balance.
+        tail = re.sub(r"[^.!?;,]*\b(?:plans?\s+to|planning\s+to|schedules?|scheduled|tomorrow|next\s+week|not\s+arrived|have\s+not\s+arrived|may\s+or\s+may\s+not|might\s+or\s+might\s+not)\b[^.!?;,]*", "", tail)
         # Support "discovers/finds N damaged/broken/defective" as a subtraction.
         tail = re.sub(r"\b(?:discovers?|finds?|found)\s+(\d+(?:\.\d+)?)\s+(?:damaged|broken|defective|spoiled|lost|missing)\b", r"loses \1", tail)
         # Support "receives a refund of N" as an inflow addition.

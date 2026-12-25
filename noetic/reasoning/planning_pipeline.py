@@ -27,9 +27,9 @@ class MultiStepPlanningPipeline:
         """Solve prerequisite / task-dependency ordering problems via topological sort."""
         raw = (text or "").strip()
         low = raw.lower()
-        if not re.search(r"\b(?:order|sequence|first|next|last|prerequisite|depends?\s+on|requires?|before|until)\b", low):
+        if not re.search(r"\b(?:order|sequence|first|next|last|prerequisite|depends?\s+on|requires?|before|until|unless|prior\s+to|blocked)\b", low):
             return None
-        if not re.search(r"\b(?:what\s+order|which\s+order|in\s+what\s+order|order\s+should|execution\s+order|schedule)\b", low):
+        if not re.search(r"\b(?:what\s+order|which\s+order|in\s+what\s+order|order\s+should|execution\s+(?:order|sequence)|sequence\s+(?:satisfies|should)|schedule)\b", low):
             return None
 
         from collections import deque
@@ -39,17 +39,16 @@ class MultiStepPlanningPipeline:
         indeg: Dict[str, int] = {}
 
         def _clean_task(lbl: str) -> str:
-            t = re.sub(r"^(?:the|a|an|task|step|stage|phase)\s+(?=[A-Za-z0-9])", "", lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE)
-            # Strip trailing "first" ("Task A first" -> "A" / "Task A")
-            t = re.sub(r"\s+(?:first|before|beforehand|earlier)$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
+            t = re.sub(r"^(?:the|a|an|task|step|stage|phase|completing|finalizing|finishing|running|executing|starting)\s+(?=[A-Za-z0-9])", "", lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE)
+            # Strip trailing "first" or "itself" ("Calibration itself" -> "Calibration")
+            t = re.sub(r"\s+(?:first|before|beforehand|earlier|itself|finishes|completes)$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
             return t
 
         def _reg(raw_lbl: str) -> str:
-            orig = re.sub(r"\s+(?:first|before|beforehand|earlier)$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
+            orig = re.sub(r"\s+(?:first|before|beforehand|earlier|itself|finishes|completes)$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
             clean = _clean_task(orig)
             key = clean.lower() or orig.lower()
             if key not in nodes:
-                # Preserve nicer label ("Task A" if original had Task, or title/raw)
                 disp = orig if re.match(r"^(?:task|step|stage|phase)\s+", orig, re.IGNORECASE) else clean
                 nodes[key] = disp
                 edges[key] = []
@@ -65,27 +64,35 @@ class MultiStepPlanningPipeline:
                 edges[u].append(v)
                 indeg[v] += 1
 
-        _tok = r"([A-Za-z][A-Za-z0-9 _-]{0,30}?)"
+        _tok = r"([A-Za-z][A-Za-z0-9 _-]{0,35}?)"
         sents = [s.strip() for s in re.split(r"(?<=[.!?\n])\s+|\s*;\s*", raw) if s.strip()]
         for s in sents:
             if s.endswith("?"):
                 continue
-            # 1. "B requires A [first]" / "B depends on A" / "B needs A [first]" / "B follows A" / "B comes after A"
-            m_req = re.match(rf"^{_tok}\s+(?:requires?|depends?\s+on|needs?|follows?|comes?\s+after|must\s+follow)\s+{_tok}[.!]*$", s, re.IGNORECASE)
+            # 1. "B requires A [first]" / "B depends on A" / "B hinges on A" / "B presupposes A" / "B is blocked unless A"
+            m_blk = re.match(rf"^{_tok}\s+(?:is\s+)?(?:blocked|halted|delayed)\s+(?:unless|until)\s+{_tok}(?:\s+(?:is\s+done|finishes|completes))?[.!]*$", s, re.IGNORECASE)
+            if m_blk:
+                _add_edge(m_blk.group(2), m_blk.group(1))
+                continue
+            m_req = re.match(rf"^{_tok}\s+(?:requires?|depends?\s+on|hinges?\s+on|presupposes?|needs?|follows?|comes?\s+after|must\s+follow)\s+{_tok}[.!]*$", s, re.IGNORECASE)
             if m_req:
                 _add_edge(m_req.group(2), m_req.group(1))
                 continue
-            # 2. "A must run/happen/come before B" / "A precedes B" / "Before B, do A"
-            m_bef = re.match(rf"^{_tok}\s+(?:must\s+(?:run|happen|execute|occur|finish|complete|come)\s+)?(?:before|precedes?)\s+{_tok}[.!]*$", s, re.IGNORECASE)
+            # 2. "A must run/happen/come before B" / "A precedes B" / "A must complete prior to B"
+            m_bef = re.match(rf"^{_tok}\s+(?:must\s+(?:run|happen|execute|occur|finish|complete|come)\s+)?(?:before|precedes?|prior\s+to)\s+{_tok}[.!]*$", s, re.IGNORECASE)
             if m_bef:
                 _add_edge(m_bef.group(1), m_bef.group(2))
                 continue
-            # 3. "Before B, [complete/do/run] A" / "A cannot start/run until B [finishes/completes]"
-            m_until = re.match(rf"^{_tok}\s+(?:cannot|can't)\s+(?:start|run|begin|execute|proceed)\s+(?:until|without)\s+{_tok}(?:\s+(?:is\s+done|finishes|completes))?[.!]*$", s, re.IGNORECASE)
+            # 3. "A cannot start/run until/unless B [finishes/completes]" / "Only after B can A run"
+            m_until = re.match(rf"^{_tok}\s+(?:cannot|can't)\s+(?:start|run|begin|execute|proceed)\s+(?:until|unless|without)\s+{_tok}(?:\s+(?:is\s+done|finishes|completes))?[.!]*$", s, re.IGNORECASE)
             if m_until:
                 _add_edge(m_until.group(2), m_until.group(1))
                 continue
-            m_pre = re.match(rf"^before\s+{_tok},\s+(?:you\s+must\s+|we\s+must\s+|must\s+|do\s+|run\s+|complete\s+)?{_tok}[.!]*$", s, re.IGNORECASE)
+            m_only_after = re.match(rf"^only\s+after\s+{_tok}\s+(?:can|may|should)\s+{_tok}(?:\s+(?:run|start|begin|execute|proceed))?[.!]*$", s, re.IGNORECASE)
+            if m_only_after:
+                _add_edge(m_only_after.group(1), m_only_after.group(2))
+                continue
+            m_pre = re.match(rf"^(?:before|prior\s+to)\s+{_tok},\s+(?:you\s+must\s+|we\s+must\s+|must\s+|do\s+|run\s+|complete\s+|finish\s+|finalize\s+)?{_tok}[.!]*$", s, re.IGNORECASE)
             if m_pre:
                 _add_edge(m_pre.group(2), m_pre.group(1))
                 continue

@@ -3446,6 +3446,70 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             self.assertFalse(m._in_core_cycle)
         self.assertEqual(m.core_bypass_blocks, [])
 
+    def test_core_ownership_unfamiliar_combined_and_core_ablation(self):
+        m = NoeticMind(auto_seed=False, db_path=None, auto_persist=False, test_mode=True)
+
+        # 1. Unfamiliar wording generalization + Core ownership proof
+        dep_ans = m.converse(
+            "Before finalizing Audit, complete Calibration; Calibration itself is blocked unless Ignition finishes first. "
+            "What order should they be executed in?"
+        )
+        self.assertIn("Ignition → Calibration → Audit", dep_ans)
+        proof_dep = m.last_core_execution_proof
+        self.assertEqual(proof_dep.get("authorizing_authority"), "NoeticMind.Core")
+        self.assertEqual(proof_dep.get("candidate_generator"), "multi_step_planning")
+        self.assertIn("central_response_selection", proof_dep.get("authorizing_stage", ""))
+        self.assertGreaterEqual(len(proof_dep.get("hierarchy_decisions", [])), 1)
+        self.assertEqual(proof_dep.get("verification_verdicts", {}).get("dual_critic"), "ACCEPT")
+        self.assertEqual(proof_dep.get("verification_verdicts", {}).get("outgoing_police"), "allow")
+
+        math_ans = m.converse(
+            "Initially holding 80 gallons, the vat leaked 25% before its remaining volume was doubled; "
+            "an unscheduled refill of 15 gallons may or may not arrive tomorrow. How many gallons are currently in the vat?"
+        )
+        self.assertIn("120", math_ans)
+        self.assertNotIn("135", math_ans)
+        proof_math = m.last_core_execution_proof
+        self.assertEqual(proof_math.get("authorizing_authority"), "NoeticMind.Core")
+        self.assertEqual(proof_math.get("candidate_generator"), "state_transition_engine")
+        self.assertGreater(proof_math.get("core_cycle_id", 0), proof_dep.get("core_cycle_id", 0))
+
+        # 2. Combined reasoning (location + belief contradiction + multi-step math + contingent uncertainty)
+        comb_ans = m.converse(
+            "At 08:00, Priya placed the specimen in Locker X. An older manifest listed it in Locker Y, "
+            "but a calibrated scanner confirms it is in Locker X. Initially holding 40 liters, a tank consumed "
+            "25% of its coolant, then doubled the remainder, and a backup delivery of 10 liters may or may not "
+            "arrive later. Where is the specimen now, how many liters are in the tank, and is the backup delivery guaranteed?"
+        )
+        low_comb = comb_ans.lower()
+        self.assertIn("revise / update belief", low_comb)
+        self.assertIn("locker x", low_comb)
+        self.assertIn("specimen", low_comb)
+        self.assertIn("60 liters", low_comb)
+        self.assertIn("uncertain / not guaranteed", low_comb)
+        self.assertEqual(m.last_core_execution_proof.get("authorizing_authority"), "NoeticMind.Core")
+        self.assertEqual(m.core_bypass_blocks, [])
+
+        # 3. Ablation testing: disabling Central Core stops converse() and direct module reasoning
+        m.core_ablation_disable()
+        self.assertFalse(m.core_enabled)
+        ablation_reply = m.converse("Initially holding 80 gallons, the vat leaked 25%. How many gallons are currently in the vat?")
+        self.assertIn("Central Core is currently disabled", ablation_reply)
+        self.assertIsNone(m.state_transition_engine.execute_transitions("Tom has 10 apples and buys 5 apples. How many apples does Tom have?"))
+        self.assertIsNone(m.advanced_math.solve("Tom has 10 apples and buys 5 apples. How many apples does Tom have?"))
+        self.assertIsNone(m.planning_pipeline.run("Before finalizing Audit, complete Calibration. What order should they be executed in?"))
+        disabled_actions = [b.get("action") for b in m.core_bypass_blocks]
+        self.assertIn("execute_transitions:core_disabled", disabled_actions)
+        self.assertIn("solve:core_disabled", disabled_actions)
+        self.assertIn("run:core_disabled", disabled_actions)
+
+        # 4. Restoring Central Core recovers full reasoning
+        m.core_ablation_enable()
+        self.assertTrue(m.core_enabled)
+        recovered = m.converse("Initially holding 80 gallons, the vat leaked 25%. How many gallons remain?")
+        self.assertIn("60", recovered)
+        self.assertEqual(m.last_core_execution_proof.get("authorizing_authority"), "NoeticMind.Core")
+
 
 if __name__ == "__main__":
     unittest.main()

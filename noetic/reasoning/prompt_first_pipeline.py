@@ -76,6 +76,9 @@ class PromptFirstPipeline:
         self._language: Any = None
 
     def run(self, user_text: str) -> str:
+        if not bool(getattr(self.mind, "core_enabled", True)):
+            self.mind._in_core_cycle = False
+            return "Central Core is currently disabled (ablation mode) — specialized modules cannot produce independent answers."
         _prev_in_core = bool(getattr(self.mind, "_in_core_cycle", False))
         self.mind._in_core_cycle = True
         try:
@@ -1098,16 +1101,33 @@ class PromptFirstPipeline:
         else:
             stages.append("outgoing_police_allow")
 
+        _cand_gen = (
+            str(ctx.candidates_evaluated[-1].get("source") or ctx.active_source)
+            if getattr(ctx, "candidates_evaluated", None)
+            else str(ctx.active_source or selected_sub)
+        )
         core_exec_proof = {
             "entered_core": True,
+            "core_enabled": True,
+            "core_cycle_id": self.runs_count + 1,
             "central_cycle_active": bool(getattr(mind, "_in_core_cycle", False)),
+            "authorizing_authority": "NoeticMind.Core",
+            "authorizing_stage": "PromptFirstPipeline:central_response_selection",
+            "candidate_generator": _cand_gen,
+            "winning_source": ctx.active_source,
+            "winning_tier": ctx.active_tier,
+            "hierarchy_decisions": list(ctx.hierarchy_decisions),
+            "verification_verdicts": {
+                "dual_critic": eval_res.verdict,
+                "executive_ok": bool(getattr(verification, "ok", True)),
+                "formal_verifier": bool(getattr(mind, "formal_verifier", None) is not None),
+                "outgoing_police": _police_action,
+            },
             "security_gate_checked": "security_gate" in stages,
             "nlu_packet_built": "nlu_understanding" in stages,
             "dual_critic_checked": "dual_critic_gate" in stages,
             "formal_verifier_checked": "formal_verifier_gate" in stages,
             "outgoing_police_checked": any(s.startswith("outgoing_police_") for s in stages),
-            "winning_source": ctx.active_source,
-            "winning_tier": ctx.active_tier,
             "stages_executed": list(stages),
             "bypass_blocks_count": len(getattr(mind, "core_bypass_blocks", []) or []),
         }

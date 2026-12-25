@@ -99,6 +99,7 @@ class NoeticMind:
         self.conflict_resolver = ConflictResolutionHierarchy(self)
         self.influence_verifier = InfluenceVerifier(self)
         self.last_security_decision: Optional[Any] = None
+        self.core_enabled: bool = True
         self._in_core_cycle: bool = False
         self.core_bypass_blocks: List[Dict[str, str]] = []
         self.last_core_execution_proof: Dict[str, Any] = {}
@@ -450,23 +451,24 @@ class NoeticMind:
         seed: int = 0,
     ) -> DiscoveryReport:
         """Discover and bounded-verify a shared equation across local flow domains."""
-        report = self.discovery.run(
-            max_experiments=max_experiments,
-            max_input=max_input,
-            seed=seed,
-        )
-        if hasattr(self, "workspace") and getattr(report, "verified_law", None):
-            from .workspace import CognitiveEventType
-            self.workspace.bus.emit(
-                CognitiveEventType.DISCOVERY_MADE,
-                source="discovery_engine",
-                payload={
-                    "summary": str(report.verified_law),
-                    "concept_ids": list(getattr(report, "domains", []) or []),
-                    "confidence": 0.88 if getattr(report, "verified", False) else 0.65,
-                },
+        with self.core_authorized():
+            report = self.discovery.run(
+                max_experiments=max_experiments,
+                max_input=max_input,
+                seed=seed,
             )
-        return report
+            if hasattr(self, "workspace") and getattr(report, "verified_law", None):
+                from .workspace import CognitiveEventType
+                self.workspace.bus.emit(
+                    CognitiveEventType.DISCOVERY_MADE,
+                    source="discovery_engine",
+                    payload={
+                        "summary": str(report.verified_law),
+                        "concept_ids": list(getattr(report, "domains", []) or []),
+                        "confidence": 0.88 if getattr(report, "verified", False) else 0.65,
+                    },
+                )
+            return report
 
     def workspace_summary(self) -> Dict[str, Any]:
         """Return live state of the interconnected Global Cognitive Workspace."""
@@ -874,9 +876,26 @@ class NoeticMind:
         if len(self.core_bypass_blocks) > 64:
             self.core_bypass_blocks = self.core_bypass_blocks[-64:]
 
+    def core_ablation_disable(self) -> None:
+        """Ablation control: disable Central Core so specialized modules cannot think/answer."""
+        self.core_enabled = False
+        self._in_core_cycle = False
+
+    def core_ablation_enable(self) -> None:
+        """Restore Central Core authority after ablation testing."""
+        self.core_enabled = True
+
     @contextmanager
     def core_authorized(self):
         """Authorize subordinate modules strictly during an active Core-governed execution window."""
+        if not bool(getattr(self, "core_enabled", True)):
+            prev = bool(getattr(self, "_in_core_cycle", False))
+            self._in_core_cycle = False
+            try:
+                yield
+            finally:
+                self._in_core_cycle = prev
+            return
         prev = bool(getattr(self, "_in_core_cycle", False))
         self._in_core_cycle = True
         try:
@@ -886,6 +905,18 @@ class NoeticMind:
 
     def converse(self, user_text: str) -> str:
         """Core entry point: run a full cycle through the unified 8-layer CognitiveArchitecture."""
+        if not bool(getattr(self, "core_enabled", True)):
+            self._in_core_cycle = False
+            self._last_core_source = "core_disabled"
+            self.last_core_execution_proof = {
+                "entered_core": False,
+                "core_enabled": False,
+                "authorizing_authority": "NONE (Core Disabled)",
+                "candidate_generator": "none",
+                "reason": "central_core_ablated",
+                "bypass_blocks_count": len(getattr(self, "core_bypass_blocks", []) or []),
+            }
+            return "Central Core is currently disabled (ablation mode) — specialized modules cannot produce independent answers."
         self._isolate_unrelated_context(user_text)
         if hasattr(self, "cognitive_architecture"):
             return self.cognitive_architecture.run_cognitive_cycle(user_text)
