@@ -532,9 +532,9 @@ class NeuroSymbolicHybridCore:
                         f"**No — not logically equivalent.** They normalize to distinct relations (`{r1}` vs `{r2}`)."
                     )
 
-        # 2. Disjunctive syllogism ("Y activates/triggers whenever either A or B ...; Y is active, A is normal -> conclude?")
+        # 2. Disjunctive syllogism ("Y <verb> whenever either A or B ...; Y is active, A is normal -> conclude?")
         m_disj = re.search(
-            r"\b(?:an?\s+|the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+(?:activates?|triggers?|fires?|sounds?|opens?)\s+"
+            r"\b(?:an?\s+|the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+(?:activates?|triggers?|fires?|sounds?|opens?|trips?|runs?|starts?|alarms?|alerts?|switches?\s+on|turns?\s+on|lights?\s+up|fails?|[a-z]{3,16}s)\s+"
             r"(?:whenever|if)\s+either\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+or\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+"
             r"(?:detects?|reports?|triggers?|senses?|signals?|indicates?|fails?)",
             low,

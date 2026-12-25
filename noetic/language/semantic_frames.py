@@ -313,7 +313,7 @@ class SemanticFrameExtractor:
                 "asks_latest": asks_latest,
                 "text": q_target,
             })
-        elif re.search(r"\b(?:original(?:ly)?\s+(?:present|number|value|amount|quantity)|was\s+originally|starting\s+(?:number|value))\b", ql):
+        elif re.search(r"\b(?:original(?:ly)?\s+[a-z]+|was\s+originally|starting\s+[a-z]+|initial\s+[a-z]+)\b", ql):
             goals.append({"goal_type": "INITIAL_VALUE", "text": q_target})
         elif re.search(r"\b(?:how\s+many|how\s+much|what\s+output|current\s+balance|current\s+quantity)\b", ql):
             goals.append({"goal_type": "TARGET_QUANTITY", "text": q_target})

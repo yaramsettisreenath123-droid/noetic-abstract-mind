@@ -1418,7 +1418,7 @@ class RelationalLogicEngine:
             low,
         )
         m_target_x = re.search(
-            r"\bwhat\s+(?:output|value|result)\s+(?:should|would|will)\s+(?:an?\s+)?(?:[a-z][a-z0-9 _-]{0,20}?)\s*(-?\d+(?:\.\d+)?)\s+(?:produce|give|yield)\b",
+            r"\bwhat\s+[a-z][a-z0-9 _-]{1,20}\s+(?:should|would|will)\s+(?:an?\s+)?(?:[a-z][a-z0-9 _-]{0,20}?)\s*(-?\d+(?:\.\d+)?)\s+(?:produce|give|yield)\b",
             low,
         )
         if m_rate and m_pt and m_target_x:

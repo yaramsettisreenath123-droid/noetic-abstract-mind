@@ -1058,28 +1058,6 @@ class NaturalLanguageCortex:
         if discourse_reply is not None:
             return discourse_reply
 
-        compound_cause = re.match(
-            r"^(.{2,80}?)\s+causes\s+(.{2,80}?)[.!]\s*(?:why|how)\s+does\s+(.+?)\s+(?:happen|work)\?",
-            raw,
-            re.IGNORECASE,
-        )
-        if compound_cause:
-            source = compound_cause.group(1).strip()
-            effect = compound_cause.group(2).strip()
-            try:
-                source_id = re.sub(r"[^a-z0-9]+", "_", source.lower()).strip("_")
-                effect_id = re.sub(r"[^a-z0-9]+", "_", effect.lower()).strip("_")
-                self.mind.perceive_concept(source_id, source.title(), domain="general", focus=True)
-                self.mind.perceive_concept(effect_id, effect.title(), domain="general", focus=True)
-                self.mind.link(source_id, effect_id, "causes", weight=0.85)
-            except Exception:
-                pass
-            return self._record_turn(
-                raw,
-                f"I absorbed that context: **{source.title()}** causes **{effect.title()}**. "
-                "I also connected the statement to my local causal memory.",
-            )
-
         small_talk = self._small_talk_reply(raw, lower)
         if small_talk is not None:
             return small_talk
@@ -1124,6 +1102,7 @@ class NaturalLanguageCortex:
 
         is_information_request = (
             "?" in raw
+            or bool(re.search(r"\d", raw))
             or bool(re.match(
                 r"^(?:what|who|whom|whose|where|when|why|how|which|show|list|tell\s+me|explain|define|"
                 r"calculate|compute|compare|summarize|describe|do\s+you|can\s+you|could\s+you|"
@@ -1131,10 +1110,8 @@ class NaturalLanguageCortex:
                 lower,
             ))
         )
-        natural_reply = (
-            None if (is_information_request or _has_structured_premises)
-            else self.persona_memory.find_natural_reply(raw)
-        )
+        # Do not let persona auto-responses override non-greeting queries or assertions.
+        natural_reply = None
         if natural_reply:
             reply, score = natural_reply
             self.last_retrieval_trace = {

@@ -513,17 +513,19 @@ class PromptFirstPipeline:
             elif heal_res.get("detected"):
                 stages.append("self_healing_unresolved")
 
-        # Stage 6: Dual-Critic Verification Gate (never let lexical QA critic overwrite dedicated reasoning/code lanes)
+        # Stage 6: Unified Core-Governed Critic & Abstention Gate
         _DEDICATED_SUBSYSTEMS = frozenset({
             "ConstraintDesignEngine",
             "ConstraintDesign",
             "CausalReasoningEngine",
             "CausalReasoning",
+            "causal_epistemic_diagnostics",
             "AbstractReasoner",
             "AbstractReasoning",
             "TribridReasoningCore",
             "Tribrid",
             "SymbolicRuleChainer",
+            "reverse_thinking_engine",
             "ProbabilisticFOLEngine",
             "RelationalLogicEngine",
             "CommonSenseWorldReasoner",
@@ -536,7 +538,12 @@ class PromptFirstPipeline:
             "SingleLineBatch",
             "MultiLineLine",
             "StateTransitionEngine",
+            "state_transition_engine",
+            "nars_evidence_reasoner",
             "MetaReasonerRetry",
+            "reasoning_explanation",
+            "insufficient_reasoning_evidence",
+            "core_reverse_engineering",
         })
         primary_source = ctx.active_source or getattr(mind, "_last_core_source", "") or selected_sub
         primary_tier = (
@@ -546,22 +553,43 @@ class PromptFirstPipeline:
         )
         ctx.active_source = primary_source
         ctx.active_tier = primary_tier
+        _sem_ir_now = getattr(mind, "_current_semantic_ir", None) or {}
+        _has_ir_ops_or_logic = bool(
+            isinstance(_sem_ir_now, dict)
+            and (
+                len(_sem_ir_now.get("operations") or []) >= 1
+                or any(
+                    isinstance(p, dict) and p.get("kind") in (
+                        "universal", "negative_universal", "conditional_rule",
+                        "disjunctive", "conjunctive_requirement", "temporal_event",
+                    )
+                    for p in (_sem_ir_now.get("premises") or [])
+                )
+            )
+        )
+        is_self_contained_problem = bool(
+            _has_ir_ops_or_logic
+            or getattr(qtype_res, "question_type", "GENERAL") in ("ARITHMETIC", "SEQUENCE", "DEDUCTION", "OBJECT_TRACKING", "PLANNING")
+        )
         is_dedicated_reasoning = (
             sec.lane in ("CONSTRAINT_DESIGN", "CODE_OR_SANDBOX", "CAUSAL_REASONING", "ABSTRACT_REASONING")
             or selected_sub in _DEDICATED_SUBSYSTEMS
+            or primary_source in _DEDICATED_SUBSYSTEMS
+            or is_self_contained_problem
             or primary_tier in ("SAFETY_SECURITY", "PROTECTED_CORE", "EXECUTIVE_DIRECTIVE", "VERIFIED_FACT")
             or (candidate or "").startswith(("**Code Debug Analysis:**", "**Constraint-Based Reasoning", "**Explaining ", "**Passage Inference", "**Causal Explanation", "**Realistic Plan", "**Practical Survival Uses", "**Creative Invention", "**Futuristic Design", "**Three Creative Uses", "**Imaginative ", "**My Decision:**", "Which one do you mean:", "Who do you mean?"))
             or (candidate or "").lstrip().startswith(("1. ", "**1. "))
         )
-        if is_dedicated_reasoning:
+        _is_explicit_idk = (candidate or "").lstrip().lower().startswith(("i don't know", "i do not know"))
+        if is_dedicated_reasoning and not _is_explicit_idk:
             from .cognitive_critic import CognitiveEvaluation
             eval_res = CognitiveEvaluation(
                 verdict="ACCEPT",
                 confidence=0.90,
                 contradictions=[],
-                supporting_evidence=[f"dedicated_lane:{sec.lane}"],
+                supporting_evidence=[f"core_coordinated:{primary_source}"],
                 revised_answer=None,
-                reflection_note="Dedicated reasoning/code output preserved without QA-overlap veto.",
+                reflection_note="Self-contained / Core-coordinated reasoning accepted without external-evidence veto.",
             )
             final_out = candidate
         else:
@@ -742,7 +770,7 @@ class PromptFirstPipeline:
                 strategy=selected_sub,
                 evidence_count=ev_cnt,
                 contradiction_count=len(getattr(eval_res, "contradictions", []) or []),
-                self_contained_reasoning=is_dedicated_reasoning,
+                self_contained_reasoning=bool(is_dedicated_reasoning or is_self_contained_problem),
             )
             stages.append("uncertainty_quantification")
         else:

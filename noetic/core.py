@@ -1516,18 +1516,18 @@ class NoeticMind:
         _sem_ir = getattr(self, "_current_semantic_ir", None)
         _ir_goals = [g.get("goal_type") for g in (_sem_ir.get("goals") or []) if isinstance(g, dict)] if isinstance(_sem_ir, dict) else []
 
-        plan_reply = None if "TEMPORAL_STATE_AT" in _ir_goals else (self.planning_pipeline.run(raw) if hasattr(self, "planning_pipeline") else None)
+        plan_reply = None if "TEMPORAL_STATE_AT" in _ir_goals else (self.planning_pipeline.run(raw) if getattr(self, "planning_pipeline", None) is not None else None)
         if plan_reply:
             self._submit_core_response(plan_reply, "multi_step_planning", 0.92)
             return plan_reply
 
-        adv_math_res = None if ("INITIAL_VALUE" in _ir_goals or "TEMPORAL_STATE_AT" in _ir_goals) else (self.advanced_math.solve(raw) if hasattr(self, "advanced_math") else None)
+        adv_math_res = None if ("INITIAL_VALUE" in _ir_goals or "TEMPORAL_STATE_AT" in _ir_goals) else (self.advanced_math.solve(raw) if getattr(self, "advanced_math", None) is not None else None)
         if adv_math_res and adv_math_res.get("answer"):
             self._submit_core_response(adv_math_res["answer"], "advanced_math_engine", 0.96)
             return adv_math_res["answer"]
 
         # State Transition Engine (State + Typed Events -> Updated State + Operator Cooperation)
-        if hasattr(self, "state_transition_engine"):
+        if getattr(self, "state_transition_engine", None) is not None:
             ste_out = self.state_transition_engine.execute_transitions(raw)
             if ste_out and ste_out.get("answer"):
                 self._submit_core_response(ste_out["answer"], "state_transition_engine", 0.96)
@@ -1536,7 +1536,7 @@ class NoeticMind:
         # Z3 Propositional / Conditional / Disjunctive / Fallacy / Equivalence Reasoning
         if (
             not _is_numbered_batch
-            and hasattr(self, "neuro_symbolic_core")
+            and getattr(self, "neuro_symbolic_core", None) is not None
             and hasattr(self.neuro_symbolic_core, "solve_propositional_or_conditional_logic")
         ):
             prop_ans = self.neuro_symbolic_core.solve_propositional_or_conditional_logic(raw)
@@ -1548,7 +1548,7 @@ class NoeticMind:
         if (
             not _is_numbered_batch
             and getattr(self, "rule_chainer", None) is not None
-            and re.search(r"\b(?:original(?:ly)?\s+(?:present|number|value|amount|quantity)|was\s+originally|starting\s+(?:number|value))\b", lower)
+            and re.search(r"\b(?:original(?:ly)?\s+[a-z]+|was\s+originally|starting\s+[a-z]+|initial\s+[a-z]+)\b", lower)
         ):
             inv_ans = self.rule_chainer.reverse_think(raw)
             if inv_ans:
@@ -1558,7 +1558,7 @@ class NoeticMind:
         # Linear rate / constant-slope extrapolation ("whenever input increases by dx, output increases by dy...")
         if (
             not _is_numbered_batch
-            and hasattr(self, "relational_logic")
+            and getattr(self, "relational_logic", None) is not None
             and "whenever " in lower
             and "increases by" in lower
         ):
@@ -1576,19 +1576,19 @@ class NoeticMind:
                 return diag_ans
 
         # Direct specialist dispatch when Route Selection picked a specialist from QuestionTypeDetector
-        if selected_subsystem == "AdvancedMathEngine" and hasattr(self, "advanced_math"):
+        if selected_subsystem == "AdvancedMathEngine" and getattr(self, "advanced_math", None) is not None:
             adv_direct = self.advanced_math.solve(raw)
             if adv_direct and adv_direct.get("answer"):
                 self._submit_core_response(adv_direct["answer"], "advanced_math_engine", 0.96)
                 return adv_direct["answer"]
-        elif selected_subsystem == "CommonSenseWorldReasoner" and hasattr(self, "commonsense"):
+        elif selected_subsystem == "CommonSenseWorldReasoner" and getattr(self, "commonsense", None) is not None:
             cm_direct = self.commonsense.reason(raw)
             if cm_direct:
                 self._submit_core_response(cm_direct, "commonsense_world_reasoner", 0.95)
                 return cm_direct
         elif (
             selected_subsystem == "RelationalLogicEngine"
-            and hasattr(self, "relational_logic")
+            and getattr(self, "relational_logic", None) is not None
             and not re.search(r"(?:^|\b)(?:prove|check\s+entailment|smt\s+prove)\b", lower)
         ):
             rl_direct = self.relational_logic.solve(raw)
@@ -1599,7 +1599,7 @@ class NoeticMind:
         if False:
             plan_reply = None
 
-        if hasattr(self, "commonsense") and self.commonsense.is_commonsense_query(lower):
+        if getattr(self, "commonsense", None) is not None and self.commonsense.is_commonsense_query(lower):
             cm_ans = self.commonsense.reason(raw)
             if cm_ans:
                 self._submit_core_response(cm_ans, "commonsense_world_reasoner", 0.95)
@@ -1607,7 +1607,7 @@ class NoeticMind:
 
         if (
             re.search(r"(?:^|\b)(?:prove|check\s+entailment|smt\s+prove)\b", lower)
-            and hasattr(self, "neuro_symbolic_core")
+            and getattr(self, "neuro_symbolic_core", None) is not None
         ):
             proof_body = re.sub(r"\b(?:prove|check\s+entailment|smt\s+prove)\s*:?\s*", " ", raw, flags=re.IGNORECASE).strip()
             trailing_q = ""
@@ -1670,7 +1670,7 @@ class NoeticMind:
                     return reply
                 # No causal downstream links found — fall through to stipulated
                 # hypothetical entailment / naming / premise handlers below.
-            hyp_ans = self.neuro_symbolic_core.prove_nl_entailment(raw) if hasattr(self, "neuro_symbolic_core") else None
+            hyp_ans = self.neuro_symbolic_core.prove_nl_entailment(raw) if getattr(self, "neuro_symbolic_core", None) is not None else None
             if (
                 hyp_ans is not None
                 and hyp_ans.status in {"PROVED", "REFUTED"}
@@ -1719,7 +1719,7 @@ class NoeticMind:
                     and not re.search(r"\b(?:fictional|cannot|can't|can\s+not)\b", lower)
                 )
             )
-            and hasattr(self, "neuro_symbolic_core")
+            and getattr(self, "neuro_symbolic_core", None) is not None
         ):
             rel_first = self.solve_relational_or_math(raw)
             if rel_first:
@@ -1736,7 +1736,7 @@ class NoeticMind:
                 return reply
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
-        story_res = self.story_pipeline.run(raw) if hasattr(self, "story_pipeline") else None
+        story_res = self.story_pipeline.run(raw) if getattr(self, "story_pipeline", None) is not None else None
         if story_res:
             belief_reply, story_src, story_conf = story_res
             story_only = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]

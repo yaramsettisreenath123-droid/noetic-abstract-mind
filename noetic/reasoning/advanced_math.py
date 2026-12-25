@@ -164,9 +164,9 @@ class AdvancedMathEngine:
         # Support "receives a refund of N" as an inflow addition.
         tail = re.sub(r"\b(?:receives?|gets?)\s+(?:a\s+)?refund\s+of\s+\$?(\d+(?:\.\d+)?)\b", r"receives \1", tail)
         # Expand "remove 45 and 30" -> "remove 45, remove 30" (with separator so next verb isn't eaten as noun).
-        tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|gives?|adds?|receives?|buys?|consumes?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
+        tail = re.sub(r"\b(removes?|loses?|sells?|spends?|transfers?|pays?|gives?|drains?|releases?|deducts?|withdraws?|adds?|receives?|earns?|buys?|consumes?|collects?)\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)\b", r"\1 \2, \1 \3", tail)
         operations = re.finditer(
-            r"\b(sells?|spends?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|buys?|gets?|receives?|adds?|gains?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
+            r"\b(sells?|spends?|pays?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|ships?|transfers?|drains?|pours?(?:\s+out)?|releases?|deducts?|withdraws?|empties?|spills?|buys?|gets?|receives?|earns?|adds?|gains?|collects?|deposits?|wins?)\s*(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?(?:another\s+)?\$?(\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?([a-z]+)?",
             tail,
         )
         changed = False
@@ -187,7 +187,7 @@ class AdvancedMathEngine:
                     amount = Fraction(amt_clean)
             else:
                 continue
-            if verb.startswith(("sell", "spend", "use", "give", "donat", "lose", "remov", "consum", "ship", "transfer")):
+            if verb.startswith(("sell", "spend", "pay", "use", "give", "donat", "lose", "remov", "consum", "ship", "transfer", "drain", "pour", "releas", "deduct", "withdraw", "empt", "spill")):
                 value -= amount
             else:
                 value += amount

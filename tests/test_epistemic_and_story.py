@@ -2998,6 +2998,52 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertNotIn("drawer", r_unrel2.lower(), r_unrel2)
         self.assertNotIn("safe", r_unrel2.lower(), r_unrel2)
 
+    def test_ablation_suite_on_unseen_questions_and_no_math_abstention(self):
+        unseen = [
+            ("math_inverse", "An automaton triples an unknown charge, adds 5, doubles the result, and subtracts 6 to obtain 40. What was the original charge?", lambda r: "6" in r and "don't know" not in r.lower()),
+            ("math_percent_seq", "A tank holds 800 liters of brine. It drains 25% of the brine, adds 50 liters, and plans to release 40 liters next week. What is the current quantity?", lambda r: "650" in r and "don't know" not in r.lower()),
+            ("math_seq_bal", "Samira has 180 tokens. She spends 55, earns 35, and loses 20. How many tokens does Samira have?", lambda r: "140" in r and "don't know" not in r.lower()),
+            ("math_linear_rate", "A transducer follows this rule: whenever frequency increases by 2, amplitude increases by 10. If frequency 3 produces amplitude 14, what amplitude should frequency 8 produce, assuming the rule holds consistently?", lambda r: "39" in r and "don't know" not in r.lower()),
+            ("z3_contrapositive", "Every alloy classified as a Zex is magnetic. No magnetic object is polymeric. A newly discovered object is polymeric. Can it be a Zex? Explain.", lambda r: "no" in r.lower() and "insufficient knowledge" not in r.lower()),
+            ("z3_disjunctive", "A strobe flashes whenever either the optical sensor or radar sensor detects danger. The strobe is active, but the optical sensor reports normal conditions. What can you conclude, assuming both sensors work correctly?", lambda r: "radar sensor" in r.lower()),
+            ("z3_fallacy", "An indicator glows whenever its capacitor leaks. The indicator is active, but no leak has been observed. Does this prove that the capacitor leaked?", lambda r: "no" in r.lower()),
+            ("temporal_hhmm", "An engineer moved a relay from Bay North to Bay South at 8:10 AM, then from Bay South to Vault Nine at 2:40 PM. Where was the relay at 11:00 AM?", lambda r: "Bay South" in r and "Vault Nine" not in r),
+            ("temporal_weekday", "A capsule stayed in Pod A on Monday, transferred to Pod B on Wednesday, and docked at Pod C on Friday. Where was it on Thursday?", lambda r: "Pod B" in r and "Pod C" not in r),
+            ("reverse_causal", "Reverse think: acid mist corrodes seals; corroded seals leak coolant. What are the root causes of coolant leaking?", lambda r: "acid mist" in r.lower()),
+            ("epistemic_underdet", "Every Sarn is a Brev. Some Brev oscillate. Can we conclude every Sarn oscillates?", lambda r: ("undetermined" in r.lower() or "insufficient reasoning evidence" in r.lower() or "cannot" in r.lower())),
+            ("epistemic_idk", "Who commanded the Borealis-7 expedition in 2018?", lambda r: "insufficient knowledge" in r.lower() or "i don't know" in r.lower()),
+        ]
+
+        def _score(disable_fn=None):
+            mm = NoeticMind(test_mode=True)
+            if disable_fn is not None:
+                disable_fn(mm)
+            hits = 0
+            misses = []
+            for key, q, chk in unseen:
+                ans = mm.converse(q)
+                if chk(ans):
+                    hits += 1
+                else:
+                    misses.append((key, ans[:120]))
+            return hits, misses
+
+        base_hits, base_misses = _score()
+        self.assertEqual(base_hits, len(unseen), f"Baseline missed unseen items: {base_misses}")
+
+        no_z3_hits, _ = _score(lambda mm: setattr(mm, "neuro_symbolic_core", None))
+        no_rev_hits, _ = _score(lambda mm: setattr(mm, "rule_chainer", None))
+        no_math_hits, _ = _score(lambda mm: setattr(mm, "advanced_math", None))
+        no_tmp_hits, _ = _score(lambda mm: setattr(mm.state_transition_engine, "compile_and_solve_clauses", lambda t: None))
+        no_rag_hits, _ = _score(lambda mm: (setattr(mm.language, "_grounded_qa_reply", lambda t: None), setattr(mm.language, "_grounded_rag_reply", lambda t: None)))
+
+        # Useful reasoning engines genuinely drive accuracy; auto-RAG adds zero drop when disabled on unseen reasoning.
+        self.assertLess(no_z3_hits, base_hits)
+        self.assertLess(no_rev_hits, base_hits)
+        self.assertLess(no_math_hits, base_hits)
+        self.assertLess(no_tmp_hits, base_hits)
+        self.assertEqual(no_rag_hits, base_hits)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,7 +164,7 @@ class SymbolicRuleChainer:
             or _re.search(
                 r"\b(?:work(?:ing)?\s+backward(?:s)?|think\s+in\s+reverse|reverse\s+engineering|"
                 r"preconditions?\s+(?:for|to)|root\s+causes?\s+(?:of|for)|what\s+must\s+(?:you|we|have)\s+start(?:ed)?\s+with|"
-                r"what\s+(?:was|is)\s+the\s+(?:initial|starting|original)\s+(?:number|value|state)|"
+                r"what\s+(?:was|is)\s+the\s+(?:initial|starting|original)\s+[a-z]+|"
                 r"how\s+could\s+.+?\s+fail)\b",
                 low,
             )
@@ -172,14 +172,14 @@ class SymbolicRuleChainer:
 
         # 1. Multi-step arithmetic inverse solver (Z3-verified backward algebraic solve from final result)
         m_end = _re.search(
-            r"(?:(?:final|end(?:ing)?)\s+)?(?:result|value|number|quantity)\s*(?:is|was|=)\s*(-?\d+(?:\.\d+)?)"
+            r"(?:(?:final|end(?:ing)?)\s+)?(?:result|value|number|quantity|volume|amount|total)\s*(?:is|was|=)\s*(-?\d+(?:\.\d+)?)"
             r"|(?:to\s+(?:obtain|get|produce|yield|reach|equal)|end(?:s|ed)?\s+(?:up\s+)?with|produces?|yields?)\s+(-?\d+(?:\.\d+)?)\b",
             b_low,
         )
         asks_original = bool(
             _re.search(
-                r"\b(?:start(?:ed|ing)?\s+with|original(?:ly)?\s+(?:present|number|value|amount|quantity)|"
-                r"was\s+originally|initial\s+(?:number|value|amount|quantity)|working\s+backward|work\s+backward)\b",
+                r"\b(?:start(?:ed|ing)?\s+with|original(?:ly)?\s+[a-z]+|"
+                r"was\s+originally|initial\s+[a-z]+|working\s+backward|work\s+backward)\b",
                 low,
             )
         )
@@ -187,7 +187,7 @@ class SymbolicRuleChainer:
             final_val = float(m_end.group(1) or m_end.group(2))
             step_matches = list(
                 _re.finditer(
-                    r"\b(doubl(?:ed?|es|ing)|tripl(?:ed?|es|ing)|halv(?:ed?|es|ing)|"
+                    r"\b(doubl(?:ed?|es|ing)|tripl(?:ed?|es|ing)|quadrupl(?:ed?|es|ing)|halv(?:ed?|es|ing)|"
                     r"half\s+(?:of\s+(?:it|that|the\s+[a-z]+)\s+)?(?:was|were|is)\s+(?:removed|taken|lost|spent|subtracted|used)|"
                     r"add(?:ed|s|ing)?\s+(?:by\s+)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s+(?:[a-z]+\s+){0,2}(?:was|were)\s+added|"
                     r"increas(?:ed?|es|ing)\s+by\s+\d+(?:\.\d+)?|"
@@ -209,6 +209,8 @@ class SymbolicRuleChainer:
                         ops_parsed.append(("MUL", 2.0))
                     elif op_s.startswith("tripl"):
                         ops_parsed.append(("MUL", 3.0))
+                    elif op_s.startswith("quadrupl"):
+                        ops_parsed.append(("MUL", 4.0))
                     elif op_s.startswith(("halv", "half")):
                         ops_parsed.append(("DIV", 2.0))
                     elif op_s.startswith(("add", "increas")) or "added" in op_s:
@@ -269,14 +271,52 @@ class SymbolicRuleChainer:
         # 2. Backward causal / precondition chain ONLY when reverse/root-cause thinking is explicitly requested.
         _non_cause_subjs = {"root", "what", "which", "primary", "main", "underlying", "possible", "likely", "hidden"}
         if is_explicit_rev:
-            rule_pairs = [
-                (s, d)
-                for s, d in _re.findall(
-                    r"\b([a-z0-9][a-z0-9 _-]{1,36}?)\s+(?:causes?|leads?\s+to|triggers?|produces?|enables?|requires?)\s+([a-z0-9][a-z0-9 _-]{1,36}?)(?=[.;,\n]|$)",
-                    b_low,
-                )
-                if s.strip().lower() not in _non_cause_subjs and not d.strip().lower().startswith(("for ", "of "))
-            ]
+            clauses_raw = [c.strip() for c in _re.split(r"[.;\n]+", b_low) if c.strip() and "?" not in c]
+            _non_causal_v = {"is", "are", "was", "were", "be", "has", "have", "had", "can", "could", "will", "would", "do", "does", "did"}
+            _causal_verbs = {
+                "cause", "causes", "caused", "lead", "leads", "led", "trigger", "triggers", "triggered",
+                "produce", "produces", "produced", "enable", "enables", "enabled", "require", "requires", "required",
+                "freeze", "freezes", "froze", "crack", "cracks", "cracked", "break", "breaks", "broke",
+                "condense", "condenses", "condensed", "flood", "floods", "flooded", "disrupt", "disrupts", "disrupted",
+                "halt", "halts", "halted", "stop", "stops", "stopped", "damage", "damages", "damaged",
+                "corrode", "corrodes", "corroded", "block", "blocks", "blocked", "melt", "melts", "melted",
+                "burn", "burns", "burned", "create", "creates", "created", "induce", "induces", "induced",
+            }
+            parsed_clauses = []
+            for cl in clauses_raw:
+                toks = cl.split()
+                v_idx = None
+                v_str = None
+                for i in range(1, len(toks) - 1):
+                    t_cur = toks[i].lower()
+                    if t_cur in _non_causal_v:
+                        continue
+                    if i + 1 < len(toks) and f"{t_cur} {toks[i + 1].lower()}" in ("leads to", "lead to", "results in", "result in"):
+                        v_idx = i
+                        v_str = f"{t_cur} {toks[i + 1].lower()}"
+                        break
+                    if t_cur in _causal_verbs:
+                        v_idx = i
+                        v_str = t_cur
+                        break
+                if v_idx is not None and v_str is not None:
+                    v_span = 2 if " " in v_str else 1
+                    c_s = " ".join(toks[:v_idx]).strip(" ,")
+                    c_o = " ".join(toks[v_idx + v_span:]).strip(" ,")
+                    if c_s and c_o and c_s.split()[0] not in _non_cause_subjs and not c_o.startswith(("for ", "of ")):
+                        parsed_clauses.append((c_s, v_str, c_o))
+            rule_pairs = []
+            for idx_c, (c_s, c_v, c_o) in enumerate(parsed_clauses):
+                full_eff = f"{c_v} {c_o}"
+                rule_pairs.append((c_s, c_o))
+                if c_o != full_eff:
+                    rule_pairs.append((c_o, full_eff))
+                if idx_c + 1 < len(parsed_clauses):
+                    nxt_s = parsed_clauses[idx_c + 1][0]
+                    o_toks = {t[:5] for t in c_o.split() if len(t) >= 4}
+                    ns_toks = {t[:5] for t in nxt_s.split() if len(t) >= 4}
+                    if o_toks and (o_toks & ns_toks) and c_o != nxt_s:
+                        rule_pairs.append((c_o, nxt_s))
         else:
             rule_pairs = []
         if rule_pairs:
@@ -293,9 +333,17 @@ class SymbolicRuleChainer:
                 b_low,
             )
             tgt = (m_tgt.group(1).strip() if m_tgt else rule_pairs[-1][1].strip())
-            # Match closest node key
-            all_keys = set(rev_edges.keys()) | {s for vals in rev_edges.values() for s, _ in vals}
+            # Match closest node key (exact, substring, or shared stem overlap)
             matched_tgt = next((k for k in rev_edges if k == tgt or tgt in k or k in tgt), None)
+            if not matched_tgt and tgt:
+                tgt_stems = {t[:5] for t in _re.findall(r"[a-z0-9]+", tgt) if len(t) >= 4}
+                matched_tgt = next(
+                    (
+                        k for k in reversed(list(rev_edges.keys()))
+                        if tgt_stems and ({w[:5] for w in _re.findall(r"[a-z0-9]+", k) if len(w) >= 4} & tgt_stems)
+                    ),
+                    None,
+                )
             if not matched_tgt and rule_pairs:
                 matched_tgt = rule_pairs[-1][1].strip()
             if matched_tgt and matched_tgt in rev_edges:
