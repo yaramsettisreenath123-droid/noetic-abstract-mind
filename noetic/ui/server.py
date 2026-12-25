@@ -169,7 +169,8 @@ class NoeticDashboardHandler(BaseHTTPRequestHandler):
 
 
 class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    # On Windows, SO_REUSEADDR allows double-binding an active port silently; only enable on POSIX.
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
 
 
