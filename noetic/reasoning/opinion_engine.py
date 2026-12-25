@@ -123,7 +123,7 @@ class OpinionEngine:
         # Structured quantitative & structural evidence
         rates = [
             (int(a), int(b))
-            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in)\s+(\d+)", low)
+            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in|over|per)\s+(\d+)", low)
             if int(b) > 0
         ]
         if len(rates) < 2:
@@ -135,7 +135,7 @@ class OpinionEngine:
         # Extract named failure/success subjects when comparing arbitrary entities/systems/options
         rate_subjects = _re.findall(
             r"\b([A-Za-z][a-z0-9_-]+\s+[A-Z0-9][A-Za-z0-9_-]*|[A-Z][a-z]+)\s+"
-            r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in)\s+\d+",
+            r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded|recorded|logged|had)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in|over|per)\s+\d+",
             raw,
         )
         m_ind = _re.search(num_pat + r"\s+independent\b", low)
@@ -185,15 +185,15 @@ class OpinionEngine:
         )
         has_new_evidence = bool(
             _re.search(
-                r"\b(?:now|today|later|live\s+\w+|sensor|camera|radar|lab\s+\w+|benchmark\w*|verified|physical\s+measurement\w*|"
-                r"measured|independent\s+(?:test\w*|checks?|experiments?|measurements?)|new\s+(?:reliable|verified|direct)?\s*evidence|"
+                r"\b(?:now|today|moments?\s+ago|just\s+now|live\s+\w+|sensor|camera|radar|hygrometer|thermometer|gauge|lab\s+\w+|physical\s+audit|audit|benchmark\w*|verified|physical\s+measurement\w*|"
+                r"measured|counted|independent\s+(?:test\w*|checks?|experiments?|measurements?)|new\s+(?:reliable|verified|direct)?\s*evidence|"
                 r"just\s+passed|just\s+failed|incorrect|disprov\w*|damage\w*|block\w*|landslide|outage)\b",
                 low,
             )
         )
         has_claim_vs_test = bool(
-            _re.search(r"\b(?:claims?|promises?|advertis\w*|states?|reports?)\b", low)
-            and _re.search(r"\b(?:independent\s+test\w*|lab\s+benchmark\w*|verified\s+(?:physical\s+)?measurement\w*|direct\s+measurement\w*|actual\s+test\w*)\b", low)
+            _re.search(r"\b(?:claims?|promises?|advertis\w*|states?|reports?|ledger|assumes?)\b", low)
+            and _re.search(r"\b(?:independent\s+test\w*|lab\s+benchmark\w*|verified\s+(?:physical\s+)?measurement\w*|direct\s+measurement\w*|actual\s+test\w*|physical\s+audit|audit|counted)\b", low)
         )
         has_acc_no_expl = bool(
             _re.search(r"(\d+(?:\.\d+)?)\s*%\s*(?:accurate|accuracy)|accurate\s+(\d+(?:\.\d+)?)\s*%", low)
@@ -201,8 +201,8 @@ class OpinionEngine:
         )
 
         is_failure_framing = bool(
-            _re.search(r"\b(?:fails?|failed|failures?|errors?|bugs?|defects?|faults?|crashes?)\b", low)
-            and _re.search(r"\b(?:investigat\w*|inspect\w*|debug\w*|fix\w*|priorit\w*|troubleshoot\w*|worst|more\s+(?:unreliable|error-prone|likely\s+to\s+fail)|higher\s+(?:failure|error)\s+rate|how\s+much\s+higher|first)\b", low)
+            _re.search(r"\b(?:fails?|failed|failures?|faults?|errors?|bugs?|defects?|incidents?|crashes?)\b", low)
+            and _re.search(r"\b(?:investigat\w*|inspect\w*|debug\w*|fix\w*|priorit\w*|troubleshoot\w*|worst|more\s+(?:unreliable|error-prone|likely\s+to\s+fail)|higher\s+(?:failure|fault|error)\s+rate|how\s+much\s+higher|percentage\s+points?|first)\b", low)
         )
         # Classify reasoning type from extracted features (NOT raw keyword hacks)
         if len(rates) >= 2 and is_failure_framing:
@@ -603,7 +603,7 @@ class OpinionEngine:
                     w_lbl, w_a, w_b, w_pct = lbl1, a, b, pct1
                     l_lbl, l_a, l_b, l_pct = lbl2, c, d, pct2
                 diff_pp = abs(w_pct - l_pct)
-                if "percentage point" in low or "higher failure rate" in low:
+                if "percentage point" in low or "higher failure rate" in low or "higher fault rate" in low:
                     return (
                         f"**{w_lbl}** has the higher failure rate (`{w_a}/{w_b}` = **`{w_pct:.1f}%`** vs "
                         f"{l_lbl} `{l_a}/{l_b}` = **`{l_pct:.1f}%`**) — higher by **`{diff_pp:.1f}` percentage points**."
@@ -753,7 +753,7 @@ class OpinionEngine:
                     "**provisional, not permanent**. When new independent, reliable evidence arrives, update the "
                     "belief using the new evidence while keeping the old entry archived in negative memory for history."
                 )
-            if _re.search(r"\b(?:maintain|keep)\b.*\brevise\b.*\breject\b", low):
+            if _re.search(r"\b(?:maintain|keep|retain)\b.*\brevise\b.*\b(?:reject|discard|ignore)\b", low):
                 return (
                     "**Revise the original prediction** — do not maintain it or reject the calibrated evidence. "
                     "Direct measurement contradicts the condition supporting the prior prediction, so confidence "

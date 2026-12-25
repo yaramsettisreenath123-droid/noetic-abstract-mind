@@ -410,7 +410,7 @@ class RelationalLogicEngine:
                 instance_map[name] = cat
         neg_prop_map: Dict[str, str] = {}
         for m in re.finditer(
-            rf"\b(?:every|all|each|any)\s+({_np})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?|conducts?)\s+[a-z][a-z0-9 _-]{{1,30}})",
+            rf"\b(?:every|all|each|any)\s+([A-Za-z][A-Za-z0-9_-]{{1,30}})\s+((?:can|has|have|needs?|requires?|uses?|contains?|produces?|conducts?|relies?\s+on|depends?\s+on)\s+[a-z][a-z0-9 _-]{{1,30}})",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -654,7 +654,7 @@ class RelationalLogicEngine:
                     ),
                 }
         m_what_follows = re.search(
-            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|conclusion\s+can\s+be\s+(?:logically\s+)?(?:established|drawn|inferred))\?",
+            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|(?:conclusion\s+can\s+be\s+(?:logically\s+|deductively\s+)?(?:established|drawn|inferred)|can\s+(?:you|we|one)\s+(?:deductively\s+|logically\s+)?(?:conclude|infer|deduce|establish)(?:\s+about\s+it)?))\?",
             raw,
             flags=re.IGNORECASE,
         )
@@ -1262,10 +1262,10 @@ class RelationalLogicEngine:
                 ),
             }
 
-        # 7b. Inductive Generalization vs Deductive Proof ("worked correctly in N consecutive experiments ... proves ... never fail")
+        # 7b. Inductive Generalization vs Deductive Proof ("worked cleanly across N straight/consecutive checks/trials ... proves/guarantees ... never fail/malfunction")
         if (
-            re.search(r"\b(?:consecutive|repeated|past|prior)\s+(?:experiments?|trials?|tests?|runs?|observations?)\b", low)
-            and re.search(r"\bproves?\b.*\b(?:never\s+fail|can\s+never|cannot\s+fail|always\s+work|impossible\s+to\s+fail)\b", low)
+            re.search(r"\b(?:consecutive|straight|repeated|successive|prior|past)\s+(?:experiments?|trials?|tests?|checks?|runs?|observations?|inspections?)\b", low)
+            and re.search(r"\b(?:proves?|guarantees?|establishes?)\b.*\b(?:never\s+(?:fail|malfunction|break|err)|can\s+never|cannot\s+(?:fail|malfunction)|always\s+work|impossible\s+to\s+(?:fail|malfunction))\b", low)
         ):
             self.solved_count += 1
             return {
@@ -1277,9 +1277,9 @@ class RelationalLogicEngine:
                 ),
             }
 
-        # 7c. Conditional Sufficiency vs Necessity ("whenever P, Q ... Q without P ... contradict")
+        # 7c. Conditional Sufficiency vs Necessity ("whenever P, Q ... Q without P / even though P has no... ... contradict/refute")
         m_cond_suf = re.search(
-            r"\bwhenever\s+([^,.]+?)\s*,\s*([^.!?\n]+?)[.!?\s]+.*?\bwithout\s+([^.!?\n]+?)\b.*?\b(?:contradict|violate|refute|disprove)\b",
+            r"\bwhenever\s+([^,.]+?)\s*,\s*([^.!?\n]+?)[.!?\s]+.*?\b(?:without|even\s+though\s+[^.?]*\b(?:no|not|never|doesn'?t|didn'?t))\b.*?\b(?:contradict|violate|refute|disprove)\b",
             low,
         )
         if m_cond_suf:
@@ -1293,10 +1293,10 @@ class RelationalLogicEngine:
                 ),
             }
 
-        # 7d. Goal Planning under Missing Critical Prerequisite ("destination/target is unknown ... choose ..., ask for missing information, or execute a partial plan")
+        # 7d. Goal Planning under Missing Critical Prerequisite ("destination/drop-off site is unspecified/unknown ... ask for / request missing ...")
         if (
-            re.search(r"\b(?:destination|target|goal|address|recipient|endpoint|location)\s+(?:is\s+)?(?:unknown|missing|unspecified|unclear)\b", low)
-            and re.search(r"\bask\s+for\s+missing\s+information\b", low)
+            re.search(r"\b(?:destination|target|drop[- ]off\s+(?:site|point|location)|goal|address|recipient|endpoint|location)\s+(?:is\s+)?(?:unknown|missing|unspecified|unclear)\b", low)
+            and re.search(r"\b(?:ask\s+for|request(?:\s+the)?)\s+(?:the\s+)?missing\b", low)
         ):
             self.solved_count += 1
             return {

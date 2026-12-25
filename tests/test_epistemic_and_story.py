@@ -3685,6 +3685,52 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             "Should it pick a target, ask for missing information, or execute a partial plan? Explain."
         )
         self.assertIn("ask for the missing information", r15.lower())
+
+        # Fresh unseen-syntax second paraphrase checks (zero keyword assumptions)
+        self.assertIn("85 gallons", m.converse(
+            "A storage basin starts with 180 gallons of fuel. A third leaks out. Half of what is left gets pumped to an auxiliary tank. "
+            "After that, 25 gallons are poured in. How much fuel remains in the basin?"
+        ).lower())
+        self.assertIn("prep → build → verify → release", m.converse(
+            "Four stages need sequencing: Prep, Build, Verify, Release. Build is blocked until Prep finishes. "
+            "Release cannot proceed unless Verify passes. Verify depends on Build completing first. What is the valid execution order?"
+        ).lower())
+        self.assertIn("60 widgets", m.converse(
+            "An assembly line outputs 30 widgets every 10 minutes. After running for an hour, its output speed drops by 20%. "
+            "How many widgets will it produce over the next 25 minutes?"
+        ).lower())
+        u10 = m.converse(
+            "An autonomous cart plans to park in Bay 9 tomorrow. Today, it parks in Bay 4. A stale dashboard entry claims the cart is already in Bay 9. "
+            "Where is the cart right now, and how should the stale entry be handled?"
+        ).lower()
+        self.assertIn("bay 4", u10)
+        self.assertIn("bay 9", u10)
+        self.assertIn("correct / supersede the incorrect record", u10)
+        u11 = m.converse(
+            "Tracker North recorded 12 faults over 200 cycles. Tracker South recorded 15 faults over 100 cycles. "
+            "Which tracker has the higher fault rate, and by how many percentage points?"
+        )
+        self.assertIn("Tracker South", u11)
+        self.assertIn("9.0", u11)
+        self.assertIn("relies on lift", m.converse(
+            "Every Kestrel is a Glider, and every Glider relies on lift. If you encounter a brand-new Kestrel with no other data, "
+            "what can you deductively conclude about it?"
+        ).lower())
+        u13 = m.converse(
+            "A clinic holds 150 vials in Fridge A. One-third move to Fridge B. Half of Fridge A's remaining vials transfer to Fridge C. "
+            "A proposed move of 20 more vials from A to C is called off. How many vials sit in each fridge?"
+        ).lower()
+        self.assertIn("fridge a**: 50 vials", u13)
+        self.assertIn("fridge b**: 50 vials", u13)
+        self.assertIn("fridge c**: 50 vials", u13)
+        self.assertIn("revise the original prediction", m.converse(
+            "A weather system predicts frost because overnight humidity is climbing. Yet a newly calibrated hygrometer measures falling dry air. "
+            "Should it keep the frost prediction, revise it, or discard the calibrated sensor? Explain."
+        ).lower())
+        self.assertIn("ask for the missing information", m.converse(
+            "A shuttle must dispatch cargo, though the drop-off site is unspecified. It knows pickup coordinates, fuel range, and curfew. "
+            "Should it invent a site, request the missing destination, or launch anyway? Explain."
+        ).lower())
         self.assertEqual(m.core_bypass_blocks, [])
 
 

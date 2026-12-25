@@ -107,14 +107,14 @@ class AdvancedMathEngine:
         """Solve proportional production/flow rate problems with a speed/rate decrease or increase."""
         low_n = self._normalize_number_words(low)
         m_rate = re.search(
-            r"\b(?:produces?|makes?|processes?|generates?|builds?|prints?|delivers?)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+"
+            r"\b(?:produces?|outputs?|makes?|processes?|generates?|builds?|assembles?|prints?|delivers?)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+"
             r"(?:every|per|in)\s+(\d+(?:\.\d+)?)\s+(seconds?|minutes?|mins?|hours?|hrs?)\b",
             low_n,
         )
         m_chg = re.search(
-            r"\b(?:speed|rate|output|production(?:\s+rate|\s+speed)?)\s+"
+            r"\b(?:(?:output|production|operating|running|work)\s+)?(?:speed|rate|output)\s+"
             r"(decreases?|drops?|falls?|reduces?|slows?|increases?|rises?|grows?)\s+by\s+"
-            r"(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?/\d+(?:\.\d+)?)\b",
+            r"(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?/\d+(?:\.\d+)?)(?=\s|[.,;!?]|$)",
             low,
         )
         m_dur = re.search(
@@ -351,10 +351,10 @@ class AdvancedMathEngine:
             r"divid(?:e|es|ed)\s+by\s+(?P<dfac>\d+(?:\.\d+)?))\b"
         )
         _subj_pat = (
-            r"(?P<sfrac>one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half)"
-            r"(?:\s+of\s+(?:the\s+)?(?:remaining|remainder|current)?(?:\s+(?:water|contents|liquid|stock|total|samples?|amount|volume|supply|it|[a-z]+))?)?"
-            r"(?:\s+(?:is|are|was|were))?\s+(?P<spverb>drains?\s+away|drained|transferred|moved|removed|spent|consumed|used|lost|added|gained|received|poured|released)"
-            r"|\b(?P<sqty>\d+(?:\.\d+)?%?)\s+(?:more\s+|additional\s+)?(?:[a-z]+\s+){0,2}?(?:is|are|was|were)\s+(?P<sqverb>added|received|gained|deposited|removed|transferred|drained|lost|used|spent|deducted)\b"
+            r"(?P<sfrac>one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)"
+            r"(?:\s+of\s+(?:what\s+(?:is\s+left|remains)|(?:the\s+)?(?:remaining|remainder|current)?(?:\s+(?:water|contents|liquid|fuel|stock|total|samples?|amount|volume|supply|it|[a-z]+))?))?"
+            r"(?:\s+(?:is|are|was|were|gets?))?\s+(?P<spverb>drains?\s+away|drained|leaks?\s+out|leaked\s+out|leaked|pumped|transferred|moved|removed|spent|consumed|used|lost|added|gained|received|poured\s+out|poured\s+in|poured|released)"
+            r"|\b(?P<sqty>\d+(?:\.\d+)?%?)\s+(?:more\s+|additional\s+)?(?:[a-z]+\s+){0,2}?(?:is|are|was|were)\s+(?P<sqverb>poured\s+in|added|received|gained|deposited|poured\s+out|removed|transferred|drained|pumped|lost|used|spent|deducted)\b"
         )
         combined_re = re.compile(f"{_scale_pat}|{_subj_pat}|{_delta_pat}", re.IGNORECASE)
         allowed_nouns = {
@@ -368,7 +368,7 @@ class AdvancedMathEngine:
                 frac_k = re.sub(r"\s+", " ", op.group("sfrac").strip().lower())
                 amount = value * words[frac_k]
                 sv = (op.group("spverb") or "").lower()
-                if sv.startswith(("add", "gain", "receiv")):
+                if sv.startswith(("add", "gain", "receiv")) or sv == "poured in":
                     value += amount
                 else:
                     value -= amount
@@ -378,7 +378,7 @@ class AdvancedMathEngine:
                 sq_clean = op.group("sqty").strip()
                 amount = (value * Fraction(sq_clean.rstrip("%")) / Fraction(100)) if sq_clean.endswith("%") else Fraction(sq_clean)
                 sqv = (op.group("sqverb") or "").lower()
-                if sqv.startswith(("add", "receiv", "gain", "deposit")):
+                if sqv.startswith(("add", "receiv", "gain", "deposit")) or sqv == "poured in":
                     value += amount
                 else:
                     value -= amount

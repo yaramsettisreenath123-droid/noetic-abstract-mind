@@ -627,7 +627,7 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
-        # Multi-container conservative transfer solver ("stores N units in Chamber A. One-third are transferred to Chamber B. Half of the remaining ... in Chamber A are moved to Chamber C. Planned transfer ... is canceled. How many ... in each chamber?")
+        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A. One-third transfer to Chamber B...")
         if (
             len(raw_sents) >= 2
             and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
@@ -635,7 +635,7 @@ class StateTransitionEngine:
         ):
             _c_type = re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower()).group(1)
             _c_init = re.search(
-                rf"\bstores?\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                rf"\b(?:stores?|holds?|contains?|keeps?|has)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
                 raw,
                 re.IGNORECASE,
             )
@@ -651,13 +651,13 @@ class StateTransitionEngine:
                 _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
                 for _cs in raw_sents[1:-1]:
                     _csl = _cs.lower()
-                    if re.search(r"\b(?:cancell?ed|did\s+not|didn'?t|failed\s+to|planned\s+transfer\s+of\b.*\bcancell?ed)\b", _csl):
+                    if re.search(r"\b(?:cancell?ed|called\s+off|aborted|scrapped|withdrawn|did\s+not|didn'?t|failed\s+to)\b", _csl):
                         _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
                         continue
                     _m_tr_c = re.search(
                         rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
-                        rf".*?(?:\bin\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b|\bfrom\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b)?"
-                        rf".*?\b(?:transferred|moved|sent|shifted)\s+to\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                        rf".*?(?:\b(?:in|of|from)\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)(?:'s)?\b|\bfrom\s+([A-Za-z0-9_-]+)\b)?"
+                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+to\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
                         _csl,
                         re.IGNORECASE,
                     )
@@ -1781,7 +1781,7 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
-        # Multi-container conservative transfer solver ("stores N units in Chamber A. One-third are transferred to Chamber B. Half of the remaining ... in Chamber A are moved to Chamber C. Planned transfer ... is canceled. How many ... in each chamber?")
+        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A. One-third transfer to Chamber B...")
         if (
             len(raw_sents) >= 2
             and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
@@ -1789,7 +1789,7 @@ class StateTransitionEngine:
         ):
             _c_type = re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower()).group(1)
             _c_init = re.search(
-                rf"\bstores?\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                rf"\b(?:stores?|holds?|contains?|keeps?|has)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
                 raw,
                 re.IGNORECASE,
             )
@@ -1805,13 +1805,13 @@ class StateTransitionEngine:
                 _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
                 for _cs in raw_sents[1:-1]:
                     _csl = _cs.lower()
-                    if re.search(r"\b(?:cancell?ed|did\s+not|didn'?t|failed\s+to|planned\s+transfer\s+of\b.*\bcancell?ed)\b", _csl):
+                    if re.search(r"\b(?:cancell?ed|called\s+off|aborted|scrapped|withdrawn|did\s+not|didn'?t|failed\s+to)\b", _csl):
                         _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
                         continue
                     _m_tr_c = re.search(
                         rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
-                        rf".*?(?:\bin\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b|\bfrom\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b)?"
-                        rf".*?\b(?:transferred|moved|sent|shifted)\s+to\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                        rf".*?(?:\b(?:in|of|from)\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)(?:'s)?\b|\bfrom\s+([A-Za-z0-9_-]+)\b)?"
+                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+to\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
                         _csl,
                         re.IGNORECASE,
                     )
@@ -1989,6 +1989,13 @@ class StateTransitionEngine:
                 step_idx += 1
                 events.append({"type": "UNCERTAIN_FUTURE", "text": sent.rstrip(".!")})
                 trace.append(f"Event{step_idx}: UNCERTAIN_FUTURE({sent.rstrip('.!')}) -> current state unchanged")
+                continue
+
+            # Erroneous/stale record guard: never overwrite actual world state with a claimed stale/incorrect record
+            if re.search(r"\b(?:stale|incorrect(?:ly)?|erroneous|outdated|false)\b.*\b(?:record|entry|log|claim|report)\b", s_low):
+                step_idx += 1
+                events.append({"type": "ERRONEOUS_RECORD", "text": sent.rstrip(".!")})
+                trace.append(f"Event{step_idx}: ERRONEOUS_RECORD({sent.rstrip('.!')}) -> current state unchanged")
                 continue
 
             # Explicit Belief / Observation notation
@@ -2317,6 +2324,37 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: MOVE(object={obj}, from={prev}, to={loc}) -> State{step_idx}: {_snap_state()}")
                 continue
 
+            # INTRANSITIVE MOVE / PLAN ("An autonomous cart plans to park in Bay 9 tomorrow. Today, it parks in Bay 4.")
+            m_imv = re.search(
+                rf"\b(?:(?:the|an?|this|that)\s+(?:[a-z]+\s+)?)?([A-Za-z][a-z0-9_-]+)\s+"
+                r"(?:(?:plans?|scheduled|intends?|going)\s+to\s+)?(?:parks?|parked|docks?|docked|lands?|landed|moves?|moved)\s+"
+                r"(?:to|in|into|at|on)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_imv:
+                im_subj = m_imv.group(1).lower()
+                if im_subj in ("it", "he", "she", "they") and last_moved_obj:
+                    im_subj = last_moved_obj
+                elif im_subj in ("it", "he", "she", "they") and last_agent:
+                    im_subj = last_agent
+                im_loc = m_imv.group(2).lower()
+                if im_subj not in ("it", "he", "she", "they"):
+                    last_moved_obj = im_subj
+                    prev = locations.get(im_subj)
+                    if re.search(r"\b(?:plans?|planning|intends?|going\s+to|will|if|tomorrow)\b", s_low):
+                        projected_locations[im_subj] = im_loc
+                        step_idx += 1
+                        events.append({"type": "FUTURE_SIM_MOVE", "object": im_subj, "from": prev, "to": im_loc})
+                    else:
+                        locations[im_subj] = im_loc
+                        hist = location_history.setdefault(im_subj, [])
+                        if not hist or hist[-1] != im_loc:
+                            hist.append(im_loc)
+                        step_idx += 1
+                        events.append({"type": "MOVE", "object": im_subj, "from": prev, "to": im_loc})
+                    continue
+
             # Priority 2: Semantic-frame fallback — connect canonical spaCy+WordNet
             # event frames directly to ValueState / LocationState transitions when
             # no exact regex rule matched an unfamiliar verb or passive wording.
@@ -2570,10 +2608,10 @@ class StateTransitionEngine:
                 loc_ans = " ".join(loc_parts)
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
-                # Check for an erroneous/stale record alongside a location question ("incorrectly records/logs/claims ...")
+                # Check for an erroneous/stale record alongside a location question ("incorrectly records/logs/claims ..." or "stale ... entry claims ...")
                 if (
-                    re.search(r"\bincorrectly\s+(?:records?|logs?|claims?|states?|marks?|reports?)\b", q_low)
-                    and re.search(r"\bwhat\s+should\s+happen\s+to\s+the\s+(?:incorrect|wrong|erroneous|stale)\s+(?:record|entry|log|claim)\b", q_low)
+                    re.search(r"\b(?:incorrectly\s+(?:records?|logs?|claims?|states?|marks?|reports?)|(?:stale|erroneous|outdated)\s+(?:[a-z]+\s+){0,2}?(?:record|entry|log|claim)\s+(?:claims?|states?|says?|shows?|records?))\b", q_low)
+                    and re.search(r"\b(?:what\s+should\s+happen\s+to|how\s+should)\b.*\b(?:incorrect|wrong|erroneous|stale)\s+(?:record|entry|log|claim)\b", q_low)
                 ):
                     belief_ans = (
                         f"**Correct / supersede the incorrect record** — flag the erroneous entry as stale/invalid "

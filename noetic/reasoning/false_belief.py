@@ -727,6 +727,13 @@ def solve_false_belief(text: str, mind: Any = None) -> Optional[str]:
     ruled_out_locs = sit.ruled_out
     initial_belief_note = sit.initial_belief
     ev_last_obj = sit.last_object
+    # Defer to StateTransitionEngine when a planned future action ("tomorrow" / "plans to") co-occurs
+    # with a present action and an explicit stale/erroneous record-correction question.
+    if (
+        re.search(r"\b(?:plans?\s+to|scheduled\s+to|tomorrow)\b", clean, re.IGNORECASE)
+        and re.search(r"\b(?:stale|incorrect(?:ly)?|erroneous|wrong)\b.*\b(?:record|entry|log|claim)\b", clean, re.IGNORECASE)
+    ):
+        return None
 
     last_q_pre = re.split(r"(?<=[.!?])\s+|\n+", clean)[-1].lower()
     if sit.unparsed_claims and not src_claims and not ruled_out_locs and re.search(r"\bwhere\b", last_q_pre):
