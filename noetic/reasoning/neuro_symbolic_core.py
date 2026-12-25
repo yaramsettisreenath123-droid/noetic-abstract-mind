@@ -535,22 +535,23 @@ class NeuroSymbolicHybridCore:
         # 2. Disjunctive syllogism ("Y <verb> whenever either A or B ...; Y is active, A is normal -> conclude?")
         m_disj = re.search(
             r"\b(?:an?\s+|the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+(?:activates?|triggers?|fires?|sounds?|opens?|trips?|runs?|starts?|alarms?|alerts?|switches?\s+on|turns?\s+on|lights?\s+up|fails?|[a-z]{3,16}s)\s+"
-            r"(?:whenever|if)\s+either\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+or\s+(?:the\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+"
-            r"(?:detects?|reports?|triggers?|senses?|signals?|indicates?|fails?)",
+            r"(?:whenever|if)\s+either\s+(?:(?:the|a|an|its|his|her|their)\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+or\s+(?:(?:the|a|an|its|his|her|their)\s+)?([a-z][a-z0-9 _-]{2,35}?)\s+"
+            r"(?:is\s+|are\s+|detects?|reports?|triggers?|senses?|signals?|indicates?|fails?)",
             low,
         )
-        if m_disj and re.search(r"\bwhat\s+can\s+you\s+conclude\b", low):
-            y_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(1).strip())
-            a_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(2).strip())
-            b_lbl = re.sub(r"^(?:the|a|an)\s+", "", m_disj.group(3).strip())
+        if m_disj and re.search(r"\b(?:what\s+(?:can\s+you\s+conclude|follows)|what\s+concludes)\b", low):
+            y_lbl = re.sub(r"^(?:.*?\bthat\s+)?(?:the|a|an|its)\s+", "", m_disj.group(1).strip())
+            a_lbl = re.sub(r"^(?:the|a|an|its)\s+", "", m_disj.group(2).strip())
+            b_lbl = re.sub(r"^(?:the|a|an|its)\s+", "", m_disj.group(3).strip())
             if "sensor" in b_lbl and "sensor" not in a_lbl:
                 a_lbl = f"{a_lbl} sensor"
             elif "sensor" in a_lbl and "sensor" not in b_lbl:
                 b_lbl = f"{b_lbl} sensor"
             y_head = y_lbl.split()[-1]
-            y_active = bool(re.search(rf"\b(?:{re.escape(y_lbl)}|{re.escape(y_head)})\s+is\s+(?:active|on|triggered|activated)\b", low))
-            a_norm = bool(re.search(rf"\b{re.escape(a_lbl.split()[0])}[^.;]{{0,25}}\b(?:normal|safe|ok|inactive|negative|false)\b", low))
-            b_norm = bool(re.search(rf"\b{re.escape(b_lbl.split()[0])}[^.;]{{0,25}}\b(?:normal|safe|ok|inactive|negative|false)\b", low))
+            y_active = bool(re.search(rf"\b(?:{re.escape(y_lbl)}|{re.escape(y_head)})\s+is\s+(?:active|on|triggered|activated|stopped|halted|tripped|open)\b", low))
+            _neg_cues = r"(?:normal|safe|ok|inactive|negative|false|charged|not\s+empty|full|working|good|off|disengaged|clear)"
+            a_norm = bool(re.search(rf"\b{re.escape(a_lbl.split()[0])}[^.;]{{0,30}}\b{_neg_cues}\b", low))
+            b_norm = bool(re.search(rf"\b{re.escape(b_lbl.split()[0])}[^.;]{{0,30}}\b{_neg_cues}\b", low))
             if y_active and (a_norm != b_norm):
                 zY, zA, zB = z3.Bool("Y"), z3.Bool("A"), z3.Bool("B")
                 sol = z3.Solver()
@@ -566,9 +567,9 @@ class NeuroSymbolicHybridCore:
                 sol.add(z3.Not(target_var))
                 if sol.check() == z3.unsat:
                     return (
-                        f"**The {culprit} detected danger.** Since the {y_lbl} triggers when either condition holds "
-                        f"(`{y_lbl} ↔ A ∨ B`), the {y_lbl} is active, and the {normal_one} reports normal (`¬A`) while working correctly, "
-                        f"disjunctive syllogism proves `B` holds (Z3 verified: `(Y ↔ A∨B) ∧ Y ∧ ¬A ∧ ¬B` is UNSAT)."
+                        f"**The {culprit} caused/triggered it.** Since `{y_lbl}` triggers when either `{a_lbl}` or `{b_lbl}` holds "
+                        f"(`{y_lbl} ↔ A ∨ B`), `{y_lbl}` occurred, and `{normal_one}` is ruled out (`¬A`), "
+                        f"disjunctive syllogism proves `{culprit}` holds (Z3 verified: `(Y ↔ A∨B) ∧ Y ∧ ¬A ∧ ¬B` is UNSAT)."
                     )
 
         # 3. Multiple sufficient causes ambiguity ("can happen because of either A or B. Can you determine the exact cause?")
@@ -607,6 +608,88 @@ class NeuroSymbolicHybridCore:
                     f"another failure or trigger could make `{cons_lbl}` true while `{ant_lbl}` did not occur "
                     f"(Z3 verified: `(P → Q) ∧ Q ∧ ¬P` is SAT)."
                 )
+
+        # 4b. Affirming the consequent in "If P, then Q" / "every P is Q, some non-P is Q" -> Q observed -> conclude P?
+        m_if_q = re.search(
+            r'(?:^|["\s])if\s+([^,.;"]{3,50}?),\s*(?:then\s+)?(?:(?:i|we|you|he|she|they)\s+will\s+|it\s+will\s+)?([^."!?\n]{3,50})',
+            low,
+        )
+        if m_if_q and re.search(r"\b(?:does\s+this\s+(?:establish|prove)|can\s+(?:the\s+)?[a-z\s]{0,45}be\s+inferred|must\s+(?:this|it)\s+mean)\b", low):
+            p_raw, q_raw = m_if_q.group(1).strip(), m_if_q.group(2).strip()
+            p_toks = {w[:5] for w in re.findall(r"[a-z]{3,}", p_raw) if w not in {"finish", "finished"}}
+            q_toks = {w[:5] for w in re.findall(r"[a-z]{3,}", q_raw) if w not in {"the", "will", "perform", "another", "watch"}}
+            # Exclude premise sentence itself when checking whether Q was observed in the body
+            body_after = low[m_if_q.end():]
+            if q_toks and any(t in body_after for t in q_toks):
+                zP, zQ = z3.Bool("Antecedent"), z3.Bool("Consequent")
+                sol = z3.Solver()
+                sol.add(z3.Implies(zP, zQ), zQ, z3.Not(zP))
+                if sol.check() == z3.sat:
+                    return (
+                        f"**No — this does not establish `{p_raw}`** (affirming the consequent fallacy). "
+                        f"The rule only states `{p_raw} → {q_raw}`; seeing `{q_raw}` does not rule out other causes "
+                        f"(Z3 verified: `(P → Q) ∧ Q ∧ ¬P` is SAT)."
+                    )
+
+        m_every_some = re.search(
+            r"\bevery\s+([a-z][a-z0-9_-]{2,25})\s+(?:[a-z]+\s+)?(?:is|are)\s+([a-z-]+)[^.?!]*?\bsome\s+(?:non[- ]?\1|other)\s+(?:[a-z]+\s+)?(?:is|are)\s+(?:also\s+)?\2\b",
+            low,
+        )
+        if m_every_some and re.search(r"\b(?:what\s+can\s+be\s+concluded|conclude)\b", low):
+            ant_c, cons_c = m_every_some.group(1).strip(), m_every_some.group(2).strip()
+            zP, zQ = z3.Bool("Ant"), z3.Bool("Cons")
+            sol = z3.Solver()
+            sol.add(z3.Implies(zP, zQ), zQ, z3.Not(zP))
+            if sol.check() == z3.sat:
+                return (
+                    f"**Insufficient Reasoning Evidence (Uncertain whether it is `{ant_c}`):** "
+                    f"Every `{ant_c}` item is `{cons_c}`, **but non-`{ant_c}` items can also be `{cons_c}`**, "
+                    f"so being `{cons_c}` does not entail `{ant_c}` (affirming the consequent; `(P → Q) ∧ Q ∧ ¬P` is SAT in Z3)."
+                )
+
+        # 4c. Subset/superset or existential middle-term underdetermination (Z3 countermodel)
+        # e.g. "Every A ... Y, some Y are not Z -> at least one A missing from Z?" OR "Every in A knows P; some in B knows Q; in both A and B -> knows Q?"
+        if (
+            re.search(r"\b(?:every|all)\b", low)
+            and re.search(r"\bsome\b", low)
+            and re.search(r"\b(?:can\s+we\s+conclude|conclude\s+that|does\s+this\s+prove)\b", low)
+        ):
+            # Case i: Universal subset X <= Y and partial exclusion (some Y not in Z) asking if X missing from Z
+            if re.search(r"\bsome\b[^.?!]{1,60}\b(?:not|never|outside|missing)\b", low) and re.search(r"\b(?:at\s+least\s+one|some)\b[^?]{1,50}\b(?:missing|not)\b", low):
+                Ent = z3.DeclareSort("Ent")
+                X = z3.Function("X", Ent, z3.BoolSort())
+                Y = z3.Function("Y", Ent, z3.BoolSort())
+                Z = z3.Function("Z", Ent, z3.BoolSort())
+                x = z3.Const("x", Ent)
+                y0, x0 = z3.Const("y0", Ent), z3.Const("x0", Ent)
+                sol = z3.Solver()
+                # Countermodel: X subset of Y, Y not subset of Z (y0 in Y \ Z), AND ALL X are inside Z
+                sol.add(
+                    z3.ForAll([x], z3.Implies(X(x), Y(x))),
+                    X(x0), Y(y0), z3.Not(Z(y0)),
+                    z3.ForAll([x], z3.Implies(X(x), Z(x))),
+                )
+                if sol.check() == z3.sat:
+                    return (
+                        "**No — we cannot conclude that any member of the subset is missing from Z** "
+                        "(Insufficient Reasoning Evidence — Z3 countermodel exists: every element of `X` can lie inside `Y ∩ Z` "
+                        "while the excluded `some Y not in Z` elements lie strictly outside `X`)."
+                    )
+            # Case ii: Intersection member ("belongs to both A and B") with only existential predicate on B ("Some ... B know Q")
+            if re.search(r"\bboth\b", low):
+                Ent = z3.DeclareSort("Ent")
+                A = z3.Function("A", Ent, z3.BoolSort())
+                B = z3.Function("B", Ent, z3.BoolSort())
+                Q = z3.Function("Q", Ent, z3.BoolSort())
+                e_both, e_q = z3.Const("e_both", Ent), z3.Const("e_q", Ent)
+                sol = z3.Solver()
+                sol.add(B(e_q), Q(e_q), A(e_both), B(e_both), z3.Not(Q(e_both)))
+                if sol.check() == z3.sat:
+                    return (
+                        "**No — we cannot conclude the shared member has that property.** "
+                        "The rule only says *some* (not *every*) member of the second group has it; "
+                        "belonging to both groups leaves it undetermined without a universal rule (Z3 countermodel SAT)."
+                    )
 
         # 5. Conjunctive necessary prerequisites with missing/unknown condition ("requires conditions A and B. A is satisfied, B is unknown")
         m_req_and = re.search(

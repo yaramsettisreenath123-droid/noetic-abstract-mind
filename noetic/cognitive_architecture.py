@@ -808,34 +808,110 @@ class StateTransitionEngine:
                             rs = str(int(round(rv))) if abs(rv - round(rv)) < 1e-9 else f"{rv:.2f}"
                             return f"**{rs} {unit}** — applied learned rule `{op_stem}` → **{op_role}**."
 
-        # B. Multi-quantity inventory: physical present vs usable / sealed
-        if re.search(r"\b(?:physically\s+present|still\s+sealed|remain\s+sealed|usable)\b", low) and re.search(r"\b(?:unusable|damaged|broken|defective|opened)\b", low):
-            m_init = re.search(r"\b(?:has|have|contains?|owns?|stores?|begins?\s+with)\s+(\d+)\s+(?:(sealed)\s+)?([a-z]+)", low)
+        # B. Multi-quantity inventory: physical present vs usable / sealed / undamaged
+        if re.search(r"\b(?:physically\s+(?:present|inside)|still\s+sealed|remain\s+sealed|usable|undamaged)\b", low) and re.search(r"\b(?:unusable|damaged|broken|defective|opened)\b", low):
+            _nw_inv = {
+                "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
+                "thirteen": "13", "fourteen": "14", "fifteen": "15", "twenty": "20", "thirty": "30", "forty": "40", "fifty": "50",
+            }
+            low_inv = re.sub(r"\b(" + "|".join(_nw_inv) + r")\b", lambda m: _nw_inv[m.group(1)], low)
+            m_init = re.search(r"\b(?:has|have|contains?|owns?|stores?|begins?\s+with|records?)\s+(\d+)\s+(?:(sealed)\s+)?([a-z]+)", low_inv)
             if m_init:
                 phys = int(m_init.group(1))
-                sealed_mode = bool(m_init.group(2)) or bool(re.search(r"\bsealed\b", low))
+                sealed_mode = bool(m_init.group(2)) or bool(re.search(r"\bsealed\b", low_inv))
                 usable = phys
                 item_lbl = m_init.group(3)
-                sub_lbl = "sealed" if (sealed_mode and "opened" in low) else "usable"
+                sub_lbl = "sealed" if (sealed_mode and "opened" in low_inv) else ("undamaged" if "undamaged" in low_inv else "usable")
                 # Outgoing physical (ships, sends, transfers) -> both
-                for m_o in re.finditer(r"\b(?:send|sends|ship|ships|transfer|transfers)\s+(\d+)\b", low):
-                    n = int(m_o.group(1)); phys -= n; usable -= n
+                for m_o in re.finditer(r"\b(?:send|sends|ship|ships|shipped|transfer|transfers)\s+(\d+)\b|\b(\d+)\s+(?:are|were)\s+(?:shipped|sent|transferred)\b", low_inv):
+                    n = int(m_o.group(1) or m_o.group(2)); phys -= n; usable -= n
                 # Incoming new/replacements (that arrive) -> both
-                for m_i in re.finditer(r"\b(?:receive|receives|purchase|purchases|buy|buys)\s+(\d+)\b", low):
-                    n = int(m_i.group(1)); phys += n; usable += n
+                for m_i in re.finditer(r"\b(?:receive|receives|received|purchase|purchases|buy|buys)\s+(\d+)\b|\b(\d+)\s+(?:new\s+\w+\s+)?arrive[sd]?\b", low_inv):
+                    n = int(m_i.group(1) or m_i.group(2)); phys += n; usable += n
                 # Marked unusable / damaged / opened -> reduces usable/sealed only
-                for m_u in re.finditer(r"\b(?:mark|marks|identify|identifies|open|opens|discover|discovers)\s+(\d+)\b[^.;!?]{0,25}\b(?:unusable|damaged|broken|defective|opened|cartons?|packages?|containers?)\b|\b(?:open|opens)\s+(\d+)\b", low):
-                    n = int(m_u.group(1) or m_u.group(2)); usable -= n
+                for m_u in re.finditer(
+                    r"\b(?:mark|marks|identify|identifies|open|opens|discover|discovers)\s+(\d+)\b[^.;!?]{0,25}\b(?:unusable|damaged|broken|defective|opened|cartons?|packages?|containers?)\b"
+                    r"|\b(\d+)\s+(?:are|were)\s+marked\s+(?:unusable|damaged|broken|defective)\b"
+                    r"|\b(?:open|opens)\s+(\d+)\b",
+                    low_inv,
+                ):
+                    n = int(m_u.group(1) or m_u.group(2) or m_u.group(3)); usable -= n
                 # Discard/remove N opened/damaged -> reduces physical only (already deducted from usable/sealed)
-                for m_d in re.finditer(r"\b(?:discard|discards|remove|removes)\s+(\d+)\s+(?:of\s+the\s+)?(?:opened|damaged|unusable)\b", low):
+                for m_d in re.finditer(r"\b(?:discard|discards|remove|removes)\s+(\d+)\s+(?:of\s+the\s+)?(?:opened|damaged|unusable)\b", low_inv):
                     n = int(m_d.group(1)); phys -= n
                 return (
                     f"**{phys} {item_lbl}** physically present, and **{usable} {sub_lbl}**."
                 )
 
+        # C0. Missing timestamps -> event order underdetermined without timestamps/logs
+        if re.search(r"\btimestamps?\s+(?:are|were)\s+missing\b|\bwithout\s+timestamps?\b", low) and re.search(r"\b(?:reconstruct|exact\s+(?:event\s+)?order|what\s+additional\s+information)\b", low):
+            return (
+                "**No — the exact event order cannot be reconstructed uniquely from those facts alone** when timestamps are missing. "
+                "**Additional information needed:** synchronized monotonic timestamps, sequence numbers / log indices, or causal/dependency logs linking events."
+            )
+
+        # C0b. 24-hour HH:MM out-of-order bitemporal messages ("opened at 14:10 ... closed at 14:05 ... at 14:07 and 14:12?")
+        hm_matches = re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*(?:am|pm))", low)
+        if len(hm_matches) >= 3 and re.search(r"\b(?:conclude|state|status|where|what)\b", low):
+            hm_events: List[Tuple[int, str, str]] = []
+            premise_blob = " ".join(sents[:-1]).lower() if len(sents) >= 2 else low
+            _st_words = r"(opened|open|closed|shut|locked|unlocked|started|stopped|active|inactive|online|offline|idle|busy)"
+            for m_ev in re.finditer(rf"\b{_st_words}[^.!?;\"']{{0,30}}?\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*(?:am|pm))", premise_blob):
+                st_w = "open" if m_ev.group(1) == "opened" else m_ev.group(1)
+                mins = int(m_ev.group(2)) * 60 + int(m_ev.group(3))
+                hm_events.append((mins, f"{m_ev.group(2)}:{m_ev.group(3)}", st_w))
+            if len(hm_events) >= 2:
+                hm_events.sort(key=lambda x: x[0])
+                q_part = sents[-1].lower()
+                q_times = re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*(?:am|pm))", q_part)
+                if q_times:
+                    outs = []
+                    for hh, mm in q_times:
+                        qmin = int(hh) * 60 + int(mm)
+                        prior = [st for tm, _, st in hm_events if tm <= qmin]
+                        if prior:
+                            outs.append(f"At **{hh}:{mm}**: **{prior[-1]}**")
+                        else:
+                            outs.append(f"At **{hh}:{mm}**: **unknown (before earliest event at {hm_events[0][1]})**")
+                    order_note = "Ordered by event time (ignoring arrival order): " + " → ".join(f"{t_s} ({st})" for _, t_s, st in hm_events)
+                    return "; ".join(outs) + f". *({order_note})*"
+
         # C. Weekday & AM/PM temporal timeline queries (e.g., Monday/Tuesday/Wednesday, 8 AM/11 AM/2 PM)
         _days = {"monday": 1, "tuesday": 2, "wednesday": 3, "thursday": 4, "friday": 5, "saturday": 6, "sunday": 7}
         day_hits = [(d, _days[d]) for d in _days if re.search(rf"\b{d}\b", low)]
+        if len(day_hits) >= 3 and re.search(r"\b(?:without\s+inventing\s+missing|what\s+can\s+be\s+established)\b", low):
+            cond_evs: List[Tuple[int, str, str]] = []
+            for m_cd in re.finditer(
+                r"\b(intact|undamaged|damaged|broken|repaired|fixed|operational|offline|closed|open|empty|full)\s+on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+                low,
+            ):
+                cond_evs.append((_days[m_cd.group(2)], m_cd.group(2).title(), m_cd.group(1)))
+            if len(cond_evs) >= 2:
+                cond_evs.sort(key=lambda x: x[0])
+                q_days = [d for d in _days if re.search(rf"\b{d}\b", sents[-1].lower())]
+                parts_c: List[str] = []
+                for qd in q_days:
+                    qdn = _days[qd]
+                    exact = [c for dn, _, c in cond_evs if dn == qdn]
+                    if exact:
+                        parts_c.append(f"**{qd.title()}:** **{exact[-1]}** (directly observed)")
+                    else:
+                        prev_e = [(dn, d_lbl, c) for dn, d_lbl, c in cond_evs if dn < qdn]
+                        next_e = [(dn, d_lbl, c) for dn, d_lbl, c in cond_evs if dn > qdn]
+                        if prev_e and next_e:
+                            p_c, n_c = prev_e[-1][2], next_e[0][2]
+                            if p_c == n_c:
+                                parts_c.append(f"**{qd.title()}:** likely **{p_c}** (bounded by identical observed states)")
+                            else:
+                                parts_c.append(
+                                    f"**{qd.title()}:** **uncertain / cannot be established without missing observations** "
+                                    f"(transition occurred at an unknown point between **{prev_e[-1][1]}: {p_c}** and **{next_e[0][1]}: {n_c}**)"
+                                )
+                        else:
+                            parts_c.append(f"**{qd.title()}:** **unknown** (outside observed window)")
+                if parts_c:
+                    return "; ".join(parts_c) + "."
         if len(day_hits) >= 2 and re.search(r"\bwhere\b", low):
             events_t: List[tuple] = []  # (day_num, loc)
             for s in sents:

@@ -176,8 +176,8 @@ class SemanticFrameExtractor:
             or re.search(r"\b(?:reduce|cut|ban|stop)\s+[a-z0-9 _-]{2,40}?\s+to\s+(?:reduce|prevent|stop|lower)\s+", low)
             or ("causal explanation" in low and ("both increased" in low or "rise together" in low or "move together" in low or "correlated" in low))
             or (
-                any(k in low for k in ("correlated with", "associated with", "linked with", "linked to", "rise together", "move together"))
-                and any(k in low for k in ("cause", "responsible", "ban", "reduce", "cut", "should"))
+                any(k in low for k in ("correlated with", "associated with", "linked with", "linked to", "rise together", "move together", "increase together", "decrease together", "grow together", "vary together"))
+                and any(k in low for k in ("cause", "causing", "responsible", "ban", "reduce", "cut", "should", "alternative explanations"))
             )
         ):
             frame_type = "CORRELATION_CONFOUNDER"

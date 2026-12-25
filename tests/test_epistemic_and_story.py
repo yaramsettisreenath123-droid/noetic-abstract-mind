@@ -3044,6 +3044,94 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertLess(no_tmp_hits, base_hits)
         self.assertEqual(no_rag_hits, base_hits)
 
+    def test_24h_bitemporal_sparse_snapshots_expected_value_and_formal_fallacies(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. 24-hour out-of-order message stream
+        r_24h = m.converse(
+            'A monitor logs two alerts: "The valve closed at 16:20" and "The valve opened at 16:05." '
+            'The alerts arrive in reversed order. What should the monitor conclude about the valve at 16:10 and 16:25?'
+        )
+        self.assertIn("16:10", r_24h)
+        self.assertIn("open", r_24h.lower(), r_24h)
+        self.assertIn("16:25", r_24h)
+        self.assertIn("closed", r_24h.lower(), r_24h)
+
+        # 2. Sparse weekday observations without inventing missing gaps
+        r_gap = m.converse(
+            "An inspector notes that a roof was intact on Monday, broken on Wednesday, and repaired on Friday. "
+            "What can be established about its condition on Tuesday and Thursday without inventing missing observations?"
+        )
+        self.assertIn("uncertain", r_gap.lower(), r_gap)
+        self.assertIn("tuesday", r_gap.lower(), r_gap)
+        self.assertIn("thursday", r_gap.lower(), r_gap)
+
+        # 3. Missing timestamps cannot establish order
+        r_miss_t = m.converse(
+            "An audit log records three events: a port opened, a warning fired, and a stream dropped. "
+            "Their timestamps are missing. Can the system reconstruct the exact event order from these facts alone? What additional information would be needed?"
+        )
+        self.assertIn("no", r_miss_t.lower(), r_miss_t)
+        self.assertIn("timestamp", r_miss_t.lower(), r_miss_t)
+
+        # 4. Schedule arrival difference (new times/durations)
+        r_arr = m.converse(
+            "A ferry departs at 7:50 AM and travels for 80 minutes. Another ferry departs at 8:20 AM and travels for 65 minutes. "
+            "Which train arrives first, and by how many minutes?"
+        )
+        self.assertIn("15 minute", r_arr.lower(), r_arr)
+        self.assertIn("9:10 am", r_arr.lower(), r_arr)
+
+        # 5. Expected value comparison
+        r_ev = m.converse(
+            "A planner knows Route X takes 20 minutes and Route Y takes 24 minutes. "
+            "Route X has a 50% chance of an additional 10-minute delay, while Route Y has no delays. "
+            "Which route has the shorter expected travel time?"
+        )
+        self.assertIn("Route Y", r_ev, r_ev)
+        self.assertIn("25", r_ev, r_ev)
+
+        # 6. Two-draw same color probability with number words
+        r_prob = m.converse(
+            "An urn holds four green tokens, four blue tokens, and two yellow tokens. "
+            "Two tokens are drawn without replacement. What is the probability that both tokens have the same color?"
+        )
+        self.assertIn("13/45", r_prob, r_prob)
+
+        # 7. Disjunctive gate with "finds that ... its ... charged"
+        r_disj_q = m.converse(
+            "An operator finds that a pump stops whenever either its battery is empty or its thermal lock is engaged. "
+            "The battery is confirmed charged, but the pump is stopped. What follows?"
+        )
+        self.assertIn("thermal lock", r_disj_q.lower(), r_disj_q)
+
+        # 8. Affirming the consequent in quoted conditional & every/some rule
+        r_q_aff = m.converse(
+            'Nolan says, "If I finish my report, I will take a break." Later, Nolan takes a break. '
+            'Does this establish that he finished his report?'
+        )
+        self.assertIn("no", r_q_aff.lower(), r_q_aff)
+
+        r_es_aff = m.converse(
+            "A lab uses a rule: every defective sensor is flagged, but some non-defective sensors are also flagged. "
+            "A sensor has been flagged. What can be concluded about whether it is defective?"
+        )
+        self.assertIn("uncertain", r_es_aff.lower(), r_es_aff)
+
+        # 9. Subset-superset & multi-question additive identity
+        r_sub = m.converse(
+            "An archivist labels three vaults P, Q, and R. Every file in P is also listed in Q, but some files in Q are not listed in R. "
+            "Can we conclude that at least one file in P is missing from R?"
+        )
+        self.assertIn("no", r_sub.lower(), r_sub)
+
+        r_id = m.converse(
+            'A learner knows "adding zero leaves a number unchanged." Later, the learner adds a zero vector to a vector. '
+            'Should the original rule be generalized? What mathematical property justifies the answer?'
+        )
+        self.assertIn("additive identity", r_id.lower(), r_id)
+        self.assertNotIn("don't know", r_id.lower(), r_id)
+
 
 if __name__ == "__main__":
     unittest.main()

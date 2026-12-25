@@ -50,6 +50,8 @@ class AdvancedMathEngine:
 
         for handler in (
             self._solve_average_speed,
+            self._solve_arrival_comparison,
+            self._solve_expected_value_route,
             self._solve_route_time_comparison,
             self._solve_two_draw_probability,
             self._solve_ordered_balance,
@@ -117,17 +119,107 @@ class AdvancedMathEngine:
         details = ", ".join(f"{label}: {_fmt_num(minutes)} minutes" for label, minutes in values)
         return {"kind": "route_time_comparison", "answer": f"**Route {winner}** is fastest at {_fmt_num(best)} minutes ({details})."}
 
+    def _solve_arrival_comparison(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        """Compare departure time + travel duration for two schedules ('Which arrives first, and by how many minutes?')."""
+        low_n = self._normalize_number_words(low)
+        trips = re.findall(
+            r"\bdeparts?\s+at\s+(\d{1,2}:\d{2}\s*(?:am|pm))\s+and\s+(?:travels?|runs?|takes?)\s+(?:for\s+)?(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b",
+            low_n,
+        )
+        if len(trips) < 2 or not re.search(r"\b(?:arrives?\s+first|earlier|before|difference|by\s+how\s+many\s+minutes)\b", low_n):
+            return None
+        arrivals: List[Tuple[int, int, str]] = []
+        for idx, (dep_s, dur_s, unit) in enumerate(trips, 1):
+            dep_min = _parse_time_minutes(dep_s)
+            if dep_min is None:
+                return None
+            dur_min = float(dur_s) * (60.0 if unit.startswith(("hour", "hr")) else 1.0)
+            arr_min = int(round(dep_min + dur_min))
+            arr_hr_24, arr_m = divmod(arr_min % (24 * 60), 60)
+            ampm = "AM" if arr_hr_24 < 12 else "PM"
+            hr12 = arr_hr_24 % 12 or 12
+            arrivals.append((arr_min, idx, f"{hr12}:{arr_m:02d} {ampm}"))
+        arrivals_sorted = sorted(arrivals, key=lambda x: x[0])
+        w_min, w_idx, w_str = arrivals_sorted[0]
+        r_min, r_idx, r_str = arrivals_sorted[1]
+        diff = r_min - w_min
+        if diff == 0:
+            return {"kind": "arrival_comparison", "answer": f"**Tie** — both arrive at **{w_str}**."}
+        ordinal = "first" if w_idx == 1 else "second" if w_idx == 2 else f"#{w_idx}"
+        return {
+            "kind": "arrival_comparison",
+            "answer": (
+                f"**The {ordinal} train/schedule arrives first**, by **{diff} minute{'s' if diff != 1 else ''}** "
+                f"(Schedule {w_idx} arrives at **{w_str}** vs Schedule {r_idx} at **{r_str}**)."
+            ),
+        }
+
+    def _solve_expected_value_route(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        """Compute expected travel time/cost with probabilistic delays: E[X] = base + p * delay."""
+        low_n = self._normalize_number_words(low)
+        if not re.search(r"\bexpected\s+(?:travel\s+)?(?:time|duration|cost)\b", low_n) or "%" not in low_n:
+            return None
+        bases = re.findall(r"\b(?:route|option|path)\s+([a-z0-9]+)\s+(?:takes?|costs?|is)\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|dollars?|\$)?\b", low_n)
+        if len(bases) < 2:
+            return None
+        expected: Dict[str, Tuple[float, str, str]] = {}
+        for lbl, b_str, unit in bases:
+            b_val = float(b_str)
+            u_disp = unit or "minutes"
+            label_u = lbl.upper()
+            # Check for explicit "% chance of an additional D" clause mentioning this route/option
+            m_del = re.search(
+                rf"\b(?:route|option|path)\s+{re.escape(lbl)}\s+has\s+(?:a\s+)?(\d+(?:\.\d+)?)\s*%\s+chance\s+of\s+(?:an?\s+)?(?:additional|extra)?\s*(\d+(?:\.\d+)?)[-\s]+(minute|min|hour|hr)\b",
+                low_n,
+            )
+            if m_del:
+                p_del = float(m_del.group(1)) / 100.0
+                d_val = float(m_del.group(2)) * (60.0 if m_del.group(3).startswith(("hour", "hr")) else 1.0)
+                exp_v = b_val + p_del * d_val
+                detail = f"{_fmt_num(b_val)} + {m_del.group(1)}% × {_fmt_num(d_val)} = **{_fmt_num(exp_v)} {u_disp}**"
+            else:
+                exp_v = b_val
+                detail = f"**{_fmt_num(exp_v)} {u_disp}**"
+            expected[label_u] = (exp_v, u_disp, detail)
+        best_lbl = min(expected, key=lambda k: expected[k][0])
+        comp_str = "; ".join(f"Route {k}: {v[2]}" for k, v in expected.items())
+        return {
+            "kind": "expected_value_comparison",
+            "answer": f"**Route {best_lbl}** has the shorter expected time ({comp_str}).",
+        }
+
     def _solve_two_draw_probability(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
-        if not re.search(r"\b(?:two|2)\s+(?:green|red|blue|black|white|yellow)\s+(?:balls?|marbles?|cards?)\b", low):
+        low = self._normalize_number_words(low)
+        if not re.search(r"\b(?:without\s+replacement|draw(?:ing)?\s+2|draw(?:ing)?\s+two|pick(?:ing)?\s+(?:2|two)|select(?:ing)?\s+(?:2|two))\b", low):
             return None
-        if not re.search(r"\b(?:without\s+replacement|draw(?:ing)?\s+two|pick(?:ing)?\s+two|select(?:ing)?\s+two)\b", low):
+        counts_list = [
+            (color, int(count))
+            for count, color in re.findall(r"\b(\d+)\s+(green|red|blue|black|white|yellow|orange|purple)(?:\s+(?:balls?|marbles?|cards?|tokens?|items?))?\b", low)
+        ]
+        counts: Dict[str, int] = {}
+        for col, cnt in counts_list:
+            counts[col] = counts.get(col, 0) + cnt
+        total = sum(counts.values())
+        if total < 2:
             return None
-        counts = {color: int(count) for count, color in re.findall(r"\b(\d+)\s+(green|red|blue|black|white|yellow)(?:\s+(?:balls?|marbles?|cards?))?\b", low)}
-        target = re.search(r"\b(?:two|2)\s+(green|red|blue|black|white|yellow)\s+(?:balls?|marbles?|cards?)\b", low)
-        if not target or sum(counts.values()) < 2:
+        # Case A: "both ... have the same color" (sum of C(n_i, 2) / C(total, 2))
+        if re.search(r"\bsame\s+color\b", low):
+            favorable = sum(n * (n - 1) // 2 for n in counts.values() if n >= 2)
+            denom = total * (total - 1) // 2
+            prob = Fraction(favorable, denom)
+            breakdown = " + ".join(f"C({n},2)" for _, n in counts_list if n >= 2) or "0"
+            return {
+                "kind": "two_draw_probability",
+                "answer": (
+                    f"**{prob.numerator}/{prob.denominator}** ({100 * float(prob):.2f}%) — "
+                    f"({breakdown}) / C({total},2) = {favorable}/{denom} without replacement."
+                ),
+            }
+        # Case B: "two <color> items"
+        target = re.search(r"\b2\s+(green|red|blue|black|white|yellow|orange|purple)(?:\s+(?:balls?|marbles?|cards?|tokens?|items?))?\b", low)
+        if not target:
             return None
         n = counts.get(target.group(1), 0)
-        total = sum(counts.values())
         if n < 2:
             return {"kind": "two_draw_probability", "answer": "**0** — there are fewer than two target items to draw."}
         probability = Fraction(n, total) * Fraction(n - 1, total - 1)

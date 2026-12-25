@@ -777,6 +777,9 @@ def generate_possible_explanations(text: str) -> Optional[str]:
     raw = str(text or "").strip()
     if not raw or "\n\n" in raw:
         return None
+    low_oe = raw.lower()
+    if any(k in low_oe for k in ("alternative explanations", "increase together", "rise together", "move together", "causing the other", "correlated")):
+        return None
     if not _EXPLANATION_REQUEST_RE.search(raw):
         # Bare "Why ..." questions only trigger the diagnostic cause template
         # when something broke / stopped working / malfunctioned.

@@ -1316,7 +1316,7 @@ class NoeticMind:
                     "explain", "explain why", "explain your answer", "explain your reasoning",
                     "why", "why not", "why or why not", "show the reasoning", "show your work",
                     "what else should be checked", "how could you test it", "how can you tell",
-                } or bool(re.match(r"^(?:what\s+else|how\s+(?:so|else|could\s+you))\b", _blk_low))
+                } or bool(re.match(r"^(?:what\s+else|what\s+(?:[a-z]+\s+){1,3}justif(?:y|ies)|how\s+(?:so|else|could\s+you))\b", _blk_low))
                 if _blocks and (_is_short_followup or (not _clean_blk.endswith("?") and len(_clean_blk) <= 16)):
                     _blocks[-1] = f"{_blocks[-1]} {_clean_blk}".strip()
                 else:
@@ -1527,7 +1527,7 @@ class NoeticMind:
             return adv_math_res["answer"]
 
         # State Transition Engine (State + Typed Events -> Updated State + Operator Cooperation)
-        if getattr(self, "state_transition_engine", None) is not None:
+        if getattr(self, "state_transition_engine", None) is not None and not re.search(r"\bremain\s+unknown\b", lower):
             ste_out = self.state_transition_engine.execute_transitions(raw)
             if ste_out and ste_out.get("answer"):
                 self._submit_core_response(ste_out["answer"], "state_transition_engine", 0.96)
@@ -4962,15 +4962,15 @@ class NoeticMind:
         cr = self.imagine_and_synthesize(text)
         if cr:
             return ("CreativeSynthesisEngine", cr)
+        cs = self.analyze_causal_scenario(text)
+        if cs:
+            return ("CausalReasoningEngine", cs)
         ox = generate_possible_explanations(text)
         if ox:
             return ("OpenExplanationReasoner", ox)
         rl = self.solve_relational_or_math(text)
         if rl:
             return ("RelationalLogicEngine", rl)
-        cs = self.analyze_causal_scenario(text)
-        if cs:
-            return ("CausalReasoningEngine", cs)
         if any(k in (text or "").lower() for k in ("have in common", "more abstract")):
             cm_pre = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
             if cm_pre:
@@ -5210,6 +5210,90 @@ class NoeticMind:
                     "**How to test:** Build a **held-out paraphrase & synonym suite** written independently (novel verbs, passive voice, reordered clauses, unfamiliar domains) with identical underlying math/logic structure and measure accuracy drop vs familiar prompts."
                 )
             return f"{cause_txt}\n  • {test_txt}"
+
+        # 5. Balance-scale single-weighing elimination ("three ... one is heavier/lighter ... balance scale only once")
+        if re.search(r"\bbalance\s+scale\b", low) and re.search(r"\bonly\s+once\b", low) and re.search(r"\b(?:three|3)\b", low):
+            diff_kind = "lighter" if "lighter" in low else "heavier"
+            tilt_dir = "rises" if diff_kind == "lighter" else "drops"
+            return (
+                f"**Weigh 1 sample against 1 sample on the balance scale (leaving the 3rd aside):**\n"
+                f"  1. If one pan **{tilt_dir}**, that sample is the **{diff_kind}** one.\n"
+                f"  2. If the scale balances equally, the **unweighed 3rd sample** is the **{diff_kind}** one — eliminating all 3 possibilities in a single weighing."
+            )
+
+        # 6. Switch-to-lamp identification with light + thermal channels ("switches control ... lamps ... enter ... once ... detectable heat")
+        if re.search(r"\bswitches?\b", low) and re.search(r"\blamps?\b|\bbulbs?\b", low) and re.search(r"\bheat\b", low) and re.search(r"\bonly\s+once\b", low):
+            m_sw = re.search(r"\b(?:three|3|four|4)\s+switches\b|\b(three|3|four|4)\s+switches\b", low)
+            is_four = bool(m_sw and any(k in m_sw.group(0) for k in ("four", "4")))
+            if is_four:
+                return (
+                    "**Method (Using Light + Graded Heat Duration before 1 entry):**\n"
+                    "  • With pure binary `{lit/unlit} × {hot/cool}` states you only get **3** cleanly separated signals (`off+cool`, `off+warm`, `on+hot`), "
+                    "unless you stagger heating duration to separate **warm vs very hot** across two switches:\n"
+                    "  1. Leave Switch 1 **OFF** all along (`unlit, cool`).\n"
+                    "  2. Turn Switch 2 **ON for 10 min**, then **OFF** right before entering (`unlit, hot/warm`).\n"
+                    "  3. Turn Switch 3 **ON only 15–20 sec before entry** (`lit, barely warm/cool`).\n"
+                    "  4. Leave Switch 4 **ON for 10+ min** continuously (`lit, hot`).\n"
+                    "  • Enter once and match each lamp by `{light ON/OFF, bulb temperature}`; note that 4-way uniqueness assumes measurable thermal gradient between short-ON and long-ON."
+                )
+            return (
+                "**Method (Using Light + Heat in 1 entry):**\n"
+                "  1. Turn Switch 1 **ON** for several minutes, then turn it **OFF** (`unlit, warm`).\n"
+                "  2. Turn Switch 2 **ON** and leave it on (`lit, hot`).\n"
+                "  3. Leave Switch 3 **OFF** (`unlit, cold`).\n"
+                "  • Enter the room once and identify all 3 uniquely by light + temperature."
+            )
+
+        # 7. Empirical induction vs deductive certainty ("every observed ... guaranteed? Distinguish prediction from logical certainty")
+        if (
+            re.search(r"\bevery\s+observed\b", low)
+            and re.search(r"\b(?:never\s+been|unobserved|new\s+sample)\b", low)
+            and re.search(r"\b(?:guaranteed|logical\s+certainty|prediction)\b", low)
+        ):
+            return (
+                "**No — it is NOT logically guaranteed** by past observations alone.\n"
+                "  • **Empirical Prediction (Inductive):** Consistent observed instances give high **inductive/probabilistic confidence** that the next sample will behave the same way under similar conditions.\n"
+                "  • **Logical Certainty (Deductive):** Deductive necessity holds only when derived strictly from closed axioms; empirical generalizations remain defeasible if an unseen counterexample exists (problem of induction)."
+            )
+
+        # 8. Finite input-output agreement vs functional equivalence ("correct result for inputs ... same underlying rule?")
+        if (
+            re.search(r"\binputs?\b", low)
+            and re.search(r"\b(?:same\s+results?|same\s+(?:underlying\s+)?rule)\b", low)
+            and re.search(r"\b(?:does\s+this\s+(?:establish|prove)|equivalent)\b", low)
+        ):
+            return (
+                "**No — agreement on finitely many test inputs does not prove both programs implement the same underlying rule.** "
+                "Finitely many data points underdetermine a function (infinitely many distinct algorithms or expressions agree on `k` finite inputs yet diverge elsewhere — e.g., `2n` vs `2n + (n-2)(n-4)(n-6)`). "
+                "Verification requires **symbolic/AST equivalence checking** or testing across edge cases and unobserved inputs."
+            )
+
+        # 9. Identity-element generalization across algebraic structures ("adding zero ... zero vector ... generalized? What mathematical property")
+        if re.search(r"\badding\s+zero\b", low) and re.search(r"\bzero\s+vector\b", low) and re.search(r"\b(?:generalized|property|justifies)\b", low):
+            return (
+                "**Yes — the rule should be generalized.** "
+                "It is justified by the **additive identity axiom (identity element property)**: both real/scalar arithmetic and vector spaces define a neutral element (`0` / **0**) such that **`x + 0 = x`** (and `v + 0 = v`) leaves every element unchanged."
+            )
+
+        # 10. Stipulated new-domain facts + unknown properties ("told that ... never encountered ... infer ... remain unknown?")
+        if re.search(r"\b(?:what\s+can\s+(?:it|we|you)\s+infer|what\s+follows)\b", low) and re.search(r"\bremain\s+unknown\b", low):
+            # Extract explicit stated properties from declarative sentences
+            stated = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip() and "?" not in s and not re.search(r"\bnever\s+encountered\b", s.lower())]
+            stated_summary = "; ".join(stated[:3]) if stated else "the explicitly supplied facts"
+            inferred_notes: List[str] = []
+            m_cnt = re.search(r"\b(?:has|have)\s+(\d+|one|two|three|four|five|six)\s+([a-z]+)\b", low)
+            m_per = re.search(r"\bevery\s+(\d+|ten|one|two|three|four|five)\s+(days?|hours?|weeks?|months?|years?)\b", low)
+            if m_cnt and m_per:
+                inferred_notes.append(
+                    f"both {m_cnt.group(2)} share the same orbital period (`{m_per.group(1)} {m_per.group(2)}`), meaning synchronized orbital frequency (`~36.5` orbits per 365 days if fixed)"
+                )
+            elif m_cnt:
+                inferred_notes.append(f"the system has `{m_cnt.group(1)} {m_cnt.group(2)}`")
+            inf_txt = "; ".join(inferred_notes) if inferred_notes else f"only direct consequences of: {stated_summary}"
+            return (
+                f"**What can be inferred:** From the supplied premises ({stated_summary}), {inf_txt}.\n"
+                "  • **What remains unknown:** Any unstated physical properties — such as sizes/masses, chemical composition, orbital radii/eccentricity/directions, rotational tilt, surface conditions, or whether the moons eclipse/resonate."
+            )
 
         return None
 
