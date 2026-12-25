@@ -67,7 +67,7 @@ class NaturalLanguageGenerator:
                 else "My mind is clear and ready."
             )
             return (
-                f"I'm doing great — alert, curious, and ready to think with you! {focus_note} "
+                f"I'm doing well — thinking clearly, alert, curious, and ready to think with you! {focus_note} "
                 f"What's on your mind today?"
             )
         if kind == "thanks":

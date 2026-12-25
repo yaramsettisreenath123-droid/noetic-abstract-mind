@@ -204,6 +204,10 @@ class StoryUnderstandingPipeline:
         self.stories_processed: int = 0
 
     def run(self, text: str) -> Optional[Tuple[str, str, float]]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "StoryUnderstandingPipeline", "run"):
+            return None
         raw = (text or "").strip()
         if not raw:
             return None

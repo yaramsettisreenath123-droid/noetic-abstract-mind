@@ -43,6 +43,11 @@ class CreativeSynthesisEngine:
         low = raw.lower()
         if any(k in low for k in ("def ", "class ", "import ", "return ")):
             return False
+        # An imagined premise followed by a causal question is a reasoning
+        # request. Keep it on the causal/hypothetical path instead of emitting
+        # the generic worldbuilding template below.
+        if re.search(r"\b(?:what\s+(?:would|will|might|could)\s+happen|what\s+happens|how\s+would|explain\s+what\s+happens)\b", low):
+            return False
         if re.match(r"^(?:invent|imagine)\b", low):
             return True
         if re.match(r"^(?:design|create|reimagine|envision)\s+(?:a|an)\s+(?:futuristic|new|novel|sci-fi|zero-gravity|car-free|smart|autonomous)\b", low):
@@ -168,6 +173,10 @@ class CreativeSynthesisEngine:
         )
 
     def synthesize(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CreativeSynthesisEngine", "synthesize"):
+            return None
         raw = (text or "").strip()
         if not self.is_creative_prompt(raw):
             return None

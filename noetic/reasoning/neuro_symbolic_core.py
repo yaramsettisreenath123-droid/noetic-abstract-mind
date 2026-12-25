@@ -362,6 +362,10 @@ class NeuroSymbolicHybridCore:
 
     def prove_nl_entailment(self, premises_and_query: str) -> Optional[FormalProofResult]:
         """Translate NL premises + query into Z3 and prove/refute/undetermined."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "NeuroSymbolicHybridCore", "prove_nl_entailment"):
+            return None
         self.proofs_run += 1
         try:
             import z3
@@ -483,6 +487,10 @@ class NeuroSymbolicHybridCore:
 
     def solve_propositional_or_conditional_logic(self, text: str) -> Optional[str]:
         """Solve general propositional logic, disjunctive/conditional gates, ambiguity, and inverse equivalence using Z3."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "NeuroSymbolicHybridCore", "solve_propositional_or_conditional_logic"):
+            return None
         try:
             import z3
         except Exception:
@@ -754,6 +762,10 @@ class NeuroSymbolicHybridCore:
 
     def solve_from_semantic_ir(self, semantic_ir: Optional[Dict[str, Any]], query_text: str) -> Optional[FormalProofResult]:
         """Solve formal Z3 entailment/refutation/undetermined directly from reusable SemanticFrame logical structures."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "NeuroSymbolicHybridCore", "solve_from_semantic_ir"):
+            return None
         if not isinstance(semantic_ir, dict):
             return None
         premises = [p for p in (semantic_ir.get("premises") or []) if isinstance(p, dict)]

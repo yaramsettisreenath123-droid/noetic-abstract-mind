@@ -198,11 +198,15 @@ class AutonomousDecisionEngine:
         )
         return report
 
-    def decide(self, goal_or_topic: Optional[str] = None, candidate_ids: Optional[List[str]] = None) -> AutonomousDecision:
+    def decide(self, goal_or_topic: Optional[str] = None, candidate_ids: Optional[List[str]] = None) -> Optional[AutonomousDecision]:
         """
         Autonomously evaluate state, beliefs, opinions, and simulation evidence
         to take a concrete decision — and adapt the core accordingly.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AutonomousDecisionEngine", "decide"):
+            return None
         self.decisions_made += 1
         meta = self.mind.introspect()
 

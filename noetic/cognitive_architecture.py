@@ -261,6 +261,18 @@ def nars_revise_evidence(
     }
 
 
+def ensure_core_cycle(mind: Any, module_name: str, action: str = "think") -> bool:
+    """Enforce Core-first hierarchy: attached modules cannot think or answer outside Core's cycle."""
+    if mind is None:
+        return True
+    if bool(getattr(mind, "_in_core_cycle", False)):
+        return True
+    recorder = getattr(mind, "record_bypass_attempt", None)
+    if callable(recorder):
+        recorder(module_name, action)
+    return False
+
+
 @dataclass
 class TurnContext:
     """Single authoritative per-turn data packet transferred across all cognitive stages.
@@ -2958,16 +2970,44 @@ class CognitiveArchitecture:
             for node in _ast.walk(tree):
                 if isinstance(node, _ast.ClassDef):
                     total_classes += 1
-                    # Check public `converse` / `reason` / `decide` methods outside Core for bypass risk
+                    # Check public thinking/answering entrypoints outside Core for bypass risk
                     if p.name not in ("core.py", "cognitive_architecture.py", "prompt_first_pipeline.py"):
+                        guarded_targets = {
+                            ("nlu.py", "converse"),
+                            ("intent_registry.py", "dispatch"),
+                            ("advanced_math.py", "solve"),
+                            ("relational_logic.py", "solve"),
+                            ("commonsense_engine.py", "reason"),
+                            ("constraint_design.py", "design_from_constraints"),
+                            ("creative_synthesis.py", "synthesize"),
+                            ("opinion_engine.py", "evaluate_evidence_prompt"),
+                            ("rule_chainer.py", "reverse_think"),
+                            ("neuro_symbolic_core.py", "prove_nl_entailment"),
+                            ("neuro_symbolic_core.py", "solve_propositional_or_conditional_logic"),
+                            ("neuro_symbolic_core.py", "solve_from_semantic_ir"),
+                            ("story_pipeline.py", "run"),
+                            ("planning_pipeline.py", "run"),
+                            ("goal_planner.py", "plan_autonomous_horizon"),
+                            ("autonomous_decision.py", "decide"),
+                            ("abstract_reasoner.py", "solve_novel_problem"),
+                            ("solver.py", "solve"),
+                            ("world.py", "simulate_hypothesis"),
+                            ("world.py", "test_competing_hypotheses"),
+                            ("situation_reasoner.py", "reason"),
+                        }
                         for item in node.body:
-                            if isinstance(item, _ast.FunctionDef) and item.name == "converse":
-                                has_core_guard = "_in_core_cycle" in src
+                            if isinstance(item, _ast.FunctionDef) and (p.name, item.name) in guarded_targets:
+                                has_core_guard = ("ensure_core_cycle" in src) or ("_in_core_cycle" in src)
                                 direct_entry_points.append(
                                     f"{rel}:{node.name}.{item.name} ({'guarded' if has_core_guard else 'UNGUARDED'})"
                                 )
                 elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
                     total_functions += 1
+                    if p.name == "open_explanation.py" and node.name == "generate_possible_explanations":
+                        has_core_guard = "ensure_core_cycle" in src
+                        direct_entry_points.append(
+                            f"{rel}:{node.name} ({'guarded' if has_core_guard else 'UNGUARDED'})"
+                        )
                 elif isinstance(node, _ast.ExceptHandler):
                     if len(node.body) == 1 and isinstance(node.body[0], _ast.Pass):
                         silent_except_hotspots.append((rel, int(getattr(node, "lineno", 0))))

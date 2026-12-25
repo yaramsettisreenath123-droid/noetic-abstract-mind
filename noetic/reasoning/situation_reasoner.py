@@ -13,7 +13,8 @@ from typing import Dict, List, Optional, Tuple
 class SituationReasoner:
     """Assess situations, extract goals/constraints, and recommend actions or options."""
 
-    def __init__(self) -> None:
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
         self.facts: List[str] = []
         self.needs: Dict[str, str] = {}
         self._situation_resolved: bool = False
@@ -165,8 +166,12 @@ class SituationReasoner:
         kind: str,
         dynamic_contain: Dict[str, str],
         dynamic_unlock: Dict[str, str],
-    ) -> str:
+    ) -> Optional[str]:
         """Synthesize situation assessment, relevant relations, and prioritized actions."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "_mind", None), "SituationReasoner", "reason"):
+            return None
         # Record any inline context sentences present in the same message
         if kind != "contingency":
             self.observe(raw_text)

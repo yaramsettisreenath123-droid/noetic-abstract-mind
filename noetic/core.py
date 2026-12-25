@@ -10,6 +10,7 @@ Brings together:
 
 import json
 import re
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 from .memory.models import AbstractionLevel, ConceptNode, Episode
 from .memory.associative_network import AssociativeMemoryNetwork
@@ -98,6 +99,8 @@ class NoeticMind:
         self.conflict_resolver = ConflictResolutionHierarchy(self)
         self.influence_verifier = InfluenceVerifier(self)
         self.last_security_decision: Optional[Any] = None
+        self._in_core_cycle: bool = False
+        self.core_bypass_blocks: List[Dict[str, str]] = []
         self.turn_participation: Dict[str, str] = {}
         self.reset_participation_audit()
         self.governance_path: Optional[str] = f"{db_path}.governance.json" if db_path else None
@@ -171,8 +174,8 @@ class NoeticMind:
         self.answer_critic = self.language.answer_critic
         self.intent_registry = self.language.intent_registry
         self.calculator = self.language.calculator
-        self.commonsense = CommonSenseWorldReasoner()
-        self.situation_reasoner = SituationReasoner()
+        self.commonsense = CommonSenseWorldReasoner(mind=self)
+        self.situation_reasoner = SituationReasoner(mind=self)
         from .reasoning.cognitive_critic import CognitiveCritic
         from .reasoning.goal_planner import GoalPlannerEngine
         from .value_utility import UtilityModel, ValueSystem
@@ -406,7 +409,8 @@ class NoeticMind:
         candidate_ids: Optional[List[str]] = None,
     ) -> AutonomousDecision:
         """Autonomously evaluate options/state and decide next action."""
-        decision = self.decision_engine.decide(goal_or_topic=goal_or_topic, candidate_ids=candidate_ids)
+        with self.core_authorized():
+            decision = self.decision_engine.decide(goal_or_topic=goal_or_topic, candidate_ids=candidate_ids)
         if hasattr(self, "workspace"):
             from .workspace import CognitiveEventType
             self.workspace.bus.emit(
@@ -735,52 +739,54 @@ class NoeticMind:
 
     def request_core_retry(self, user_text: str, strategy: str = "state_transition", reason: str = "") -> Tuple[Optional[str], str, float]:
         """Core-governed retry executor used by MetaCognitionLayer and CognitiveCritic (no module bypass)."""
-        self.mark_subsystem_used("Executive")
-        self.mark_subsystem_used("MetaCognition")
-        if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
-            ste_r = self.state_transition_engine.execute_transitions(user_text)
-            if ste_r and ste_r.get("answer"):
-                return str(ste_r["answer"]), "StateTransitionEngine", float(ste_r.get("confidence", 0.88) or 0.88)
-        elif strategy == "specialist_operator" and getattr(self, "question_type_detector", None) is not None:
-            qt = self.question_type_detector.detect(user_text)
-            if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(self, "advanced_math", None) is not None:
-                r = self.advanced_math.solve(user_text)
-                if r and r.get("answer"):
-                    return str(r["answer"]), "AdvancedMathEngine", 0.90
-            elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(self, "commonsense", None) is not None:
-                ans = self.commonsense.reason(user_text)
+        with self.core_authorized():
+            self.mark_subsystem_used("Executive")
+            self.mark_subsystem_used("MetaCognition")
+            if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
+                ste_r = self.state_transition_engine.execute_transitions(user_text)
+                if ste_r and ste_r.get("answer"):
+                    return str(ste_r["answer"]), "StateTransitionEngine", float(ste_r.get("confidence", 0.88) or 0.88)
+            elif strategy == "specialist_operator" and getattr(self, "question_type_detector", None) is not None:
+                qt = self.question_type_detector.detect(user_text)
+                if qt.recommended_subsystem == "AdvancedMathEngine" and getattr(self, "advanced_math", None) is not None:
+                    r = self.advanced_math.solve(user_text)
+                    if r and r.get("answer"):
+                        return str(r["answer"]), "AdvancedMathEngine", 0.90
+                elif qt.recommended_subsystem == "CommonSenseWorldReasoner" and getattr(self, "commonsense", None) is not None:
+                    ans = self.commonsense.reason(user_text)
+                    if ans:
+                        return ans, "CommonSenseWorldReasoner", 0.82
+                elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(self, "relational_logic", None) is not None:
+                    r = self.relational_logic.solve(user_text)
+                    if r and r.get("answer"):
+                        return str(r["answer"]), "RelationalLogicEngine", 0.88
+            elif strategy == "concept_rule" and hasattr(self, "answer_concept_question"):
+                ans = self.answer_concept_question(user_text)
                 if ans:
-                    return ans, "CommonSenseWorldReasoner", 0.82
-            elif qt.recommended_subsystem == "RelationalLogicEngine" and getattr(self, "relational_logic", None) is not None:
-                r = self.relational_logic.solve(user_text)
-                if r and r.get("answer"):
-                    return str(r["answer"]), "RelationalLogicEngine", 0.88
-        elif strategy == "concept_rule" and hasattr(self, "answer_concept_question"):
-            ans = self.answer_concept_question(user_text)
-            if ans:
-                return ans, "ConceptKnowledgeCombiner", 0.78
-        elif strategy == "critic_fallback" and hasattr(self, "reason_from_prompt_fallback"):
-            fb = self.reason_from_prompt_fallback(user_text)
-            if fb is not None:
-                return fb[1], fb[0], 0.82
-        return None, "", 0.0
+                    return ans, "ConceptKnowledgeCombiner", 0.78
+            elif strategy == "critic_fallback" and hasattr(self, "reason_from_prompt_fallback"):
+                fb = self.reason_from_prompt_fallback(user_text)
+                if fb is not None:
+                    return fb[1], fb[0], 0.82
+            return None, "", 0.0
 
     def request_core_recovery(self, user_text: str, strategy: str = "state_transition") -> Tuple[Optional[str], str]:
         """Core-governed self-healing recovery router (monitors detect; only Core invokes operators)."""
-        self.mark_subsystem_used("Executive")
-        if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
-            res = self.state_transition_engine.execute_transitions(user_text)
-            if res and res.get("answer"):
-                return str(res["answer"]), "StateTransitionEngine"
-        elif strategy == "math_engine" and getattr(self, "advanced_math", None) is not None:
-            res = self.advanced_math.solve(user_text)
-            if res and res.get("answer"):
-                return str(res["answer"]), "AdvancedMathEngine"
-        elif strategy == "relational_logic" and getattr(self, "relational_logic", None) is not None:
-            res = self.relational_logic.solve(user_text)
-            if res and res.get("answer"):
-                return str(res["answer"]), "RelationalLogicEngine"
-        return None, ""
+        with self.core_authorized():
+            self.mark_subsystem_used("Executive")
+            if strategy == "state_transition" and getattr(self, "state_transition_engine", None) is not None:
+                res = self.state_transition_engine.execute_transitions(user_text)
+                if res and res.get("answer"):
+                    return str(res["answer"]), "StateTransitionEngine"
+            elif strategy == "math_engine" and getattr(self, "advanced_math", None) is not None:
+                res = self.advanced_math.solve(user_text)
+                if res and res.get("answer"):
+                    return str(res["answer"]), "AdvancedMathEngine"
+            elif strategy == "relational_logic" and getattr(self, "relational_logic", None) is not None:
+                res = self.relational_logic.solve(user_text)
+                if res and res.get("answer"):
+                    return str(res["answer"]), "RelationalLogicEngine"
+            return None, ""
 
     def get_last_arbitration(self) -> Dict[str, Any]:
         """Return Core's per-turn candidate provenance and winning-module selection ledger."""
@@ -855,6 +861,22 @@ class NoeticMind:
             "insufficient_knowledge",
         )
 
+    def record_bypass_attempt(self, module_name: str, action: str = "think") -> None:
+        """Record an unauthorized module attempt to think or answer outside NoeticMind.Core."""
+        self.core_bypass_blocks.append({"module": str(module_name), "action": str(action)})
+        if len(self.core_bypass_blocks) > 64:
+            self.core_bypass_blocks = self.core_bypass_blocks[-64:]
+
+    @contextmanager
+    def core_authorized(self):
+        """Authorize subordinate modules strictly during an active Core-governed execution window."""
+        prev = bool(getattr(self, "_in_core_cycle", False))
+        self._in_core_cycle = True
+        try:
+            yield
+        finally:
+            self._in_core_cycle = prev
+
     def converse(self, user_text: str) -> str:
         """Core entry point: run a full cycle through the unified 8-layer CognitiveArchitecture."""
         self._isolate_unrelated_context(user_text)
@@ -875,6 +897,20 @@ class NoeticMind:
         Specialized modules remain connected through the same shared mind,
         working context, belief ledger, and response-candidate path.
         """
+        with self.core_authorized():
+            return self._dispatch_user_turn_impl(
+                user_text,
+                selected_subsystem=selected_subsystem,
+                lane=lane,
+            )
+
+    def _dispatch_user_turn_impl(
+        self,
+        user_text: str,
+        *,
+        selected_subsystem: Optional[str] = None,
+        lane: Optional[str] = None,
+    ) -> Optional[str]:
         raw = str(user_text or "").strip()
         lower = raw.lower()
         if not raw:
@@ -3067,7 +3103,8 @@ class NoeticMind:
 
     def solve_problem(self, problem_statement: str) -> LateralSolution:
         """Apply non-linear abstract thinking and cross-domain analogies to solve a dilemma."""
-        return self.solver.solve(problem_statement)
+        with self.core_authorized():
+            return self.solver.solve(problem_statement)
 
     def generate_hypotheses(self, observation_id: str, max_hypotheses: int = 4) -> List[Any]:
         """Generate abductive hypotheses when that capability is permitted."""
@@ -3150,8 +3187,9 @@ class NoeticMind:
         Unified self-directed core cycle: simulates across subjects, makes an
         autonomous decision, evolves core parameters, and persists state.
         """
-        sim_report = self.simulation.simulate_all_subjects(max_subjects=max_subjects)
-        decision = self.decision_engine.decide()
+        with self.core_authorized():
+            sim_report = self.simulation.simulate_all_subjects(max_subjects=max_subjects)
+            decision = self.decision_engine.decide()
         hygiene = self.self_healer.run_graph_hygiene_sweep()
         curiosity = self.workspace.curiosity_engine.run_cycle(max_objectives=2)
         concepts_formed = self.workspace.form_abstract_concepts(min_cluster_size=3, max_new=1)
@@ -3686,7 +3724,8 @@ class NoeticMind:
 
     def solve_novel_problem(self, prompt: str, no_retrieval: bool = True) -> Dict[str, Any]:
         """Run the unified novel-problem pipeline: SecurityGate -> Executive -> AbstractReasoner -> GovernanceSim -> AnswerCritic."""
-        return self.abstract_reasoner.solve_novel_problem(prompt, no_retrieval=no_retrieval)
+        with self.core_authorized():
+            return self.abstract_reasoner.solve_novel_problem(prompt, no_retrieval=no_retrieval)
 
     def self_model(self) -> Dict[str, Any]:
         """Explicit Model of Self: what I know, what I don't know, strengths, weaknesses, and active assumptions."""
@@ -3981,9 +4020,10 @@ class NoeticMind:
 
     def reverse_think(self, query: str) -> Optional[str]:
         """Core-governed reverse thinking (backward causal chaining, inverse state trace, modus tollens, failure inversion)."""
-        if getattr(self, "rule_chainer", None) is not None and hasattr(self.rule_chainer, "reverse_think"):
-            return self.rule_chainer.reverse_think(query)
-        return None
+        with self.core_authorized():
+            if getattr(self, "rule_chainer", None) is not None and hasattr(self.rule_chainer, "reverse_think"):
+                return self.rule_chainer.reverse_think(query)
+            return None
 
     def reverse_engineer_core(self) -> Dict[str, Any]:
         """Run AST + runtime reverse-engineering self-audit of Noetic's architecture and gaps."""
@@ -4612,7 +4652,8 @@ class NoeticMind:
 
     def plan_autonomous_horizon(self, goal: str, max_steps: int = 4) -> Dict[str, Any]:
         """Execute safety-checked long-term autonomous planning with lesson reuse."""
-        return self.goal_planner.plan_autonomous_horizon(goal, max_steps=max_steps)
+        with self.core_authorized():
+            return self.goal_planner.plan_autonomous_horizon(goal, max_steps=max_steps)
 
     def reason_open_domain(self, text: str) -> str:
         """Unified open-domain reasoning across causal, abstraction, transfer, and natural chat."""
@@ -4660,16 +4701,19 @@ class NoeticMind:
 
     def test_hypothesis(self, hypothesis: str, scenario: str = "") -> Dict[str, Any]:
         """Simulate and score a single hypothesis inside SimulationWorld."""
-        return self.simulation.simulate_hypothesis(hypothesis, scenario=scenario)
+        with self.core_authorized():
+            return self.simulation.simulate_hypothesis(hypothesis, scenario=scenario)
 
     def simulate_hypotheses(self, prompt: str) -> Dict[str, Any]:
         """Generate and simulate competing hypotheses inside SimulationWorld, returning ranked results."""
-        return self.simulation.test_competing_hypotheses(prompt)
+        with self.core_authorized():
+            return self.simulation.test_competing_hypotheses(prompt)
 
     def solve_relational_or_math(self, text: str) -> Optional[str]:
         """Solve transitive ordering, novel-entity dependency chains, syllogisms, and word problems."""
-        res = self.relational_logic.solve(text)
-        return res["answer"] if res else None
+        with self.core_authorized():
+            res = self.relational_logic.solve(text)
+            return res["answer"] if res else None
 
     def check_epistemic_uncertainty(self, text: str) -> Optional[str]:
         """Detect unsupported premises (e.g., unknown places) before RAG hallucinates."""
@@ -4692,11 +4736,13 @@ class NoeticMind:
 
     def design_from_constraints(self, text: str) -> Optional[str]:
         """Synthesize real-world engineering products, mitigations, and material tradeoffs from properties."""
-        return self.constraint_designer.design_from_constraints(text)
+        with self.core_authorized():
+            return self.constraint_designer.design_from_constraints(text)
 
     def imagine_and_synthesize(self, text: str) -> Optional[str]:
         """Synthesize novel inventions, futuristic designs, alternative uses, and imaginative scenarios."""
-        return self.creative_engine.synthesize(text)
+        with self.core_authorized():
+            return self.creative_engine.synthesize(text)
 
     def ingest_curated_knowledge(
         self,
@@ -4730,6 +4776,10 @@ class NoeticMind:
 
     def reason_from_prompt_fallback(self, text: str) -> Optional[Tuple[str, str]]:
         """Control-system recovery: when retrieval fails, try ALL independent prompt-based reasoning engines."""
+        with self.core_authorized():
+            return self._reason_from_prompt_fallback_impl(text)
+
+    def _reason_from_prompt_fallback_impl(self, text: str) -> Optional[Tuple[str, str]]:
         # 1. NAL evidence, reliability, abstention, and belief-revision reasoning (core-level)
         if getattr(self, "opinion_engine", None) is not None and hasattr(self.opinion_engine, "evaluate_evidence_prompt"):
             try:
@@ -5008,7 +5058,7 @@ class NoeticMind:
         cs = self.analyze_causal_scenario(text)
         if cs:
             return ("CausalReasoningEngine", cs)
-        ox = generate_possible_explanations(text)
+        ox = generate_possible_explanations(text, mind=self)
         if ox:
             return ("OpenExplanationReasoner", ox)
         rl = self.solve_relational_or_math(text)

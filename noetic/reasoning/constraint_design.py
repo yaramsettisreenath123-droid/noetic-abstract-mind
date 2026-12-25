@@ -806,6 +806,10 @@ class ConstraintDesignEngine:
         return "\n".join(sections)
 
     def design_from_constraints(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ConstraintDesignEngine", "design"):
+            return None
         raw = (text or "").strip()
         if not self.is_constraint_problem(raw):
             return None

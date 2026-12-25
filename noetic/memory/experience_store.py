@@ -53,7 +53,6 @@ class LargeScaleExperienceMemory:
         self._workspace: Any = None
         self._world_state: Any = None
         self._inverted_index: Dict[str, Set[int]] = defaultdict(set)
-        self._doc_tokens: Dict[int, Set[str]] = {}
         self._strategy_stats: Dict[Tuple[str, str], List[int]] = defaultdict(lambda: [0, 0])  # [successes, total]
         self._total_count: int = 0
         self._load_index()
@@ -113,23 +112,24 @@ class LargeScaleExperienceMemory:
         }
 
     def _load_index(self) -> None:
+        # Stream rows instead of fetchall(): loading the entire experience table
+        # into RAM at once (fetchall + per-doc token sets) is the dominant memory
+        # consumer for large stores. Iterating the cursor keeps only one row in
+        # memory at a time while still building the shared inverted index.
         with self._connect() as conn:
             cur = conn.execute(
                 "SELECT id, domain, task_type, prompt, strategy, success FROM experiences"
             )
-            rows = cur.fetchall()
-        count = 0
-        for row in rows:
-            eid, domain, task_type, prompt, strategy, success = row
-            toks = self._tokenize(f"{domain} {task_type} {prompt} {strategy}")
-            self._doc_tokens[eid] = toks
-            for t in toks:
-                self._inverted_index[t].add(eid)
-            st = self._strategy_stats[(domain, strategy)]
-            st[1] += 1
-            if success:
-                st[0] += 1
-            count += 1
+            count = 0
+            for eid, domain, task_type, prompt, strategy, success in cur:
+                toks = self._tokenize(f"{domain} {task_type} {prompt} {strategy}")
+                for t in toks:
+                    self._inverted_index[t].add(eid)
+                st = self._strategy_stats[(domain, strategy)]
+                st[1] += 1
+                if success:
+                    st[0] += 1
+                count += 1
         self._total_count = count
 
     def record_experience(
@@ -167,7 +167,6 @@ class LargeScaleExperienceMemory:
             conn.commit()
             eid = int(cur.lastrowid)
         toks = self._tokenize(f"{domain} {task_type} {prompt} {strategy}")
-        self._doc_tokens[eid] = toks
         for t in toks:
             self._inverted_index[t].add(eid)
         st = self._strategy_stats[(domain or "general", strategy or "general")]
@@ -222,16 +221,15 @@ class LargeScaleExperienceMemory:
                 (len(rows),),
             ).fetchall()
         for eid, domain, task_type, prompt, strategy, success in tail:
-            if eid not in self._doc_tokens:
-                toks = self._tokenize(f"{domain} {task_type} {prompt} {strategy}")
-                self._doc_tokens[eid] = toks
-                for t in toks:
-                    self._inverted_index[t].add(eid)
-                st = self._strategy_stats[(domain, strategy)]
-                st[1] += 1
-                if success:
-                    st[0] += 1
-                self._total_count += 1
+            # Tail rows were just inserted, so they are not yet in the index.
+            toks = self._tokenize(f"{domain} {task_type} {prompt} {strategy}")
+            for t in toks:
+                self._inverted_index[t].add(eid)
+            st = self._strategy_stats[(domain, strategy)]
+            st[1] += 1
+            if success:
+                st[0] += 1
+            self._total_count += 1
         return inserted
 
     def retrieve_similar(

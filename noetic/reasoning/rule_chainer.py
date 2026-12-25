@@ -145,6 +145,10 @@ class SymbolicRuleChainer:
 
     def reverse_think(self, text: str) -> Optional[str]:
         """Core-governed reverse thinking: work backward from outcomes, targets, or failures."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SymbolicRuleChainer", "reverse_think"):
+            return None
         import re as _re
 
         raw = (text or "").strip()

@@ -24,6 +24,10 @@ class MultiStepPlanningPipeline:
         )
 
     def run(self, text: str, max_steps: int = 5) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "MultiStepPlanningPipeline", "run"):
+            return None
         if not self.is_planning_request(text):
             return None
         self.plans_created += 1

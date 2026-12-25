@@ -99,11 +99,15 @@ class LateralProblemSolver:
         self,
         problem_text: str,
         target_domain_hint: Optional[str] = None,
-    ) -> LateralSolution:
+    ) -> Optional[LateralSolution]:
         """
         Solves an open-ended complex dilemma by discovering how isomorphic
         systems in biology, physics, or nature solved the same archetype.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "LateralProblemSolver", "solve"):
+            return None
         events_start = len(self.mind.metacognition.event_stream)
 
         # 1. Ground concepts from problem description

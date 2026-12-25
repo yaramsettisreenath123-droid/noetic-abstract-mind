@@ -20,7 +20,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 class CommonSenseWorldReasoner:
     """Principle-based physical & causal common-sense reasoner."""
 
-    def __init__(self) -> None:
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
         self.recent_context: List[str] = []
 
     def observe(self, text: str) -> None:
@@ -104,6 +105,10 @@ class CommonSenseWorldReasoner:
         }
 
     def reason(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "_mind", None), "CommonSenseWorldReasoner", "reason"):
+            return None
         low_t = (text or "").lower()
         use_recent = (
             len(text.split()) < 12

@@ -162,7 +162,7 @@ class StructureMappingEngine:
 
                 if self.metacognition:
                     desc = f"Cross-domain analogy bridged: {src_node.label} <==> {cand_node.label}"
-                    recent_descs = {ev.description for ev in self.metacognition.events[-20:]}
+                    recent_descs = {ev.description for ev in self.metacognition.event_stream[-20:]}
                     if desc not in recent_descs:
                         self.metacognition.record_event(
                             event_type=CognitiveEventType.ANALOGY_DISCOVERED,

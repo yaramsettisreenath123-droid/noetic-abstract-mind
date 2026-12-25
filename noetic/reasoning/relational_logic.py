@@ -82,6 +82,10 @@ class RelationalLogicEngine:
         return s
 
     def solve(self, text: str) -> Optional[Dict[str, Any]]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "RelationalLogicEngine", "solve"):
+            return None
         raw = normalize_messy_text((text or "").strip())
         low = raw.lower()
 

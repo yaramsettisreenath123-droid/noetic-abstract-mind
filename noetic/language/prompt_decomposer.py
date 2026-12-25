@@ -311,6 +311,25 @@ class PromptDecomposer:
                 merged_parts.append(p)
         parts = merged_parts
 
+        # A single-line prompt whose own sentences supply the premises for a
+        # question/comparison is one coherent reasoning turn.  Splitting
+        # "A believes X. B observes Y. What happens?" into fragments strips
+        # the premise from the question before any engine sees it.  Explicit
+        # numbered/bulleted task lists and multi-line batches still decompose.
+        from .retrieval_filter import is_self_contained_reasoning
+        _has_task_structure = bool(
+            len([ln for ln in raw.splitlines() if ln.strip()]) > 1
+            or re.search(r"(?im)^\s*(?:\d+[.)]|[-*•])\s+", raw)
+            or re.search(r"\b(?:first|second|third|then|finally)\s*,\s*", low_raw)
+        )
+        if (
+            not is_numbered_question_batch
+            and not _has_task_structure
+            and len(parts) > 1
+            and is_self_contained_reasoning(raw)
+        ):
+            parts = [raw]
+
         sub_prompts: List[SubPrompt] = []
         for idx, p in enumerate(parts, 1):
             role = self._classify_sub_role(p)

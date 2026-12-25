@@ -199,8 +199,12 @@ class GoalPlannerEngine:
         plan["next_action"] = remaining[0] if remaining else "completed"
         return plan
 
-    def run_autonomous_goal_cycle(self, goal: str, max_steps: int = 3) -> Dict[str, Any]:
+    def run_autonomous_goal_cycle(self, goal: str, max_steps: int = 3) -> Optional[Dict[str, Any]]:
         """Long-Term Autonomous Planning: Reuse Lessons -> Meta-Reason -> Advance -> Evaluate Outcome -> Reflect."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "GoalPlannerEngine", "run_autonomous_goal_cycle"):
+            return None
         if self.mind is None:
             return {"goal": goal, "steps_executed": 0}
         plan = self.mind.long_term_goals.get(goal.strip().lower()) or self.mind.create_long_term_goal(goal)
@@ -244,8 +248,12 @@ class GoalPlannerEngine:
             "reflection": plan.get("reflection") or f"Advanced '{plan['goal']}' to {plan['progress_pct']}%.",
         }
 
-    def plan_autonomous_horizon(self, goal: str, max_steps: int = 4) -> Dict[str, Any]:
+    def plan_autonomous_horizon(self, goal: str, max_steps: int = 4) -> Optional[Dict[str, Any]]:
         """Long-term autonomous planning: decompose goal, check ValueSystem safety, reuse lessons, and advance."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "GoalPlannerEngine", "plan_autonomous_horizon"):
+            return None
         if self.mind is None:
             return {"goal": goal, "progress_pct": 0.0, "steps_executed": []}
         res = self.run_autonomous_goal_cycle(goal, max_steps=max_steps)

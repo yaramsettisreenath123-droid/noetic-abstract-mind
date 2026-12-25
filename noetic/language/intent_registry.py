@@ -36,7 +36,11 @@ class IntentRegistry:
 
     def dispatch(self, cortex: Any, text: str, lower: str) -> Optional[str]:
         """Score all matching intents, pick the winner, and execute under Core authority."""
+        from ..cognitive_architecture import ensure_core_cycle
+
         _mind = getattr(cortex, "mind", None)
+        if not ensure_core_cycle(_mind, "IntentRegistry", "dispatch"):
+            return None
         _nlu_pkt = getattr(_mind, "last_nlu_packet", None) if _mind is not None else None
         _has_ev = bool(isinstance(_nlu_pkt, dict) and _nlu_pkt.get("has_supplied_evidence"))
         candidates: List[Tuple[float, IntentEntry]] = []

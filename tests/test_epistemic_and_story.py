@@ -3154,7 +3154,12 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             ],
             "goals": [{"goal_type": "DEDUCTIVE_VALIDITY"}],
         }
-        ir_proof = m.neuro_symbolic_core.solve_from_semantic_ir(custom_ir, "Can isolate_7 be heterotrophic?")
+        # Outside Core's authorized cycle, direct module solving is deactivated; inside Core it succeeds cleanly.
+        self.assertIsNone(
+            m.neuro_symbolic_core.solve_from_semantic_ir(custom_ir, "Can isolate_7 be heterotrophic?")
+        )
+        with m.core_authorized():
+            ir_proof = m.neuro_symbolic_core.solve_from_semantic_ir(custom_ir, "Can isolate_7 be heterotrophic?")
         self.assertIsNotNone(ir_proof)
         self.assertEqual(ir_proof.status, "REFUTED")
 
@@ -3192,6 +3197,79 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(diag_ext.get("kind"), "insufficient_knowledge", diag_ext)
         arb_ext = m.get_last_arbitration()
         self.assertEqual(arb_ext.get("winning_module"), "insufficient_knowledge", arb_ext)
+
+    def test_all_bypassing_modules_deactivated_outside_core_cycle(self):
+        from noetic.reasoning.open_explanation import generate_possible_explanations
+
+        m = NoeticMind(db_path=None)
+        m.core_bypass_blocks.clear()
+
+        # Standalone calls outside Core must be deactivated and recorded (zero independent thinking/answers)
+        self.assertIsNone(m.advanced_math.solve("What is 15 + 27?"))
+        self.assertIsNone(m.relational_logic.solve("Every torin is a belar. No belar floats. Can a torin float?"))
+        self.assertIsNone(m.commonsense.reason("A mug has a metal body and wooden handle on a hot stove. Which gets hot?"))
+        self.assertIsNone(m.constraint_designer.design_from_constraints("A material is strong but heavy and costly. Suggest designs."))
+        self.assertIsNone(m.creative_engine.synthesize("Invent a game using a rope and a ball."))
+        self.assertIsNone(m.opinion_engine.evaluate_evidence_prompt("A device passes 18 of 20 tests while another passes 43 of 50. Which is more reliable?"))
+        self.assertIsNone(m.rule_chainer.reverse_think("The server halted. What could explain why it halted?"))
+        self.assertIsNone(m.neuro_symbolic_core.prove_nl_entailment("Every dog is a mammal. Fido is a dog. Is Fido a mammal?"))
+        self.assertIsNone(m.neuro_symbolic_core.solve_propositional_or_conditional_logic("An alarm sounds whenever either A or B triggers. It sounded and A is normal."))
+        self.assertIsNone(m.story_pipeline.run("Ravi puts the ball in the basket. Dev moves it to the bag. Where is it?"))
+        self.assertIsNone(m.planning_pipeline.run("Create a step by step plan to launch a product."))
+        self.assertIsNone(m.goal_planner.plan_autonomous_horizon("Deploy service safely"))
+        self.assertIsNone(m.goal_planner.run_autonomous_goal_cycle("Deploy service safely"))
+        self.assertIsNone(m.decision_engine.decide("Choose deployment strategy"))
+        self.assertIsNone(m.solver.solve("Design a resilient logistics network"))
+        self.assertIsNone(m.simulation.simulate_hypothesis("Pilot rollout reduces risk"))
+        self.assertIsNone(m.simulation.test_competing_hypotheses("Ice cream sales and drownings correlate"))
+        self.assertIsNone(m.abstract_reasoner.solve_novel_problem("Scenario 1 and Scenario 2. What common principle connects both?"))
+        self.assertIsNone(m.situation_reasoner.reason("Context", "subj", "general", {}, {}))
+        self.assertIsNone(m.intent_registry.dispatch(m.language, "invent a tool", "invent a tool"))
+        self.assertIsNone(generate_possible_explanations("Why does rain fall?", mind=m))
+        self.assertIsNone(generate_possible_explanations("Why does rain fall?"))
+        self.assertIsNone(m.language._core_reasoning_reply("What is 2 + 2?"))
+        self.assertIsNone(m.language._grounded_qa_reply("What is the capital of France?"))
+        self.assertIsNone(m.language._grounded_rag_reply("What is the capital of France?"))
+        self.assertIsNone(m.language._memory_reply("what is a kidney?", "what is a kidney?"))
+
+        blocked_mods = {b["module"] for b in m.core_bypass_blocks}
+        for expected in (
+            "AdvancedMathEngine",
+            "RelationalLogicEngine",
+            "CommonSenseWorldReasoner",
+            "ConstraintDesignEngine",
+            "CreativeSynthesisEngine",
+            "OpinionEngine",
+            "SymbolicRuleChainer",
+            "NeuroSymbolicHybridCore",
+            "StoryUnderstandingPipeline",
+            "MultiStepPlanningPipeline",
+            "GoalPlannerEngine",
+            "AutonomousDecisionEngine",
+            "LateralProblemSolver",
+            "SimulationWorld",
+            "AbstractReasoner",
+            "SituationReasoner",
+            "IntentRegistry",
+            "OpenExplanationReasoner",
+            "NaturalLanguageCortex",
+        ):
+            self.assertIn(expected, blocked_mods, blocked_mods)
+
+        # m.language.converse() must still redirect through Core rather than thinking independently
+        redirected = m.language.converse("What is 14 + 29?")
+        self.assertIn("43", redirected, redirected)
+        self.assertFalse(m._in_core_cycle)
+
+        # Core itself remains fully functional through m.converse()
+        core_ans = m.converse("Every brin is a kesh. No kesh can float. A sample is a brin. Can it float?")
+        self.assertIn("no", core_ans.lower(), core_ans)
+
+        # AST audit should report 0 unguarded entry points
+        rep = m.cognitive_architecture.reverse_engineer_architecture()
+        unguarded = [ep for ep in rep.get("direct_converse_entrypoints", []) if "UNGUARDED" in ep]
+        self.assertEqual(unguarded, [], unguarded)
+        self.assertGreaterEqual(len(rep.get("direct_converse_entrypoints", [])), 15)
 
 
 if __name__ == "__main__":

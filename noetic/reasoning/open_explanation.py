@@ -771,9 +771,12 @@ def _general_answer(
     return "\n".join(lines)
 
 
-def generate_possible_explanations(text: str) -> Optional[str]:
-    """Return a structured explanation, or None if the turn does not ask for
-    explanations at all."""
+def generate_possible_explanations(text: str, mind: Any = None) -> Optional[str]:
+    """Return a structured explanation, or None if called outside Core or not an explanation request."""
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "OpenExplanationReasoner", "explain"):
+        return None
     raw = str(text or "").strip()
     if not raw or "\n\n" in raw:
         return None

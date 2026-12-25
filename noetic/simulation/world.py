@@ -285,8 +285,12 @@ class SimulationWorld:
         hypothesis: str,
         scenario: str = "",
         intervention_var: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Simulate a candidate hypothesis against CausalReasoningEngine, UtilityModel, and WorldState."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SimulationWorld", "simulate_hypothesis"):
+            return None
         hyp = (hypothesis or "").strip()
         low = f"{scenario} {hyp}".lower()
         if getattr(self, "executive", None) is not None and hasattr(self.executive, "consume_resource"):
@@ -295,14 +299,15 @@ class SimulationWorld:
         ce = getattr(self, "causal_engine", None) or (getattr(self.mind, "causal_engine", None) if self.mind else None)
         causal_chain_len = 0
         causal_effects: Dict[str, float] = {}
+        causal_simulation: Dict[str, Any] = {}
         if ce is not None:
-            var = intervention_var
-            if not var:
-                toks = [w for w in re.findall(r"[a-z]{4,}", hyp.lower()) if w not in {"this", "that", "with", "from", "because", "would", "could", "should", "hypothesis"}]
-                var = toks[0] if toks else "hypothesis_action"
-            inv = ce.predict_intervention(var, delta=1.0, max_hops=5)
-            causal_chain_len = len(inv.get("chain", []))
-            causal_effects = inv.get("effects", {})
+            causal_simulation = ce.simulate_counterfactual(
+                f"{scenario}\n{hyp}".strip(),
+                intervention=intervention_var,
+                max_hops=5,
+            )
+            causal_chain_len = len(causal_simulation.get("chain", []))
+            causal_effects = causal_simulation.get("effects", {})
 
         safety = 0.85
         reversibility = 0.80
@@ -331,10 +336,18 @@ class SimulationWorld:
             "vetoed": vetoed,
             "causal_links_triggered": causal_chain_len,
             "predicted_effects": causal_effects,
+            "causal_simulation": causal_simulation,
+            "uncertain_frontier": causal_simulation.get("uncertain_frontier", []),
+            "epistemic_uncertainty": causal_simulation.get("uncertainty", 1.0),
+            "isolated": causal_simulation.get("isolated", True),
         }
 
-    def test_competing_hypotheses(self, prompt: str) -> Dict[str, Any]:
+    def test_competing_hypotheses(self, prompt: str) -> Optional[Dict[str, Any]]:
         """Generate and simulate competing hypotheses inside SimulationWorld, returning ranked results."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SimulationWorld", "test_competing_hypotheses"):
+            return None
         raw = (prompt or "").strip()
         candidates: List[str] = []
 

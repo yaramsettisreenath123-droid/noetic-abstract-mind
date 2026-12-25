@@ -776,8 +776,12 @@ class AbstractReasoner:
             f"7. **Executive Mode Trace:** `{mode_trace}`"
         )
 
-    def solve_novel_problem(self, prompt: str, no_retrieval: bool = True) -> Dict[str, Any]:
+    def solve_novel_problem(self, prompt: str, no_retrieval: bool = True) -> Optional[Dict[str, Any]]:
         """Unified end-to-end pipeline for totally novel problems without stored-fact fallback."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AbstractReasoner", "solve_novel_problem"):
+            return None
         text = (prompt or "").strip()
         low = text.lower()
         stages: List[str] = []

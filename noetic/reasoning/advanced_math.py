@@ -43,6 +43,10 @@ class AdvancedMathEngine:
         self.solved_count: int = 0
 
     def solve(self, text: str) -> Optional[Dict[str, Any]]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(getattr(self, "_mind", None), "AdvancedMathEngine", "solve"):
+            return None
         raw = (text or "").strip()
         if not raw:
             return None

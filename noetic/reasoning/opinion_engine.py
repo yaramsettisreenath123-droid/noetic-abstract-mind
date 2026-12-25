@@ -542,6 +542,10 @@ class OpinionEngine:
         questions or answers. Enforces the 1+1 cap (one opinion pass + one counter-check) and
         logs abstentions strictly in ``negative_memory``.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "OpinionEngine", "evaluate_evidence_prompt"):
+            return None
         import re as _re
         from ..cognitive_architecture import TruthValue
 

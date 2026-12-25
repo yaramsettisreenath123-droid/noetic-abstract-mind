@@ -395,8 +395,14 @@ _REQUEST_START_RE = re.compile(
 _PREMISE_RE = re.compile(
     r"\b(?:is|are|was|were|am)\b"
     r"|\b(?:has|have|had|contains?|holds?|owns?|needs?|requires?|uses?|"
-    r"can|cannot|can't|could|must|enables?|prevents?|causes?|implies?)\b"
-    r"|\b(?:gave|give|gives|put|puts|placed|place|moved|move|moves|kept|keep|"
+    r"can|cannot|can't|could|must|should|enables?|prevents?|causes?|implies?|"
+    r"learns?|learned|discovers?|discovered|observes?|observed|notices?|noticed|"
+    r"remembers?|remembered|recalls?|recalled|believes?|believed|expects?|"
+    r"produces?|produced|makes?|made|creates?|created|increases?|increased|"
+    r"decreases?|decreased|reduces?|reduced|raises?|raised|lowers?|lowered|"
+    r"changes?|changed|alters?|altered|modifies?|modified|travels?|traveled|"
+    r"moves?|moved|drives?|drove|walks?|walked|flows?|flowed|supports?|supported)\b"
+    r"|\b(?:gave|give|gives|put|puts|placed|place|kept|keep|"
     r"stored|store|lives|live|located|remains?|stays?|belongs?)\b"
     r"|\b(?:older|younger|taller|shorter|larger|smaller|bigger|heavier|lighter|"
     r"faster|slower|higher|lower|before|after|than)\b"
@@ -419,20 +425,51 @@ def is_self_contained_reasoning(text: str) -> bool:
         if part.strip()
     ]
     if len(sentences) < 2:
-        # A single sentence cannot be both the premise and the request, so
-        # "What is the capital of France?" is never mistaken for one.
-        return False
+        # A plain single question ("What is the capital of France?") has no
+        # premise of its own.  A conditional/hypothetical question supplies
+        # its premise in the same sentence, so it is self-contained.
+        return bool(
+            re.match(r"^\s*(?:if|suppose|assume|imagine|given)\b", clean, re.IGNORECASE)
+            and len(clean.split()) >= 5
+            and ("?" in clean or _REQUEST_START_RE.match(clean))
+        )
     has_premise = False
     has_request = False
     for sentence in sentences:
+        # Conditional/hypothetical premises can be the same sentence as the
+        # question ("If X requires Y, does Y automatically make X?").  Read
+        # the premise clause before treating the sentence as only a request.
+        starts_cond = bool(re.match(r"^\s*(?:if|suppose|imagine|assume|given|consider)\b", sentence, re.IGNORECASE))
+        if starts_cond and len(sentence.split()) >= 4:
+            has_premise = True
         # The request may be interrogative ("Is Felix an animal?") or
         # imperative ("Give three possible explanations."), so both count.
         if "?" in sentence or _REQUEST_START_RE.match(sentence):
             has_request = True
             continue
-        if len(sentence.split()) >= 3 and _PREMISE_RE.search(sentence):
+        if len(sentence.split()) >= 3 and (_PREMISE_RE.search(sentence) or starts_cond):
             has_premise = True
-    return has_premise and has_request
+    if has_premise and has_request:
+        return True
+
+    # A single conditional sentence can carry its own premise plus question.
+    if len(sentences) == 1:
+        if re.match(r"^\s*(?:if|suppose|assume|imagine|given)\b", clean, re.IGNORECASE) and (
+            "?" in clean or _REQUEST_START_RE.match(clean)
+        ):
+            return True
+        return False
+
+    # Two linked requests about named concepts ("Explain how A and B are
+    # similar. Identify one difference that limits the analogy.") need the
+    # same reasoning turn even though neither sentence alone states a fact.
+    if has_request and re.search(
+        r"\b(?:explain|describe|compare|analy[sz]e|identify|state)\b[^.?!]*\b(?:similar|analog|difference|distinction|connection|relationship|like)\b",
+        clean,
+        re.IGNORECASE,
+    ):
+        return True
+    return False
 
 _RESPONSE_RELEVANCE_STOPWORDS = {
     "what", "who", "where", "when", "why", "how", "which", "is", "are",
@@ -495,12 +532,12 @@ def is_response_relevant(user_text: str, reply: str) -> bool:
         return True
     if "confidence:" in reply_lower and "reasoning trace:" in reply_lower:
         return True
-    if re.search(r"\b\d+(?:\.\d+)?\s*(?:\*|x|×|/|\+|-|times)\s*\d+(?:\.\d+)?\b", user_text, re.I):
-        return True
-    # Numeric questions ("what is 15% of 200?") are legitimately answered by a
-    # bare number ("30").  Requiring lexical overlap would reject a correct
-    # arithmetic result simply because it does not repeat the question words.
-    if re.search(r"\d", user_text) and re.search(r"\d", reply):
+    # A bare numeric result is acceptable for a calculation prompt; digits alone do not establish relevance.
+    if (
+        re.search(r"\b(?:calculate|compute|what\s+is|how\s+much|how\s+many|solve)\b", user_text, re.I)
+        and re.search(r"\d", user_text)
+        and re.fullmatch(r"\s*[\*`_]*\s*-?\d+(?:\.\d+)?(?:\s*%?)\s*[\*`_.,! ]*\s*", reply)
+    ):
         return True
 
     def _norm_term(term: str) -> str:

@@ -132,6 +132,211 @@ class CausalReasoningEngine:
                 pass
         return rec
 
+    @staticmethod
+    def _causal_key(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
+
+    @staticmethod
+    def _split_arrow_line(line: str) -> List[str]:
+        arrow_re = re.compile(r"->|" + re.escape(chr(0x2192)))
+        matches = list(arrow_re.finditer(line or ""))
+        if not matches:
+            return []
+        first, last = matches[0], matches[-1]
+        left = re.split(r"[.!?]", line[:first.start()])[-1]
+        right = re.split(r"[.!?]", line[last.end():])[0]
+        middle = [line[matches[i].end():matches[i + 1].start()] for i in range(len(matches) - 1)]
+        parts = [left, *middle, right]
+        parts[0] = re.sub(r"^(?:question|context|assumption)\s*:\s*", "", parts[0].strip(), flags=re.IGNORECASE)
+        return [part.strip(" \t,;") for part in parts if part.strip(" \t,;")]
+
+    def _temporary_edges_from_text(self, text: str) -> List[CausalEdge]:
+        """Read causal relationships asserted in this prompt without storing them."""
+        found: Dict[Tuple[str, str], CausalEdge] = {}
+        arrow_re = re.compile(r"->|" + re.escape(chr(0x2192)))
+        for line in (text or "").splitlines():
+            if arrow_re.search(line):
+                parts = self._split_arrow_line(line)
+                for cause, effect in zip(parts, parts[1:]):
+                    c, e = self._causal_key(cause), self._causal_key(effect)
+                    if c and e:
+                        found[(c, e)] = CausalEdge(c, e, 0.8, "prompt_assumption")
+
+        relation = re.compile(
+            r"\b([a-z][a-z0-9 _'-]{0,55}?)\s+"
+            r"(causes?|increases?|raises?|boosts?|reduces?|lowers?|decreases?|"
+            r"leads?\s+to|results?\s+in|drives?|depends?\s+on|requires?)\s+"
+            r"([a-z][a-z0-9 _'-]{0,55}?)(?=[,.!?;\n]|\s+and\s+|$)",
+            re.IGNORECASE,
+        )
+        for match in relation.finditer(text or ""):
+            cause, verb, effect = match.groups()
+            cause = re.sub(r"^(?:if|when|suppose|assume|imagine)\s+", "", cause.strip(), flags=re.IGNORECASE)
+            c, e = self._causal_key(cause), self._causal_key(effect)
+            if c and e and c != e:
+                polarity = -0.8 if verb.lower().startswith(("reduc", "lower", "decreas")) else 0.8
+                found[(c, e)] = CausalEdge(c, e, polarity, "prompt_assumption")
+        return list(found.values())
+
+    def simulate_counterfactual(
+        self,
+        text: str,
+        *,
+        intervention: Optional[str] = None,
+        change: Optional[str] = None,
+        assumed_edges: Optional[List[Tuple[str, str]]] = None,
+        intervention_delta: Optional[float] = None,
+        max_hops: int = 8,
+    ) -> Dict[str, Any]:
+        """Propagate a temporary assumption through known and prompt-local causal links.
+
+        This method is deliberately read-only with respect to the stored causal graph,
+        world beliefs, and user facts. Prompt-local relations exist only for this call.
+        """
+        raw = (text or "").strip()
+        low = raw.lower()
+        local_edges = self._temporary_edges_from_text(raw)
+        for cause, effect in assumed_edges or []:
+            c, e = self._causal_key(cause), self._causal_key(effect)
+            if c and e and c != e:
+                local_edges.append(CausalEdge(c, e, 0.8, "prompt_assumption"))
+        edges: Dict[Tuple[str, str], CausalEdge] = dict(self.edges)
+        # Reuse explicitly causal knowledge from the semantic lattice. Taxonomic,
+        # analogous, and correlational links are intentionally excluded.
+        lattice = getattr(getattr(self.mind, "memory", None), "lattice", None)
+        lattice_nodes = getattr(lattice, "nodes", {}) if lattice is not None else {}
+        if lattice is not None:
+            positive_relations = {"causes", "caused_by", "enables", "supports", "promotes", "increases"}
+            negative_relations = {"inhibits", "prevents", "reduces", "decreases", "negatively_affects"}
+            for source_id, outgoing in getattr(lattice, "out_edges", {}).items():
+                source_node = lattice_nodes.get(source_id)
+                source_label = getattr(source_node, "label", source_id)
+                for lattice_edge in outgoing:
+                    relation = re.sub(r"\s+", "_", str(getattr(lattice_edge, "relation", "")).lower())
+                    if relation not in positive_relations | negative_relations:
+                        continue
+                    target_id = getattr(lattice_edge, "target", "")
+                    target_node = lattice_nodes.get(target_id)
+                    target_label = getattr(target_node, "label", target_id)
+                    if relation == "caused_by":
+                        source_label, target_label = target_label, source_label
+                    c, e = self._causal_key(source_label), self._causal_key(target_label)
+                    if c and e and c != e:
+                        magnitude = max(0.0, min(1.0, float(getattr(lattice_edge, "weight", 0.7))))
+                        polarity = -magnitude if relation in negative_relations else magnitude
+                        edges[(c, e)] = CausalEdge(c, e, polarity, f"semantic_lattice:{relation}")
+        edges.update({(edge.cause, edge.effect): edge for edge in local_edges})
+        adjacency: Dict[str, List[CausalEdge]] = {}
+        nodes: Set[str] = set()
+        for edge in edges.values():
+            adjacency.setdefault(edge.cause, []).append(edge)
+            nodes.update((edge.cause, edge.effect))
+
+        premise = re.search(
+            r"\b(?:if|suppose|assume|imagine|consider|given|what\s+if)\s+(.+?)(?:[,;.!?]|\bwhat\b|\bhow\b|\bwhy\b|$)",
+            low,
+        )
+        premise_text = premise.group(1).strip() if premise else low
+
+        if intervention:
+            root_text = intervention.strip()
+        else:
+            root_text = ""
+            # Prefer a known graph variable explicitly named in the premise.
+            for node in sorted(nodes, key=len, reverse=True):
+                label = node.replace("_", " ")
+                if re.search(rf"\b{re.escape(label)}\b", premise_text):
+                    root_text = label
+                    break
+            if not root_text:
+                changed = re.search(
+                    r"^(.+?)\s+(?:suddenly\s+)?(?:increases?|rises?|grows?|doubles?|"
+                    r"decreases?|drops?|falls?|shrinks?|halves?|reverses?|disappears?|"
+                    r"stops?|fails?|is\s+removed|changes?)\b",
+                    premise_text,
+                )
+                if changed:
+                    root_text = changed.group(1).strip()
+                elif local_edges:
+                    root_text = local_edges[0].cause.replace("_", " ")
+                else:
+                    root_text = premise_text.split()[0] if premise_text.split() else "unspecified_variable"
+
+            root_terms = {self._singular_causal_term(t) for t in re.findall(r"[a-z0-9]+", root_text)}
+            if root_terms:
+                matches = []
+                for node in nodes:
+                    node_terms = {self._singular_causal_term(t) for t in node.split("_")}
+                    coverage = len(root_terms & node_terms) / len(root_terms)
+                    if coverage >= 0.5:
+                        matches.append((coverage, len(node_terms), node))
+                if matches:
+                    root_text = max(matches)[2].replace("_", " ")
+
+        root = self._causal_key(root_text)
+        if change is None:
+            change_match = re.search(
+                r"\b(increases?|rises?|grows?|doubles?|decreases?|falls?|shrinks?|"
+                r"halves?|reverses?|disappears?|stops?|fails?|removed|drops?|changes?)\b",
+                premise_text,
+            )
+            change = change_match.group(1).lower() if change_match else "changed"
+        delta_match = re.search(r"\bby\s+(\d+(?:\.\d+)?)\s*%", low)
+        magnitude = float(delta_match.group(1)) / 100.0 if delta_match else 1.0
+        negative_change = change.startswith(("decreas", "fall", "shrink", "half", "reverse", "disappear", "stop", "fail", "removed"))
+        propagated_input = -magnitude if negative_change else magnitude
+        if intervention_delta is not None:
+            propagated_input = float(intervention_delta)
+
+        effects: Dict[str, float] = {}
+        paths: List[List[str]] = []
+        frontier: Set[str] = set()
+        chain: List[Dict[str, Any]] = []
+
+        def walk(node: str, delta: float, path: List[str]) -> None:
+            outgoing = [edge for edge in adjacency.get(node, []) if edge.effect not in path]
+            if not outgoing:
+                frontier.add(node)
+                return
+            for edge in outgoing:
+                propagated = round(delta * edge.strength * 0.9, 4)
+                effects[edge.effect] = round(effects.get(edge.effect, 0.0) + propagated, 4)
+                next_path = path + [edge.effect]
+                chain.append({"from": node, "to": edge.effect, "delta": propagated, "mechanism": edge.mechanism, "hop": len(path)})
+                if len(next_path) - 1 >= max_hops:
+                    frontier.add(edge.effect)
+                else:
+                    walk(edge.effect, propagated, next_path)
+                paths.append(next_path)
+
+        walk(root, propagated_input, [root])
+        evidence_count = len(chain)
+        uncertainty = 1.0 if evidence_count == 0 else round(1.0 / (1.0 + evidence_count + len(frontier)), 3)
+        return {
+            "intervention": root.replace("_", " "),
+            "change": change,
+            "delta": propagated_input,
+            "effects": effects,
+            "chain": chain,
+            "paths": paths,
+            "max_depth": max((item["hop"] for item in chain), default=0),
+            "uncertain_frontier": sorted(frontier),
+            "uncertainty": uncertainty,
+            "evidence_count": evidence_count,
+            "temporary_edges": len(local_edges),
+            "isolated": True,
+        }
+
+    @staticmethod
+    def _singular_causal_term(term: str) -> str:
+        if len(term) > 4 and term.endswith("ies"):
+            return term[:-3] + "y"
+        if len(term) > 3 and term.endswith("es") and term[-3] in "sxz":
+            return term[:-2]
+        if len(term) > 3 and term.endswith("s"):
+            return term[:-1]
+        return term
+
     def check_confounder(self, var_a: str, var_b: str) -> Dict[str, Any]:
         """Detect whether two correlated variables share a common confounder rather than direct causation."""
         a = re.sub(r"\s+", "_", var_a.strip().lower())
@@ -173,34 +378,39 @@ class CausalReasoningEngine:
     # General Natural-Language Causal & Statistical Reasoning Analyzers
     # ------------------------------------------------------------------
     def parse_and_predict_causal_graph(self, text: str) -> Optional[Dict[str, Any]]:
-        """Parse explicit `A -> B` or chained `A -> B -> C -> D` causal edges from text and propagate multi-hop effects."""
+        """Parse and propagate prompt-local graph edges without persisting assumptions."""
         edges_found: List[Tuple[str, str]] = []
+        arrow_re = re.compile(r"->|" + re.escape(chr(0x2192)))
         for line in (text or "").splitlines():
-            if "->" in line or "→" in line:
-                parts = [p.strip() for p in re.split(r"\s*(?:->|→)\s*", line.strip()) if p.strip()]
+            if arrow_re.search(line):
+                parts = self._split_arrow_line(line)
                 if len(parts) >= 2 and all(len(p) <= 45 for p in parts):
-                    for i in range(len(parts) - 1):
-                        c, e = parts[i], parts[i + 1]
-                        if re.match(r"^[A-Za-z][A-Za-z0-9 _-]{0,44}$", c) and re.match(r"^[A-Za-z][A-Za-z0-9 _-]{0,44}$", e):
-                            edges_found.append((c, e))
-                            self.add_causal_edge(c, e, strength=0.80, mechanism="user_causal_graph")
+                    for cause, effect in zip(parts, parts[1:]):
+                        if re.match(r"^[A-Za-z][A-Za-z0-9 _-]{0,44}$", cause) and re.match(r"^[A-Za-z][A-Za-z0-9 _-]{0,44}$", effect):
+                            edges_found.append((cause, effect))
         if not edges_found:
             return None
 
         low = text.lower()
-        pct_m = re.search(r"\b(increased|raised|boosted|decreased|reduced|cut)\s+by\s+(\d+(?:\.\d+)?)\s*%", low)
+        pct_m = re.search(r"\b(increas\w*|rais\w*|boost\w*|decreas\w*|reduc\w*|cut)\s+by\s+(\d+(?:\.\d+)?)\s*%", low)
+        change = pct_m.group(1) if pct_m else "increased"
         delta = 0.50
         if pct_m:
             val = float(pct_m.group(2)) / 100.0
-            delta = -val if pct_m.group(1) in ("decreased", "reduced", "cut") else val
+            delta = -val if change.startswith(("decreas", "reduc", "cut")) else val
 
-        # Pick the mentioned cause variable if present in edges, else the root of the first edge
         cause = edges_found[0][0]
-        for c, _ in edges_found:
-            if c.lower() in low.split("question:")[-1]:
-                cause = c
+        for candidate, _ in edges_found:
+            if candidate.lower() in low.split("question:")[-1]:
+                cause = candidate
                 break
-        inv = self.predict_intervention(cause, delta=delta, max_hops=10)
+        inv = self.simulate_counterfactual(
+            text,
+            intervention=cause,
+            change=change,
+            intervention_delta=delta,
+            max_hops=10,
+        )
         return {
             "edges": edges_found,
             "intervention_var": cause,
@@ -378,8 +588,6 @@ class CausalReasoningEngine:
     def analyze_prose_causal_clauses(self, frame: Any, text: str) -> Dict[str, Any]:
         """Analyze freer prose causal clauses ('X led to Y', 'because of X, Y', 'despite X, Y')."""
         edges = list(getattr(frame, "causal_edges", []) or [])
-        for c, e in edges:
-            self.add_causal_edge(c, e, strength=0.80, mechanism="prose_causal_clause")
         primary_factor = (getattr(frame, "entities", {}) or {}).get("primary_factor", "")
         primary_outcome = (getattr(frame, "entities", {}) or {}).get("primary_outcome", "")
         low = (text or "").lower()
@@ -393,7 +601,12 @@ class CausalReasoningEngine:
         elif edges:
             chain_parts = [f"**{c}** drove **{e}**" for c, e in edges]
             explanation = "From the causal links described: " + "; and ".join(chain_parts) + "."
-            inv = self.predict_intervention(edges[0][0], delta=1.0, max_hops=4)
+            inv = self.simulate_counterfactual(
+                text,
+                intervention=edges[0][0],
+                assumed_edges=edges,
+                max_hops=4,
+            )
             advice = (
                 f"Addressing the root driver (**{edges[0][0]}**) propagates downstream across {len(inv['chain'])} link(s) to change **{edges[-1][1]}**."
             )

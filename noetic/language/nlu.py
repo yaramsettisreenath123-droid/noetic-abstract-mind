@@ -585,6 +585,10 @@ class NaturalLanguageCortex:
         Every engine inside is guarded and returns None when the turn is not
         its kind of problem, so None simply means "no engine claimed it".
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "NaturalLanguageCortex", "_core_reasoning_reply"):
+            return None
         core_reasoning = getattr(self.mind, "reason_from_prompt_fallback", None)
         if not callable(core_reasoning):
             return None
@@ -605,6 +609,10 @@ class NaturalLanguageCortex:
         return self._record_turn(text, answer)
 
     def _grounded_qa_reply(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "NaturalLanguageCortex", "_grounded_qa_reply"):
+            return None
         if is_direct_qa_excluded(text.lower()):
             return None
         hit = self.qa_index.search_qa(text, min_score=0.55)
@@ -638,6 +646,10 @@ class NaturalLanguageCortex:
         reply, even though the answer was present in local documents.  This
         path keeps that evidence connected to the answer pipeline.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "NaturalLanguageCortex", "_grounded_rag_reply"):
+            return None
         if is_direct_qa_excluded(text.lower()):
             return None
         query = self._strip_query_prefixes(text).strip(" ?!.")
@@ -775,6 +787,10 @@ class NaturalLanguageCortex:
         return best
 
     def _memory_reply(self, text: str, lower: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "NaturalLanguageCortex", "_memory_reply"):
+            return None
         typo_map = {
             "anotomy": "anatomy",
             "anatomny": "anatomy",
