@@ -2814,6 +2814,22 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_idk = m.converse("reverse think: zqxv_unknown_node")
         self.assertIn("i don't know", r_idk.lower(), r_idk)
 
+    def test_core_reverse_engineering_audit_and_zero_unregistered_tiers(self):
+        m = NoeticMind(test_mode=True)
+        out = m.converse("reverse engineer core")
+        self.assertIn("Core Architecture Reverse-Engineering Audit", out)
+        self.assertIn("Architecture Gaps Discovered:", out)
+
+        rep = m.reverse_engineer_core()
+        self.assertEqual(rep["subsystems_connected"], rep["subsystems_total"])
+        self.assertEqual(rep["orphan_modules"], [])
+        self.assertEqual(rep["unwired_nodes"], [])
+        # All 32 previously discovered unregistered Core sources must now be registered!
+        self.assertEqual(rep["unregistered_sources"], [], f"Unregistered: {rep['unregistered_sources']}")
+        self.assertFalse(any("UNGUARDED" in ep for ep in rep["direct_converse_entrypoints"]))
+        self.assertGreater(rep["modules_scanned"], 100)
+        self.assertGreater(rep["lines_of_code"], 30000)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2737,3 +2737,184 @@ class CognitiveArchitecture:
             "flow_stages": list(COGNITIVE_FLOW_STAGES),
             "hybrid_core_all_pillars": bool(hc_pillars) and all(hc_pillars.values()),
         }
+
+    def reverse_engineer_architecture(self) -> Dict[str, Any]:
+        """Static AST + runtime reverse-engineering of Noetic's own architecture & real gaps."""
+        import ast as _ast
+        import re
+        from pathlib import Path as _Path
+
+        pkg_root = _Path(__file__).resolve().parent
+        repo_root = pkg_root.parent
+        py_files = sorted(p for p in pkg_root.rglob("*.py") if p.name != "__init__.py")
+
+        file_texts: Dict[_Path, str] = {}
+        scan_dirs = [pkg_root]
+        if (repo_root / "tests").is_dir():
+            scan_dirs.append(repo_root / "tests")
+        if (repo_root / "demo.py").is_file():
+            try:
+                file_texts[repo_root / "demo.py"] = (repo_root / "demo.py").read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                pass
+        for sdir in scan_dirs:
+            for p in sdir.rglob("*.py"):
+                try:
+                    file_texts[p] = p.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    pass
+
+        total_classes = 0
+        total_functions = 0
+        total_lines = 0
+        orphan_modules: List[str] = []
+        silent_except_hotspots: List[Tuple[str, int]] = []
+        unregistered_sources: Set[str] = set()
+        submitted_sources: Set[str] = set()
+        direct_entry_points: List[str] = []
+
+        resolver = getattr(self.core, "conflict_resolver", None)
+        known_tiers = set(getattr(resolver, "_SOURCE_TIERS", {}).keys()) if resolver else set()
+
+        for p in py_files:
+            rel = str(p.relative_to(repo_root)).replace("\\", "/")
+            src = file_texts.get(p, "")
+            total_lines += len(src.splitlines())
+
+            # Reference check across package + tests + demo
+            stem = p.stem
+            refs = sum(
+                1 for other_p, other_txt in file_texts.items()
+                if other_p != p and re.search(rf"\b{re.escape(stem)}\b", other_txt)
+            )
+            if refs == 0:
+                orphan_modules.append(rel)
+
+            try:
+                tree = _ast.parse(src)
+            except SyntaxError:
+                continue
+
+            for node in _ast.walk(tree):
+                if isinstance(node, _ast.ClassDef):
+                    total_classes += 1
+                    # Check public `converse` / `reason` / `decide` methods outside Core for bypass risk
+                    if p.name not in ("core.py", "cognitive_architecture.py", "prompt_first_pipeline.py"):
+                        for item in node.body:
+                            if isinstance(item, _ast.FunctionDef) and item.name == "converse":
+                                has_core_guard = "_in_core_cycle" in src
+                                direct_entry_points.append(
+                                    f"{rel}:{node.name}.{item.name} ({'guarded' if has_core_guard else 'UNGUARDED'})"
+                                )
+                elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                    total_functions += 1
+                elif isinstance(node, _ast.ExceptHandler):
+                    if len(node.body) == 1 and isinstance(node.body[0], _ast.Pass):
+                        silent_except_hotspots.append((rel, int(getattr(node, "lineno", 0))))
+                elif isinstance(node, _ast.Call):
+                    fn_nm = ""
+                    if isinstance(node.func, _ast.Attribute):
+                        fn_nm = node.func.attr
+                    elif isinstance(node.func, _ast.Name):
+                        fn_nm = node.func.id
+                    if fn_nm in ("_submit_core_response", "propose") and len(node.args) >= 2:
+                        arg1 = node.args[1]
+                        if isinstance(arg1, _ast.Constant) and isinstance(arg1.value, str) and arg1.value.strip():
+                            s_val = arg1.value.strip()
+                            submitted_sources.add(s_val)
+                            if known_tiers and s_val not in known_tiers and not s_val.startswith("tool_"):
+                                unregistered_sources.add(s_val)
+
+        # Runtime architecture interconnection + subsystem coverage audit
+        graph = self.architecture_graph()
+        inter = self.verify_full_interconnection()
+        unwired_nodes: List[str] = []
+        for layer_name, linfo in graph.get("layers", {}).items():
+            for nname, ndata in linfo.get("nodes", {}).items():
+                if not (ndata.get("present") and ndata.get("wired_to_core")):
+                    unwired_nodes.append(f"{layer_name}/{nname}")
+
+        # Real structural gaps found from actual AST + runtime telemetry
+        gaps: List[Dict[str, str]] = []
+        if orphan_modules:
+            gaps.append({
+                "severity": "MEDIUM",
+                "area": "dead_modules",
+                "detail": f"{len(orphan_modules)} zero-reference orphan module(s): {', '.join(orphan_modules[:5])}",
+            })
+        if unwired_nodes:
+            gaps.append({
+                "severity": "HIGH",
+                "area": "unwired_subsystems",
+                "detail": f"{len(unwired_nodes)} subsystem(s) not wired to Core: {', '.join(unwired_nodes[:5])}",
+            })
+        if unregistered_sources:
+            gaps.append({
+                "severity": "HIGH",
+                "area": "unregistered_conflict_tiers",
+                "detail": f"{len(unregistered_sources)} submitted response source(s) missing from ConflictResolutionHierarchy._SOURCE_TIERS (defaulting to USER_TEXT): {', '.join(sorted(unregistered_sources)[:8])}",
+            })
+        unguarded_entries = [ep for ep in direct_entry_points if "UNGUARDED" in ep]
+        if unguarded_entries:
+            gaps.append({
+                "severity": "HIGH",
+                "area": "unguarded_bypass_entry",
+                "detail": f"Direct converse() without Core guard: {', '.join(unguarded_entries)}",
+            })
+        # Count silent `except ...: pass` in core/reasoning/language
+        core_silent = [h for h in silent_except_hotspots if any(k in h[0] for k in ("core.py", "prompt_first_pipeline.py", "cognitive_architecture.py", "opinion_engine.py"))]
+        if core_silent:
+            sample = ", ".join(f"{f.split('/')[-1]}:{ln}" for f, ln in core_silent[:6])
+            gaps.append({
+                "severity": "MEDIUM",
+                "area": "silent_exception_swallowing",
+                "detail": f"{len(core_silent)} `except ...: pass` block(s) in Core/pipeline modules ({sample}) hide failures instead of logging.",
+            })
+        # Check live LLM / semantic translator boundary
+        has_neural_translator = bool(getattr(self.core, "local_llm_translator", None))
+        if not has_neural_translator:
+            gaps.append({
+                "severity": "INFO",
+                "area": "open_language_translator",
+                "detail": "Running 100% offline deterministic rules + WordNet + Z3 (no pretrained neural Narsese translator attached — open-ended novel phrasing relies on rule/semantic coverage).",
+            })
+        # Check persistent project workspace create/git defaults
+        pw = getattr(self.core, "project_worker", None)
+        if pw is not None and not pw.permissions.allow_create_file:
+            gaps.append({
+                "severity": "INFO",
+                "area": "swe_permissions_locked",
+                "detail": "Autonomous SWE `create_file` and `git_ops` are disabled by default until explicitly granted via `grant permission:`.",
+            })
+
+        return {
+            "central_authority": "NoeticMind.Core",
+            "modules_scanned": len(py_files),
+            "classes_count": total_classes,
+            "functions_count": total_functions,
+            "lines_of_code": total_lines,
+            "subsystems_connected": inter["connected_subsystems"],
+            "subsystems_total": inter["total_subsystems"],
+            "submitted_sources_count": len(submitted_sources),
+            "unregistered_sources": sorted(unregistered_sources),
+            "orphan_modules": orphan_modules,
+            "unwired_nodes": unwired_nodes,
+            "silent_except_total": len(silent_except_hotspots),
+            "core_silent_excepts": len(core_silent),
+            "direct_converse_entrypoints": direct_entry_points,
+            "gaps_found": gaps,
+        }
+
+    def format_reverse_engineering_report(self) -> str:
+        """Return a clean human-readable self-audit & architecture gap report."""
+        rep = self.reverse_engineer_architecture()
+        lines = [
+            f"**Core Architecture Reverse-Engineering Audit (`{rep['central_authority']}`):**",
+            f"  • **Codebase Footprint (AST scan):** `{rep['modules_scanned']}` modules, `{rep['classes_count']}` classes, `{rep['functions_count']}` functions, `{rep['lines_of_code']:,}` LOC.",
+            f"  • **Core Wiring:** `{rep['subsystems_connected']}/{rep['subsystems_total']}` subsystems connected across `8` layers; `{rep['submitted_sources_count']}` submitted response sources audited.",
+            f"  • **Orphan Modules:** `{len(rep['orphan_modules'])}` | **Unwired Nodes:** `{len(rep['unwired_nodes'])}` | **Unregistered Hierarchy Sources:** `{len(rep['unregistered_sources'])}` | **Silent `except: pass` (Core/Pipeline):** `{rep['core_silent_excepts']}` (`{rep['silent_except_total']}` total).",
+            "\n**Architecture Gaps Discovered:**",
+        ]
+        for g in rep["gaps_found"]:
+            lines.append(f"  • **[{g['severity']}] `{g['area']}`:** {g['detail']}")
+        return "\n".join(lines)

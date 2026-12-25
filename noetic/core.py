@@ -910,6 +910,15 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
+        # Core self-reverse-engineering & architecture gap inspection (read-only AST + runtime audit).
+        if re.match(
+            r"^\s*(?:reverse\s+engineer(?:\s+core|\s+yourself|\s+architecture)?|find\s+architecture\s+gaps|architecture\s+(?:audit|gaps)|core\s+self\s+audit)[.?!]*$",
+            lower,
+        ):
+            reply = self.cognitive_architecture.format_reverse_engineering_report()
+            self._submit_core_response(reply, "core_reverse_engineering", 0.99)
+            return reply
+
         # Explicit Reverse Thinking command routed directly through Core & SymbolicRuleChainer.
         if re.match(r"^\s*(?:reverse\s+think(?:ing)?|work(?:ing)?\s+backward(?:s)?|backward\s+reason(?:ing)?)\s*:", lower):
             rt_ans = self.reverse_think(raw)
@@ -3739,6 +3748,10 @@ class NoeticMind:
         if getattr(self, "rule_chainer", None) is not None and hasattr(self.rule_chainer, "reverse_think"):
             return self.rule_chainer.reverse_think(query)
         return None
+
+    def reverse_engineer_core(self) -> Dict[str, Any]:
+        """Run AST + runtime reverse-engineering self-audit of Noetic's architecture and gaps."""
+        return self.cognitive_architecture.reverse_engineer_architecture()
 
     def central_think_and_decide(
         self,
