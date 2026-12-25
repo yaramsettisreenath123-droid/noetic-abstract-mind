@@ -69,6 +69,10 @@ class SymbolicRuleChainer:
 
     def prove_causal_chain(self, source_id: str, target_id: str, max_depth: int = 5) -> Optional[ProofChain]:
         """BFS backward/forward proof finding the cleanest multi-step causal chain."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SymbolicRuleChainer", "prove_causal_chain"):
+            return None
         nodes = self.mind.memory.lattice.nodes
         if source_id not in nodes or target_id not in nodes:
             return None
@@ -115,6 +119,10 @@ class SymbolicRuleChainer:
 
     def infer_upstream(self, target_id: str, max_depth: int = 4) -> List[Dict[str, Any]]:
         """Backward-chain upstream causes/preconditions and blockers leading into target_id."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SymbolicRuleChainer", "infer_upstream"):
+            return []
         nodes = self.mind.memory.lattice.nodes
         if target_id not in nodes:
             return []
@@ -452,6 +460,10 @@ class SymbolicRuleChainer:
 
     def infer_downstream(self, source_id: str, max_depth: int = 3) -> List[Dict[str, Any]]:
         """Forward-chain all reachable causal consequences up to max_depth."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SymbolicRuleChainer", "infer_downstream"):
+            return []
         nodes = self.mind.memory.lattice.nodes
         if source_id not in nodes:
             return []

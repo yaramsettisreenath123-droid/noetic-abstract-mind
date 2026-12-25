@@ -848,6 +848,7 @@ class NaturalLanguageCortex:
         ):
             return self.mind.converse(text)
         if not raw:
+            self.last_retrieval_trace = {"source": "nlu_empty_prompt", "query": raw, "score": 1.0}
             return self._record_turn("", "I'm listening. What would you like to explore?")
 
         lower = raw.lower().strip()
@@ -947,24 +948,49 @@ class NaturalLanguageCortex:
                 self.mind.world_state.explain_belief(explain_belief.group(1).strip()),
             )
 
-        analogy_reply = resolve_that_analogy(raw)
+        # Self-contained premises / structured logical/state prompts must NEVER be hijacked
+        # by early NLU keyword handlers (definitions, analogies, design hints, estimates).
+        _sem_ir = getattr(self.mind, "_current_semantic_ir", None) if self.mind is not None else None
+        _formal_kinds = {
+            "universal", "negative_universal", "existential",
+            "conditional_rule", "disjunctive", "conjunctive_requirement",
+            "temporal_event", "agent_belief",
+        }
+        _has_formal_ir = bool(
+            isinstance(_sem_ir, dict)
+            and (
+                any(p.get("kind") in _formal_kinds for p in (_sem_ir.get("premises") or []) if isinstance(p, dict))
+                or len(_sem_ir.get("operations") or []) >= 1
+            )
+        )
+        _has_structured_premises = bool(is_self_contained_reasoning(raw) or _has_formal_ir)
+        if _has_structured_premises:
+            reasoned_first = self._core_reasoning_reply(raw)
+            if reasoned_first is not None:
+                return reasoned_first
+
+        analogy_reply = resolve_that_analogy(raw, mind=self.mind)
         if analogy_reply is not None:
+            self.last_retrieval_trace = {"source": "nlu_analogy", "query": raw, "score": 0.90}
             return self._record_turn(raw, analogy_reply)
 
-        estimate_reply = estimate(raw)
+        estimate_reply = estimate(raw, mind=self.mind)
         if estimate_reply is not None:
             critique = ""
             if re.search(r"\b(?:critique|weakness|weakest|identify weakness)", lower):
                 critique = "\n\n**Critique:** The numerical result is only an order-of-magnitude estimate."
+            self.last_retrieval_trace = {"source": "nlu_estimation", "query": raw, "score": 0.85}
             return self._record_turn(raw, estimate_reply + critique)
 
         # Ambiguous bare terms (and "tell me about <term>") must ask which
         # sense the user means before definition/grounding picks one silently.
         if disambiguation.match_ambiguous_term(self, raw, lower) > 0.0:
+            self.last_retrieval_trace = {"source": "nlu_disambiguation", "query": raw, "score": 0.92}
             return disambiguation.handle_ambiguous_term(self, raw, lower)
 
         definition_reply = answer_definition(self.mind, raw)
         if definition_reply is not None:
+            self.last_retrieval_trace = {"source": "nlu_definitions", "query": raw, "score": 0.88}
             return self._record_turn(raw, definition_reply)
 
         # --- Burst handling (must come before design turn) ---
@@ -992,11 +1018,12 @@ class NaturalLanguageCortex:
                         ))
                         continue
                     try:
-                        reply = self.converse(segment)
+                        reply = self.mind.converse(segment) if self.mind is not None else self.converse(segment)
                     except Exception:
                         reply = f"I couldn't process that part: {segment.splitlines()[0].strip(' .')[:80]}"
                     completed.append(segment.splitlines()[0].strip(" ."))
                     replies.append(f"{index}. {reply}")
+                self.last_retrieval_trace = {"source": "nlu_burst", "query": raw, "score": 0.85}
                 return self._record_turn(raw, "\n\n".join(replies))
 
         # 2. Human burst: line-by-line chat messages ("hey\nwhat do you think of me")
@@ -1005,11 +1032,13 @@ class NaturalLanguageCortex:
             burst_replies: List[str] = []
             for index, segment in enumerate(segments, 1):
                 try:
-                    burst_replies.append(f"{index}. {self.converse(segment)}")
+                    sub_r = self.mind.converse(segment) if self.mind is not None else self.converse(segment)
+                    burst_replies.append(f"{index}. {sub_r}")
                 except Exception:
                     burst_replies.append(
                         f"{index}. I couldn't process: {segment[:80]}"
                     )
+            self.last_retrieval_trace = {"source": "nlu_human_burst", "query": raw, "score": 0.85}
             return self._record_turn(raw, "\n\n".join(burst_replies))
 
         # 3. Multi-issue stream: 5+ lines with 4+ independent urgent topics
@@ -1044,30 +1073,16 @@ class NaturalLanguageCortex:
         if claim_reply is not None:
             return self._record_turn(raw, claim_reply)
 
-        # A self-contained prompt supplies structured premises or operations.
-        # Check Core IR so unrelated intent/QA/persona retrieval never hijacks reasoning.
-        _sem_ir = getattr(self.mind, "_current_semantic_ir", None) if self.mind is not None else None
-        _formal_kinds = {
-            "universal", "negative_universal", "existential",
-            "conditional_rule", "disjunctive", "conjunctive_requirement",
-            "temporal_event", "agent_belief",
-        }
-        _has_formal_ir = bool(
-            isinstance(_sem_ir, dict)
-            and (
-                any(p.get("kind") in _formal_kinds for p in (_sem_ir.get("premises") or []) if isinstance(p, dict))
-                or len(_sem_ir.get("operations") or []) >= 1
-            )
-        )
-        _has_structured_premises = bool(is_self_contained_reasoning(raw) or _has_formal_ir)
-        if _has_structured_premises:
-            reasoned_first = self._core_reasoning_reply(raw)
-            if reasoned_first is not None:
-                return reasoned_first
-
+        # Note: structured premise routing already executed prior to early NLU handlers above.
         if not _has_formal_ir:
             intent_reply = self.intent_registry.dispatch(self, raw, lower)
             if intent_reply is not None:
+                if not isinstance(self.last_retrieval_trace, dict):
+                    self.last_retrieval_trace = {
+                        "source": f"intent:{self._current_intent_name or 'registry'}",
+                        "query": raw,
+                        "score": float(self._current_intent_score or 0.85),
+                    }
                 return intent_reply
 
         discourse_reply = handle_discourse_followup(self, raw, lower)

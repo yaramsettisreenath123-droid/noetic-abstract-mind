@@ -437,11 +437,15 @@ class AutonomousDecisionEngine:
             f"  • **Persistence:** Knowledge and updated core weights are **{saved_note}**."
         )
 
-    def create_own_answer(self, query: str) -> str:
+    def create_own_answer(self, query: str) -> Optional[str]:
         """
         Synthesize an original, self-authored English answer from human understanding data,
         causal graph links, mathematical utility/Bayesian calculations, and core beliefs.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AutonomousDecisionEngine", "create_own_answer"):
+            return None
         clean_q = query.strip()
         grounded = self.mind.language.ground_concepts(clean_q, max_hits=3) if hasattr(self.mind, "language") else []
         rag_hits = self.mind.rag_index.search(clean_q, top_k=2) if hasattr(self.mind, "rag_index") else []

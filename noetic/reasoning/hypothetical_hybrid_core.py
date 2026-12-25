@@ -43,8 +43,12 @@ class HypotheticalHybridCore:
         confidence: float,
         contradictions: int,
         reflection: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Synthesize all 6 pillars and enforce formal invariants before Core's final decision."""
+    ) -> Optional[Dict[str, Any]]:
+        """Synthesize all 6 pillars and enforce formal invariants strictly under Core authority."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.core, "HypotheticalHybridCore", "evaluate_turn"):
+            return None
         self.decisions_count += 1
         c = self.core
         fv = getattr(c, "formal_verifier", None)

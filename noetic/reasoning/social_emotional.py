@@ -81,7 +81,11 @@ class SocialEmotionalEngine:
             response_strategy="clear_engagement",
         )
 
-    def reason_social_situation(self, text: str) -> SocialSituationModel:
+    def reason_social_situation(self, text: str) -> Optional[SocialSituationModel]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SocialEmotionalEngine", "reason_social_situation"):
+            return None
         low = (text or "").lower()
         actors = [a for a in self._ACTOR_TERMS if re.search(rf"\b{re.escape(a)}s?\b", low)]
         if not actors:
@@ -134,6 +138,10 @@ class SocialEmotionalEngine:
         )
 
     def compose_social_emotional_reply(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SocialEmotionalEngine", "compose_social_emotional_reply"):
+            return None
         low = (text or "").lower()
         emo = self.analyze_emotion(text)
         has_social = any(re.search(rf"\b{re.escape(a)}s?\b", low) for a in self._ACTOR_TERMS) and any(

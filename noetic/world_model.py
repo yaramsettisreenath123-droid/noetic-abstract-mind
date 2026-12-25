@@ -350,8 +350,12 @@ class WorldStateModel:
             domain="user_feedback", supports=supports, belief_key=claim_id,
         )
 
-    def explain_belief(self, query: str) -> str:
+    def explain_belief(self, query: str) -> Optional[str]:
         """Report a matching claim, its current confidence, and its evidence sources."""
+        from .cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "WorldStateModel", "explain_belief"):
+            return None
         query_terms = set(re.findall(r"[a-z0-9]{3,}", query.lower()))
         if not query_terms or not self.beliefs:
             return "I don't have a source-aware belief record for that claim yet."
@@ -545,6 +549,10 @@ def post_answer_internet_fallback(mind: "NoeticMind", query: str) -> Optional[st
     checks for prompt injection (OWASP LLM01), and records it only as an
     isolated CLAIM (never auto-promoted to verified core FACT).
     """
+    from .cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "InternetRetriever", "post_answer_internet_fallback"):
+        return None
     if not getattr(mind.permissions, "allow_network", False):
         return None
     _stop = {
@@ -822,6 +830,10 @@ def retrieve_reason_answer(
     Memory / Internet Retrieval -> Knowledge Graph & World Update -> Reasoning -> Answer.
     Includes 'when NOT to reason abstractly' regulator + Reasoning Trace.
     """
+    from .cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "WorldModel", "retrieve_reason_answer"):
+        return None
     lower = query.lower().strip()
     world: WorldStateModel = mind.world_state
     retriever: InternetRetriever = mind.internet_retriever

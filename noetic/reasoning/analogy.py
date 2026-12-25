@@ -9,7 +9,7 @@ relation plus the domain mapping.
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Any, Optional
 
 _ANALOGY_RE = re.compile(
     r"^(?P<source>.+?)[.!]\s*how\s+is\s+that\s+similar\s+to\s+(?P<target>.+?)\?*\s*$",
@@ -17,7 +17,11 @@ _ANALOGY_RE = re.compile(
 )
 
 
-def resolve_that_analogy(text: str) -> Optional[str]:
+def resolve_that_analogy(text: str, mind: Any = None) -> Optional[str]:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "AnalogyResolver", "resolve_that_analogy"):
+        return None
     raw = (text or "").strip()
     match = _ANALOGY_RE.match(raw)
     if not match:

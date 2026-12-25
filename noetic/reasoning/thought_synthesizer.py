@@ -76,11 +76,15 @@ class ThoughtToAnswerPipeline:
         }
         return f"**{source}** {verbs[relation]} **{target}**."
 
-    def answer_from_data_and_reasoning(self, query: str, grounded_nodes: List[Any], tone: str = "neutral") -> str:
+    def answer_from_data_and_reasoning(self, query: str, grounded_nodes: List[Any], tone: str = "neutral") -> Optional[str]:
         """
         Execute full Neuro-Symbolic pipeline over consolidated data and synthesize
         an answer grounded in live graph activations, FOL derivations, and RAG passages.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ThoughtToAnswerPipeline", "answer_from_data_and_reasoning"):
+            return None
         primary = grounded_nodes[0]
         if getattr(primary.abstraction_level, "name", "") == "ARCHETYPE" and len(grounded_nodes) > 1:
             primary = grounded_nodes[1]
@@ -203,7 +207,11 @@ class ThoughtToAnswerPipeline:
         return base_reply
 
     def autonomous_recall_answer(self, query: str) -> Optional[str]:
-        """Automatically recall relevant facts from OfflineDocumentRAG whenever needed."""
+        """Automatically recall relevant facts from OfflineDocumentRAG strictly under Core authority."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ThoughtToAnswerPipeline", "autonomous_recall_answer"):
+            return None
         low = query.lower()
         exclude = ["episodic_chat"]
         if not any(k in low for k in ("bug", "patch", "django", "astropy", "traceback", "swebench", "diff", "skill")):

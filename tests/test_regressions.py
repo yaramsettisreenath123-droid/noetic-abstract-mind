@@ -104,9 +104,11 @@ class TestNetworkPermissionGate(unittest.TestCase):
         mind.internet_retriever.search_answer_fallback = fail
         mind.internet_retriever.fetch_duckduckgo_instant = fail
 
-        reply = retrieve_reason_answer(mind, "search online for Python programming language")
+        self.assertIsNone(retrieve_reason_answer(mind, "search online for Python programming language"))
+        with mind.core_authorized():
+            reply = retrieve_reason_answer(mind, "search online for Python programming language")
+            weather = retrieve_reason_answer(mind, "what is the weather in Hyderabad tomorrow")
         self.assertIn("disabled", (reply or "").lower())
-        weather = retrieve_reason_answer(mind, "what is the weather in Hyderabad tomorrow")
         self.assertIn("offline", (weather or "").lower())
 
 

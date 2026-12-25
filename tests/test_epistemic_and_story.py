@@ -1744,7 +1744,9 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertEqual(mc["retry_mode"], "action_rule")
 
         # 5. Typed MOVE and SPEND events
-        m.state_transition_engine.execute_transitions("Neha puts ring in PouchA. Neha moves ring to PouchB.")
+        self.assertIsNone(m.state_transition_engine.execute_transitions("Neha puts ring in PouchA. Neha moves ring to PouchB."))
+        with m.core_authorized():
+            m.state_transition_engine.execute_transitions("Neha puts ring in PouchA. Neha moves ring to PouchB.")
         self.assertTrue(any("MOVE(object=ring" in ln for ln in m.state_transition_engine.internal_trace))
         r_sp = m.converse("Rohan has 12 tokens. Rohan spends 5. ?")
         self.assertIn("7", r_sp, r_sp)
@@ -1768,7 +1770,9 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_fut = m.converse("Arjun has 8 cards. If Arjun buys 5 cards, how many cards will he have?")
         self.assertIn("8", r_fut, r_fut)
         self.assertIn("13", r_fut, r_fut)
-        proj = m.state_transition_engine.simulate_future_state({("arjun", "card"): 8.0}, {("arjun", "card"): 5.0})
+        self.assertIsNone(m.state_transition_engine.simulate_future_state({("arjun", "card"): 8.0}, {("arjun", "card"): 5.0}))
+        with m.core_authorized():
+            proj = m.state_transition_engine.simulate_future_state({("arjun", "card"): 8.0}, {("arjun", "card"): 5.0})
         self.assertEqual(proj[("arjun", "card")], 13.0)
 
         # 2. Meta Reasoner Retry Loop recovers from a bad definition dump on an action question
@@ -1932,7 +1936,9 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
 
         m.permissions.allow_network = True
         m.internet_retriever = _MockInjRetriever()
-        out = post_answer_internet_fallback(m, "What color is Mars?")
+        self.assertIsNone(post_answer_internet_fallback(m, "What color is Mars?"))
+        with m.core_authorized():
+            out = post_answer_internet_fallback(m, "What color is Mars?")
         self.assertIn("quarantined", (out or "").lower())
 
     def test_bounded_self_healing_controller_ab_comparison(self):
@@ -2007,11 +2013,19 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("yes", healed["candidate"].lower())
 
         # 3. Compositional reasoning (belief revision + quantity state + planning in ONE prompt)
-        comp = m.state_transition_engine.execute_transitions(
-            "Belief: badge=desk. Observation: badge!=desk. Found in pocket. "
-            "Tara has 10 coins. Tara spends 4 coins. "
-            "What should happen to the belief and how many coins remain?"
+        self.assertIsNone(
+            m.state_transition_engine.execute_transitions(
+                "Belief: badge=desk. Observation: badge!=desk. Found in pocket. "
+                "Tara has 10 coins. Tara spends 4 coins. "
+                "What should happen to the belief and how many coins remain?"
+            )
         )
+        with m.core_authorized():
+            comp = m.state_transition_engine.execute_transitions(
+                "Belief: badge=desk. Observation: badge!=desk. Found in pocket. "
+                "Tara has 10 coins. Tara spends 4 coins. "
+                "What should happen to the belief and how many coins remain?"
+            )
         self.assertIsNotNone(comp)
         self.assertTrue(comp.get("compositional"), comp)
         ans = comp["answer"].lower()
@@ -3334,6 +3348,103 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         r_gov = m.converse("Should a submodule be allowed to answer users directly without Core authorization?")
         self.assertIn("no", r_gov.lower(), r_gov)
         self.assertIn("core", r_gov.lower(), r_gov)
+
+    def test_exhaustive_bypass_elimination_and_unseen_core_execution_proof(self):
+        from noetic.reasoning.analogy import resolve_that_analogy
+        from noetic.reasoning.definitions import answer_definition
+        from noetic.reasoning.estimation import estimate
+        from noetic.reasoning.false_belief import solve_false_belief
+        from noetic.reasoning.story_pipeline import NestedToMReasoner, OwnershipTransferReasoner
+        from noetic.reasoning.travel_planner import plan_travel
+        from noetic.world_model import post_answer_internet_fallback, retrieve_reason_answer
+
+        m = NoeticMind(db_path=None)
+        m.core_bypass_blocks.clear()
+
+        # 1. Every previously unguarded / standalone module call outside Core is completely deactivated
+        self.assertIsNone(m.decision_engine.create_own_answer("What is cognitive load?"))
+        self.assertIsNone(solve_false_belief("Nina put a key in a jar. Omar moved it to a box. Where will Nina look?"))
+        self.assertIsNone(solve_false_belief("Nina put a key in a jar. Omar moved it to a box. Where will Nina look?", mind=m))
+        self.assertIsNone(m.story_pipeline.ownership.solve("Rina gave a pen to Dev. Who has the pen now?"))
+        self.assertIsNone(OwnershipTransferReasoner().solve("Rina gave a pen to Dev. Who has the pen now?"))
+        self.assertIsNone(m.story_pipeline.nested_tom.solve("Where does Ava think Noah will look for the map?"))
+        self.assertIsNone(NestedToMReasoner().solve("Where does Ava think Noah will look for the map?"))
+        self.assertIsNone(answer_definition(m, "What is an algorithm?"))
+        self.assertIsNone(resolve_that_analogy("A library sorts books by genre. How is that similar to organizing files?", mind=m))
+        self.assertIsNone(resolve_that_analogy("A library sorts books by genre. How is that similar to organizing files?"))
+        self.assertIsNone(estimate("Estimate how many piano tuners are in Tokyo?", mind=m))
+        self.assertIsNone(estimate("Estimate how many piano tuners are in Tokyo?"))
+        self.assertIsNone(plan_travel("I want to fly from Delhi to Tokyo in 3 weeks and my passport expires in 2 months.", mind=m))
+        self.assertIsNone(plan_travel("I want to fly from Delhi to Tokyo in 3 weeks and my passport expires in 2 months."))
+        self.assertIsNone(m.thought_pipeline.autonomous_recall_answer("immune system"))
+        dummy_node = m.perceive_concept("n_immune", "Immune", domain="biology", focus=False)
+        self.assertIsNone(m.thought_pipeline.answer_from_data_and_reasoning("immune", [dummy_node]))
+        self.assertIsNone(m.causal_engine.predict_intervention("tax_increase"))
+        self.assertIsNone(m.causal_engine.simulate_counterfactual("Assume tax increase rises by 20%."))
+        self.assertIsNone(m.causal_engine.parse_and_predict_causal_graph("A -> B -> C"))
+        self.assertIsNone(m.causal_engine.analyze_text_counterfactual("Training reduced errors from 10% to 4%."))
+        self.assertIsNone(m.causal_engine.analyze_exogenous_intervening_factor("A bridge earthquake delayed delivery."))
+        self.assertEqual(m.abstract_reasoner.synthesize_concept(["flow_transport"], 0.1, ["a"])[2], False)
+        self.assertIsNone(m.abstract_reasoner.reason_about_examples(["heart", "river"]))
+        self.assertIsNone(m.abstract_reasoner.reason_multi_hypothesis("Why do systems fail?"))
+        self.assertIsNone(m.abstract_reasoner.reason_from_relational_clues("X regulates Y."))
+        self.assertIsNone(m.rule_chainer.prove_causal_chain("a", "b"))
+        self.assertEqual(m.rule_chainer.infer_upstream("a"), [])
+        self.assertEqual(m.rule_chainer.infer_downstream("a"), [])
+        self.assertEqual(m.tribrid.abduce("a"), [])
+        self.assertIsNone(m.tribrid.induce(["a", "b"]))
+        self.assertIsNone(m.tribrid.deduce("h1"))
+        self.assertIsNone(m.tribrid.execute_tribrid_cycle("a"))
+        self.assertIsNone(m.social_emotional.reason_social_situation("A teammate took credit for my idea."))
+        self.assertIsNone(m.social_emotional.compose_social_emotional_reply("I feel overwhelmed."))
+        self.assertIsNone(m.math_sim.solve_symbolic_math("differentiate x**2"))
+        self.assertIsNone(m.math_sim.solve_constraints_z3("z3: x > 1, x < 5"))
+        self.assertIsNone(m.math_sim.simulate_system_scenarios("latency doubles"))
+        self.assertIsNone(m.math_sim.run_genius_loop("solve x + 2 = 5"))
+        self.assertIsNone(m.simulation.simulate_concept("hum_stress"))
+        self.assertIsNone(m.simulation.simulate_all_subjects())
+        self.assertIsNone(m.discovery.run(max_experiments=8))
+        self.assertIsNone(m.world_state.explain_belief("sleep"))
+        self.assertIsNone(post_answer_internet_fallback(m, "What is Mars?"))
+        self.assertIsNone(retrieve_reason_answer(m, "what is the weather tomorrow"))
+        self.assertIsNone(m.verbalizer.compose_human_chat("good morning", m))
+        self.assertIsNone(m.hybrid_core.evaluate_turn(user_text="hi", candidate_reply="hi", candidate_source="test", confidence=0.5, contradictions=0, reflection={}))
+        self.assertIsNone(m.state_transition_engine.compile_and_solve_clauses("At 8 AM crate in A. Where now?"))
+        self.assertIsNone(m.state_transition_engine.induce_and_validate_rule("r", [{"input": 1, "output": 2}, {"input": 2, "output": 4}]))
+        self.assertIsNone(m.state_transition_engine.execute_transitions("At 8 AM crate in A. Where now?"))
+        self.assertIsNone(m.state_transition_engine.simulate_future_state({("x", "y"): 5.0}, {("x", "y"): 2.0}))
+
+        # 2. AST audit confirms 0 unguarded direct entry points across all scanned modules
+        rep = m.cognitive_architecture.reverse_engineer_architecture()
+        unguarded = [ep for ep in rep.get("direct_converse_entrypoints", []) if "UNGUARDED" in ep]
+        self.assertEqual(unguarded, [], unguarded)
+        self.assertGreaterEqual(len(rep.get("direct_converse_entrypoints", [])), 50)
+
+        # 3. Unseen end-to-end tests prove EVERY reasoning response passes through Core + verification gates
+        m.core_bypass_blocks.clear()
+        unseen_cases = [
+            ("A hopper begins with 40 marbles. Workers remove 15 marbles, then triple the remaining amount. How many marbles are there now?", lambda a: "75" in a),
+            ("Every qelvar is a morin. No morin dissolves in water. Sample K is a qelvar. Can Sample K dissolve in water?", lambda a: "no" in a.lower()),
+            ("Farah places a compass in a pouch. While Farah is away, Zain moves the compass to a chest. Where does Farah think the compass is, and where is it actually?", lambda a: "pouch" in a.lower() and "chest" in a.lower()),
+            ("Package must follow Seal. Label requires Package first. In what order should Seal, Package, and Label run?", lambda a: a.lower().find("seal") < a.lower().find("package") < a.lower().find("label")),
+            ("Pipeline A fails in 3 of 120 runs. Pipeline B fails in 14 of 20 runs. Which pipeline should be investigated first?", lambda a: "pipeline b" in a.lower()),
+            ("Four trials succeeded for catalyst M. Does this prove catalyst M never fails?", lambda a: "no" in a.lower()),
+            ("Estimate how many piano tuners are in London?", lambda a: "piano tuners" in a.lower()),
+            ("A post office sorts mail by zip code. How is that similar to organizing files in directories?", lambda a: "analogy" in a.lower() or "classification" in a.lower()),
+        ]
+        for prompt, check in unseen_cases:
+            reply = m.converse(prompt)
+            self.assertTrue(check(reply), f"Failed unseen prompt {prompt!r} -> {reply!r}")
+            proof = dict(getattr(m, "last_core_execution_proof", {}) or {})
+            self.assertTrue(proof.get("entered_core"), proof)
+            self.assertTrue(proof.get("central_cycle_active"), proof)
+            self.assertTrue(proof.get("security_gate_checked"), proof)
+            self.assertTrue(proof.get("nlu_packet_built"), proof)
+            self.assertTrue(proof.get("dual_critic_checked"), proof)
+            self.assertTrue(proof.get("formal_verifier_checked"), proof)
+            self.assertTrue(proof.get("outgoing_police_checked"), proof)
+            self.assertFalse(m._in_core_cycle)
+        self.assertEqual(m.core_bypass_blocks, [])
 
 
 if __name__ == "__main__":

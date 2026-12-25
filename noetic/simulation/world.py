@@ -44,6 +44,10 @@ class SimulationWorld:
         self.accuracy_records: List[Dict[str, Any]] = []
 
     def simulate_concept(self, concept_id: str, steps: int = 4) -> Optional[SimulationOutcome]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SimulationWorld", "simulate_concept"):
+            return None
         nodes = self.mind.memory.lattice.nodes
         if concept_id not in nodes:
             return None
@@ -233,8 +237,12 @@ class SimulationWorld:
             + evolution_summary
         )
 
-    def simulate_all_subjects(self, max_subjects: int = 8) -> str:
+    def simulate_all_subjects(self, max_subjects: int = 8) -> Optional[str]:
         """Run an All-Subject Simulation World sweep across Anatomy, Science, Math, Humanities, and Engineering."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "SimulationWorld", "simulate_all_subjects"):
+            return None
         domain_best: Dict[str, tuple] = {}
         for cid, node in self.mind.memory.lattice.nodes.items():
             deg = len(self.mind.memory.lattice.out_edges.get(cid, []))

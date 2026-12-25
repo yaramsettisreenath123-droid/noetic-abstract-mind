@@ -311,6 +311,10 @@ class AbstractReasoner:
         return shared, overlap_ratio
 
     def synthesize_concept(self, shared: List[str], overlap_ratio: float, examples: List[str]) -> Tuple[str, str, bool]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AbstractReasoner", "synthesize_concept"):
+            return ("Blocked (Core Authorization Required)", "Concept synthesis requires Core authorization.", False)
         if len(shared) < 2 or overlap_ratio < self.adaptive_overlap_threshold:
             return (
                 "Insufficient Overlap (No Valid Concept)",
@@ -511,7 +515,11 @@ class AbstractReasoner:
                 best = (name, props, desc)
         return best[0], best[2]
 
-    def reason_about_examples(self, examples: List[str], no_retrieval: bool = True) -> AbstractReasoningResult:
+    def reason_about_examples(self, examples: List[str], no_retrieval: bool = True) -> Optional[AbstractReasoningResult]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AbstractReasoner", "reason_about_examples"):
+            return None
         clean_examples = [e.strip() for e in examples if e.strip()] or ["system A", "system B"]
         trace: List[str] = [f"1. Extracted properties for {len(clean_examples)} examples (no_retrieval={no_retrieval})"]
         prop_map = {ex: self.extract_properties(ex) for ex in clean_examples}
@@ -636,8 +644,12 @@ class AbstractReasoner:
             reasoning_trace=trace,
         )
 
-    def reason_multi_hypothesis(self, question: str) -> Dict[str, Any]:
+    def reason_multi_hypothesis(self, question: str) -> Optional[Dict[str, Any]]:
         """Generate competing causal hypotheses for open 'why' questions, score with critic, and reflect."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AbstractReasoner", "reason_multi_hypothesis"):
+            return None
         q_low = (question or "").lower()
         if any(k in q_low for k in ("civilization", "empire", "society", "societies", "city", "cities", "collapse", "fail")):
             candidates = [
@@ -712,8 +724,12 @@ class AbstractReasoner:
             ),
         }
 
-    def reason_from_relational_clues(self, text: str) -> str:
+    def reason_from_relational_clues(self, text: str) -> Optional[str]:
         """Purely structural reasoning from relational triples (no stored-fact lookup on unknown tokens)."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AbstractReasoner", "reason_from_relational_clues"):
+            return None
         triples: List[Tuple[str, str, str]] = []
         roles: Dict[str, str] = {}
         for raw_ln in text.splitlines():

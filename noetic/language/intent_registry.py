@@ -1749,7 +1749,7 @@ def _handle_travel_planning(cortex: Any, text: str, _lower: str) -> str:
 
     return cortex._record_turn(
         text,
-        plan_travel(text) or "Tell me the route, passport status, budget, and arrival deadline.",
+        plan_travel(text, mind=getattr(cortex, "mind", None)) or "Tell me the route, passport status, budget, and arrival deadline.",
     )
 
 

@@ -74,8 +74,12 @@ class CausalReasoningEngine:
             self.in_links[e].append(edge)
         return edge
 
-    def predict_intervention(self, cause: str, delta: float = 1.0, max_hops: int = 10) -> Dict[str, Any]:
+    def predict_intervention(self, cause: str, delta: float = 1.0, max_hops: int = 10) -> Optional[Dict[str, Any]]:
         """Propagate do(cause=delta) through all acyclic multi-hop causal paths with hop attenuation."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "predict_intervention"):
+            return None
         root = re.sub(r"\s+", "_", cause.strip().lower())
         effects: Dict[str, float] = {}
         chain: List[Dict[str, Any]] = []
@@ -187,12 +191,16 @@ class CausalReasoningEngine:
         assumed_edges: Optional[List[Tuple[str, str]]] = None,
         intervention_delta: Optional[float] = None,
         max_hops: int = 8,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Propagate a temporary assumption through known and prompt-local causal links.
 
         This method is deliberately read-only with respect to the stored causal graph,
         world beliefs, and user facts. Prompt-local relations exist only for this call.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "simulate_counterfactual"):
+            return None
         raw = (text or "").strip()
         low = raw.lower()
         local_edges = self._temporary_edges_from_text(raw)
@@ -379,6 +387,10 @@ class CausalReasoningEngine:
     # ------------------------------------------------------------------
     def parse_and_predict_causal_graph(self, text: str) -> Optional[Dict[str, Any]]:
         """Parse and propagate prompt-local graph edges without persisting assumptions."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "parse_and_predict_causal_graph"):
+            return None
         edges_found: List[Tuple[str, str]] = []
         arrow_re = re.compile(r"->|" + re.escape(chr(0x2192)))
         for line in (text or "").splitlines():
@@ -475,8 +487,12 @@ class CausalReasoningEngine:
             "policy_advice": policy_advice,
         }
 
-    def analyze_text_counterfactual(self, text: str) -> Dict[str, Any]:
+    def analyze_text_counterfactual(self, text: str) -> Optional[Dict[str, Any]]:
         """Evaluate a natural-language counterfactual ('If X had not occurred, what would likely have happened?')."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "analyze_text_counterfactual"):
+            return None
         low = (text or "").lower()
         before_pct = None
         after_pct = None
@@ -551,8 +567,12 @@ class CausalReasoningEngine:
             ),
         }
 
-    def analyze_exogenous_intervening_factor(self, text: str) -> Dict[str, Any]:
+    def analyze_exogenous_intervening_factor(self, text: str) -> Optional[Dict[str, Any]]:
         """Distinguish external shocks or regulatory bans from intrinsic failure of a strategy/route/campaign."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "analyze_exogenous_intervening_factor"):
+            return None
         low = (text or "").lower()
         is_reg = any(w in low for w in ("regulation", "banned", "ban ", "law ", "legal", "prohibited", "policy change"))
         is_disaster = any(w in low for w in ("earthquake", "bridge", "hurricane", "flood", "storm", "meteor", "fire", "wildfire", "power outage"))
@@ -585,8 +605,12 @@ class CausalReasoningEngine:
             "action": action,
         }
 
-    def analyze_prose_causal_clauses(self, frame: Any, text: str) -> Dict[str, Any]:
+    def analyze_prose_causal_clauses(self, frame: Any, text: str) -> Optional[Dict[str, Any]]:
         """Analyze freer prose causal clauses ('X led to Y', 'because of X, Y', 'despite X, Y')."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "CausalReasoningEngine", "analyze_prose_causal_clauses"):
+            return None
         edges = list(getattr(frame, "causal_edges", []) or [])
         primary_factor = (getattr(frame, "entities", {}) or {}).get("primary_factor", "")
         primary_outcome = (getattr(frame, "entities", {}) or {}).get("primary_outcome", "")
@@ -619,9 +643,13 @@ class CausalReasoningEngine:
             "advice": advice,
         }
 
-    def run_causal_benchmark_suite(self) -> Dict[str, Any]:
+    def run_causal_benchmark_suite(self) -> Optional[Dict[str, Any]]:
         """Run an 8-dimension Causal Benchmark Suite verifying semantic frame extraction, routing, and causal reasoning."""
+        from ..cognitive_architecture import ensure_core_cycle
+
         mind = self.mind
+        if not ensure_core_cycle(mind, "CausalReasoningEngine", "run_causal_benchmark_suite"):
+            return None
         if mind is None:
             return {"passed": 0, "total": 8, "benchmark_score": 0.0, "checks": {}}
 

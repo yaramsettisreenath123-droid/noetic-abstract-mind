@@ -618,8 +618,12 @@ def _events(text: str) -> Tuple[
     return actual, beliefs, moves, absences, last_agent, last_object
 
 
-def solve_false_belief(text: str) -> Optional[str]:
-    """Answer a where-is-it / where-will-X-look question from the prompt."""
+def solve_false_belief(text: str, mind: Any = None) -> Optional[str]:
+    """Answer a where-is-it / where-will-X-look question strictly under Core authority."""
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "FalseBeliefSolver", "solve_false_belief"):
+        return None
     clean = str(text or "").strip()
     low_clean = clean.lower()
     if not clean:

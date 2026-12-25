@@ -779,6 +779,8 @@ class StateTransitionEngine:
         and solves multi-quantity inventory, day/hour temporal queries, natural
         prose invented-operation learning, and evidence-ranked conflicts.
         """
+        if not ensure_core_cycle(self._mind, "StateTransitionEngine", "compile_and_solve_clauses"):
+            return None
         import re
         raw = (text or "").strip()
         if not raw or ("?" not in raw and not re.search(r"\b(?:calculate|find|determine|predict|reconstruct|trace)\b", raw, re.IGNORECASE)):
@@ -1188,8 +1190,10 @@ class StateTransitionEngine:
         rule_name: str,
         examples: List[Dict[str, float]],
         source: str = "inductive_learner",
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """Induce a reusable numeric rule (add/subtract/multiply) from examples and validate it."""
+        if not ensure_core_cycle(self._mind, "StateTransitionEngine", "induce_and_validate_rule"):
+            return None
         if len(examples) < 2:
             return {"accepted": False, "reason": "insufficient_examples"}
         candidates = []
@@ -1685,6 +1689,8 @@ class StateTransitionEngine:
 
     def execute_transitions(self, text: str) -> Optional[Dict[str, Any]]:
         """Parse typed events from text, evolve ValueState/BeliefState step-by-step, and answer."""
+        if not ensure_core_cycle(self._mind, "StateTransitionEngine", "execute_transitions"):
+            return None
         import re
         raw = (text or "").strip()
         if not raw:
@@ -2397,8 +2403,10 @@ class StateTransitionEngine:
         self,
         current_quantities: Dict[tuple, float],
         future_deltas: Dict[tuple, float],
-    ) -> Dict[tuple, float]:
+    ) -> Optional[Dict[tuple, float]]:
         """Isolated future-state projection: clone current state and apply future/planned deltas."""
+        if not ensure_core_cycle(self._mind, "StateTransitionEngine", "simulate_future_state"):
+            return None
         projected = dict(current_quantities)
         for k, delta in future_deltas.items():
             projected[k] = projected.get(k, 0.0) + delta
@@ -3048,7 +3056,12 @@ class CognitiveArchitecture:
                     if p.name not in ("core.py", "cognitive_architecture.py", "prompt_first_pipeline.py"):
                         guarded_targets = {
                             ("nlu.py", "converse"),
+                            ("nlu.py", "_core_reasoning_reply"),
+                            ("nlu.py", "_grounded_qa_reply"),
+                            ("nlu.py", "_grounded_rag_reply"),
+                            ("nlu.py", "_memory_reply"),
                             ("intent_registry.py", "dispatch"),
+                            ("verbalizer.py", "compose_human_chat"),
                             ("advanced_math.py", "solve"),
                             ("relational_logic.py", "solve"),
                             ("commonsense_engine.py", "reason"),
@@ -3056,29 +3069,74 @@ class CognitiveArchitecture:
                             ("creative_synthesis.py", "synthesize"),
                             ("opinion_engine.py", "evaluate_evidence_prompt"),
                             ("rule_chainer.py", "reverse_think"),
+                            ("rule_chainer.py", "prove_causal_chain"),
+                            ("rule_chainer.py", "infer_upstream"),
+                            ("rule_chainer.py", "infer_downstream"),
+                            ("tribrid_core.py", "abduce"),
+                            ("tribrid_core.py", "induce"),
+                            ("tribrid_core.py", "deduce"),
+                            ("tribrid_core.py", "execute_tribrid_cycle"),
+                            ("causal_engine.py", "predict_intervention"),
+                            ("causal_engine.py", "simulate_counterfactual"),
+                            ("causal_engine.py", "parse_and_predict_causal_graph"),
+                            ("causal_engine.py", "analyze_text_counterfactual"),
+                            ("causal_engine.py", "analyze_exogenous_intervening_factor"),
+                            ("causal_engine.py", "analyze_prose_causal_clauses"),
                             ("neuro_symbolic_core.py", "prove_nl_entailment"),
                             ("neuro_symbolic_core.py", "solve_propositional_or_conditional_logic"),
                             ("neuro_symbolic_core.py", "solve_from_semantic_ir"),
+                            ("hypothetical_hybrid_core.py", "evaluate_turn"),
+                            ("thought_synthesizer.py", "answer_from_data_and_reasoning"),
+                            ("thought_synthesizer.py", "autonomous_recall_answer"),
+                            ("social_emotional.py", "reason_social_situation"),
+                            ("social_emotional.py", "compose_social_emotional_reply"),
                             ("story_pipeline.py", "run"),
+                            ("story_pipeline.py", "solve"),
                             ("planning_pipeline.py", "run"),
                             ("goal_planner.py", "plan_autonomous_horizon"),
+                            ("goal_planner.py", "run_autonomous_goal_cycle"),
                             ("autonomous_decision.py", "decide"),
+                            ("autonomous_decision.py", "create_own_answer"),
+                            ("abstract_reasoner.py", "synthesize_concept"),
+                            ("abstract_reasoner.py", "reason_about_examples"),
+                            ("abstract_reasoner.py", "reason_multi_hypothesis"),
+                            ("abstract_reasoner.py", "reason_from_relational_clues"),
                             ("abstract_reasoner.py", "solve_novel_problem"),
                             ("solver.py", "solve"),
+                            ("world.py", "simulate_concept"),
+                            ("world.py", "simulate_all_subjects"),
                             ("world.py", "simulate_hypothesis"),
                             ("world.py", "test_competing_hypotheses"),
+                            ("executable_math_sim.py", "solve_symbolic_math"),
+                            ("executable_math_sim.py", "solve_constraints_z3"),
+                            ("executable_math_sim.py", "simulate_system_scenarios"),
+                            ("executable_math_sim.py", "run_genius_loop"),
+                            ("engine.py", "run"),
+                            ("world_model.py", "explain_belief"),
                             ("situation_reasoner.py", "reason"),
                         }
                         for item in node.body:
                             if isinstance(item, _ast.FunctionDef) and (p.name, item.name) in guarded_targets:
-                                has_core_guard = ("ensure_core_cycle" in src) or ("_in_core_cycle" in src)
+                                method_src = _ast.get_source_segment(src, item) or ""
+                                has_core_guard = ("ensure_core_cycle" in method_src) or ("_in_core_cycle" in method_src)
                                 direct_entry_points.append(
                                     f"{rel}:{node.name}.{item.name} ({'guarded' if has_core_guard else 'UNGUARDED'})"
                                 )
                 elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
                     total_functions += 1
-                    if p.name == "open_explanation.py" and node.name == "generate_possible_explanations":
-                        has_core_guard = "ensure_core_cycle" in src
+                    top_guarded = {
+                        ("open_explanation.py", "generate_possible_explanations"),
+                        ("false_belief.py", "solve_false_belief"),
+                        ("definitions.py", "answer_definition"),
+                        ("analogy.py", "resolve_that_analogy"),
+                        ("estimation.py", "estimate"),
+                        ("travel_planner.py", "plan_travel"),
+                        ("world_model.py", "post_answer_internet_fallback"),
+                        ("world_model.py", "retrieve_reason_answer"),
+                    }
+                    if (p.name, node.name) in top_guarded:
+                        fn_src = _ast.get_source_segment(src, node) or ""
+                        has_core_guard = ("ensure_core_cycle" in fn_src) or ("_in_core_cycle" in fn_src)
                         direct_entry_points.append(
                             f"{rel}:{node.name} ({'guarded' if has_core_guard else 'UNGUARDED'})"
                         )

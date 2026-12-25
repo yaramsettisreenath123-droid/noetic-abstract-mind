@@ -20,6 +20,9 @@ def _clean_obj(raw_obj: str) -> str:
 class OwnershipTransferReasoner:
     """Tracks multi-hop ownership/possession transfers across any entities and objects."""
 
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
+
     _GIVE_DITRANS = re.compile(
         rf"\b(?P<giver>{_AGENT_PAT}|[Hh]e|[Ss]he|[Tt]hey)\s+"
         r"(?P<verb>gave|gives|handed|hands|lent|lends|passed|passes|sold|sells|gifted|gifts|transferred|transfers|sent|sends)\s+"
@@ -39,6 +42,10 @@ class OwnershipTransferReasoner:
     )
 
     def solve(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if self._mind is None or not ensure_core_cycle(self._mind, "OwnershipTransferReasoner", "solve"):
+            return None
         raw = (text or "").strip()
         if not raw or "?" not in raw:
             return None
@@ -146,7 +153,14 @@ class OwnershipTransferReasoner:
 class NestedToMReasoner:
     """Second-order Theory of Mind: tracks what Agent A thinks Agent B believes."""
 
+    def __init__(self, mind: Any = None) -> None:
+        self._mind = mind
+
     def solve(self, text: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if self._mind is None or not ensure_core_cycle(self._mind, "NestedToMReasoner", "solve"):
+            return None
         raw = (text or "").strip()
         if not raw or "?" not in raw:
             return None
@@ -169,7 +183,7 @@ class NestedToMReasoner:
         if not story:
             return None
         target_q = f"{story} Where will {target} look" + (f" for the {obj_hint}?" if obj_hint else "?")
-        target_ans = solve_false_belief(target_q)
+        target_ans = solve_false_belief(target_q, mind=self._mind)
         if not target_ans:
             return None
 
@@ -199,8 +213,8 @@ class StoryUnderstandingPipeline:
 
     def __init__(self, mind: Any = None) -> None:
         self._mind = mind
-        self.ownership = OwnershipTransferReasoner()
-        self.nested_tom = NestedToMReasoner()
+        self.ownership = OwnershipTransferReasoner(mind=mind)
+        self.nested_tom = NestedToMReasoner(mind=mind)
         self.stories_processed: int = 0
 
     def run(self, text: str) -> Optional[Tuple[str, str, float]]:
@@ -222,7 +236,7 @@ class StoryUnderstandingPipeline:
             self.stories_processed += 1
             return own_ans, "ownership_transfer", 0.94
 
-        fb_ans = solve_false_belief(raw)
+        fb_ans = solve_false_belief(raw, mind=self._mind)
         if fb_ans:
             self.stories_processed += 1
             return fb_ans, "false_belief_story", 0.94

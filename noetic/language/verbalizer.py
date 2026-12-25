@@ -179,10 +179,14 @@ class HumanLanguageVerbalizer:
         }
 
     def compose_human_chat(self, text: str, mind: Any = None) -> Optional[str]:
-        """Generate warm, natural human conversational replies for everyday chat, feelings, opinions, and advice."""
+        """Generate warm, natural human conversational replies strictly under Core authority."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        active_mind = mind or self.mind
+        if active_mind is None or not ensure_core_cycle(active_mind, "HumanLanguageVerbalizer", "compose_human_chat"):
+            return None
         raw = (text or "").strip()
         low = raw.lower()
-        active_mind = mind or self.mind
 
         # 1. Casual greetings & check-ins
         if re.match(

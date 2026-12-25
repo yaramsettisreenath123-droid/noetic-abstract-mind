@@ -372,12 +372,15 @@ class PromptFirstPipeline:
         if candidate is None:
             candidate = mind.language.converse(text)
             if candidate is not None:
+                _nlu_tr = getattr(mind.language, "last_retrieval_trace", None) or {}
+                _nlu_src = str(_nlu_tr.get("source") or "").strip() or selected_sub or "ThoughtToAnswerPipeline"
+                _nlu_conf = float(_nlu_tr.get("score") or 0.65)
                 ctx.propose(
                     candidate,
-                    selected_sub or "ThoughtToAnswerPipeline",
-                    confidence=0.65,
+                    _nlu_src,
+                    confidence=min(0.95, max(0.25, _nlu_conf)),
                     resolver=resolver,
-                    reason="language cortex fallback",
+                    reason="nlu candidate proposed to Core",
                     allow_replace_refusal=True,
                 )
         else:
@@ -1094,6 +1097,22 @@ class PromptFirstPipeline:
             stages.append(f"outgoing_police_{_police_action}")
         else:
             stages.append("outgoing_police_allow")
+
+        core_exec_proof = {
+            "entered_core": True,
+            "central_cycle_active": bool(getattr(mind, "_in_core_cycle", False)),
+            "security_gate_checked": "security_gate" in stages,
+            "nlu_packet_built": "nlu_understanding" in stages,
+            "dual_critic_checked": "dual_critic_gate" in stages,
+            "formal_verifier_checked": "formal_verifier_gate" in stages,
+            "outgoing_police_checked": any(s.startswith("outgoing_police_") for s in stages),
+            "winning_source": ctx.active_source,
+            "winning_tier": ctx.active_tier,
+            "stages_executed": list(stages),
+            "bypass_blocks_count": len(getattr(mind, "core_bypass_blocks", []) or []),
+        }
+        ctx.stage_outputs["core_execution_proof"] = core_exec_proof
+        mind.last_core_execution_proof = dict(core_exec_proof)
 
         if getattr(mind, "task_context_path", None):
             mind.save_active_context(mind.task_context_path)

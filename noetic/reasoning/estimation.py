@@ -7,7 +7,7 @@ assumptions, a numeric range, and a self-critique of the weakest assumptions.
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 _POPULATION = {
     "london": 9_000_000,
@@ -45,7 +45,11 @@ def _population(place: str) -> Tuple[int, str]:
     return 5_000_000, f"assume about 5,000,000 people in {place.title()} (no local population figure is stored)"
 
 
-def estimate(text: str) -> Optional[str]:
+def estimate(text: str, mind: Any = None) -> Optional[str]:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "EstimationEngine", "estimate"):
+        return None
     parsed = parse_estimate_query(text)
     if not parsed:
         return None

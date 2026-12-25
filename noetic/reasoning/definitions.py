@@ -100,7 +100,11 @@ def _sentence_from_hits(term: str, hits: List[Any]) -> Optional[str]:
 
 
 def answer_definition(mind: Any, text: str) -> Optional[str]:
-    """Return a quoted local definition for a short definition question."""
+    """Return a quoted local definition for a short definition question (Core-authorized only)."""
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "DefinitionsEngine", "answer_definition"):
+        return None
     term = parse_definition_term(text)
     if not term:
         return None

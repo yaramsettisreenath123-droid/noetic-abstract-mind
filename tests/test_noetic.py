@@ -2,6 +2,7 @@
 Comprehensive Unit & Integration Tests for Noetic Abstract Mind.
 """
 
+import copy
 import json
 import os
 import sqlite3
@@ -13,6 +14,43 @@ from noetic import NoeticMind, AbstractionLevel
 class TestNoeticAbstractMind(unittest.TestCase):
     def setUp(self) -> None:
         self.mind = NoeticMind(name="TestMind", working_memory_capacity=5)
+
+    def test_counterfactual_simulation_propagates_without_promoting_assumptions(self):
+        engine = self.mind.causal_engine
+        before_edges = dict(engine.edges)
+        before_log = list(engine.causal_log)
+        before_beliefs = copy.deepcopy(self.mind.world_state.beliefs)
+
+        # Prompt-local links should support unfamiliar domains and multi-hop propagation.
+        scenario = (
+            "What changes if fictional energy supply decreases? "
+            "energy supply -> shield strength -> habitat stability. Explain the downstream effects."
+        )
+        reply = self.mind.converse(scenario)
+        self.assertIn("counterfactual simulation", reply.lower())
+        self.assertIn("shield strength", reply.lower())
+        self.assertIn("habitat stability", reply.lower())
+        self.assertIn("decreases", reply.lower())
+        self.assertIn("not added to stored facts", reply.lower())
+        self.assertEqual(engine.edges, before_edges)
+        self.assertEqual(engine.causal_log, before_log)
+        self.assertEqual(self.mind.world_state.beliefs, before_beliefs)
+
+        # Outside Core cycle direct engine calls are deactivated; authorized Core execution works cleanly.
+        self.assertIsNone(engine.simulate_counterfactual("Assume tax increase rises by 20%. What follows?"))
+        with self.mind.core_authorized():
+            econ = engine.simulate_counterfactual(
+                "Assume tax increase rises by 20%. What follows?"
+            )
+            unknown = engine.simulate_counterfactual(
+                "Suppose an unmodeled variable changes. What follows?"
+            )
+        self.assertGreater(econ["effects"]["business_operating_cost"], 0)
+        self.assertLess(econ["effects"]["discretionary_demand"], 0)
+        self.assertEqual(unknown["uncertainty"], 1.0)
+        self.assertFalse(unknown["effects"])
+        self.assertEqual(engine.edges, before_edges)
+        self.assertEqual(self.mind.world_state.beliefs, before_beliefs)
 
     def test_informal_self_reflection_and_bug_report_intents(self):
         reflection = self.mind.converse("what the thing u struggling with")
@@ -170,7 +208,8 @@ class TestNoeticAbstractMind(unittest.TestCase):
         self.mind.link("drought", "root_arch", "is_a", is_hierarchical=True)
         self.mind.link("leak", "crash", "causes", weight=0.9)
 
-        result = self.mind.tribrid.execute_tribrid_cycle("crash", context_instances=["leak", "drought"])
+        with self.mind.core_authorized():
+            result = self.mind.tribrid.execute_tribrid_cycle("crash", context_instances=["leak", "drought"])
         self.assertTrue(len(result["abduced_hypotheses"]) >= 1)
         self.assertEqual(result["induced_schema"]["common_ancestor"], "Resource Exhaustion")
         self.assertEqual(result["deductive_verifications"][0]["status"], "consistent")
@@ -178,10 +217,11 @@ class TestNoeticAbstractMind(unittest.TestCase):
         # Test deductive refutation when contradiction exists
         self.mind.perceive_concept("guard", "Watchdog Guard", domain="software", focus=False)
         self.mind.link("guard", "crash", "inhibits", weight=0.95)
-        hyps = self.mind.tribrid.abduce("crash")
-        guard_hyp = [h for h in hyps if h.candidate_cause == "Watchdog Guard"]
-        self.assertTrue(len(guard_hyp) == 1)
-        verdict = self.mind.tribrid.deduce(guard_hyp[0].id)
+        with self.mind.core_authorized():
+            hyps = self.mind.tribrid.abduce("crash")
+            guard_hyp = [h for h in hyps if h.candidate_cause == "Watchdog Guard"]
+            self.assertTrue(len(guard_hyp) == 1)
+            verdict = self.mind.tribrid.deduce(guard_hyp[0].id)
         self.assertEqual(verdict["status"], "inconsistent")
 
     def test_metacognition_internal_state_and_dissonance_awareness(self):
@@ -768,7 +808,9 @@ class NeuralRouter:
         mind = NoeticMind.create_preloaded(name="FullPipelineMind")
 
         # 1. N-step symbolic causal rule chainer: hum_stress -> hum_fatigue -| hum_focus / hum_decision
-        chain = mind.rule_chainer.prove_causal_chain("hum_stress", "hum_fatigue")
+        self.assertIsNone(mind.rule_chainer.prove_causal_chain("hum_stress", "hum_fatigue"))
+        with mind.core_authorized():
+            chain = mind.rule_chainer.prove_causal_chain("hum_stress", "hum_fatigue")
         self.assertIsNotNone(chain)
         self.assertGreaterEqual(len(chain.steps), 1)
         r_prove = mind.converse("prove how chronic stress leads to mental fatigue")
@@ -938,7 +980,9 @@ class NeuralRouter:
         self.assertIn("autonomous simulation", auto_reply.lower())
 
         # 3. Autonomous recall from RAG/Episodic memory
-        recalled = mind.thought_pipeline.autonomous_recall_answer("mitochondria ATP energy")
+        self.assertIsNone(mind.thought_pipeline.autonomous_recall_answer("mitochondria ATP energy"))
+        with mind.core_authorized():
+            recalled = mind.thought_pipeline.autonomous_recall_answer("mitochondria ATP energy")
         self.assertIsNotNone(recalled)
         self.assertIn("mitochondria", recalled.lower())
 
@@ -2581,7 +2625,8 @@ class NeuralRouter:
             "Q: who is dhoni?\nA: MS Dhoni is a former Indian cricket captain. (Wikipedia (MS Dhoni)) [FACT | Wikipedia (MS Dhoni) | 2026-12-03 | source_conf=0.86 | belief=0.86 | supported]",
             collection="domain_knowledge",
         )
-        recalled = mind.thought_pipeline.autonomous_recall_answer("who is dhoni")
+        with mind.core_authorized():
+            recalled = mind.thought_pipeline.autonomous_recall_answer("who is dhoni")
         if recalled:
             self.assertNotIn("From what I recall in my memory:", recalled)
             self.assertNotIn("Q:", recalled)
@@ -3304,6 +3349,8 @@ class NeuralRouter:
             return_value=("Superman is a 1978 superhero film directed by Richard Donner.", "Wikipedia: Superman (1978 film)", 0.86),
         ):
             self.assertIsNone(post_answer_internet_fallback(mind, "dream"))
+            with mind.core_authorized():
+                self.assertIsNone(post_answer_internet_fallback(mind, "dream"))
             r_dream = mind.converse("can u dream")
             self.assertNotIn("Superman", r_dream)
 
@@ -4423,7 +4470,9 @@ class NeuralRouter:
         self.assertNotIn("CONCEPT_ACTIVATED", abs_traces)
 
         # Concept formation on Heart, River, Road Network, Internet -> Distribution Network
-        r_dist = m.abstract_reasoner.reason_about_examples(["heart", "river", "road network", "internet"])
+        self.assertIsNone(m.abstract_reasoner.reason_about_examples(["heart", "river", "road network", "internet"]))
+        with m.core_authorized():
+            r_dist = m.abstract_reasoner.reason_about_examples(["heart", "river", "road network", "internet"])
         self.assertEqual(r_dist.synthesized_concept, "Distribution Network")
         self.assertIn(r_dist.confidence_band, ("Known", "Likely", "Possible", "Guess"))
 

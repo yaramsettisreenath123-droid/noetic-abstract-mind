@@ -105,8 +105,12 @@ class AutonomousDiscoveryEngine:
         max_experiments: int = 48,
         max_input: int = 10,
         seed: int = 0,
-    ) -> DiscoveryReport:
+    ) -> Optional[DiscoveryReport]:
         """Run two bounded simulations, fit candidate equations, and verify on a grid."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AutonomousDiscoveryEngine", "run"):
+            return None
         if not 4 <= max_experiments <= 200:
             raise ValueError("max_experiments must be between 4 and 200")
         if not 2 <= max_input <= 100:

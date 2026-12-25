@@ -107,15 +107,27 @@ class NoeticDashboardHandler(BaseHTTPRequestHandler):
             }).encode("utf-8"))
 
         elif path == "/api/think":
-            cid = data.get("concept_id", "")
-            thought = self.mind.think_abstractly(cid)
+            cid = str(data.get("concept_id", ""))
+            sec = self.mind.language.security_gate.evaluate(cid, cid.lower())
+            if not sec.allowed:
+                self._set_headers(403)
+                self.wfile.write(json.dumps({"error": "Blocked by Core SecurityGate"}).encode("utf-8"))
+                return
+            with self.mind.core_authorized():
+                thought = self.mind.think_abstractly(cid)
             state = self.mind.introspect()
             self._set_headers(200)
             self.wfile.write(json.dumps({"thought": thought, "state": state}).encode("utf-8"))
 
         elif path == "/api/solve":
-            prob = data.get("problem", "")
-            solution = self.mind.solve_problem(prob)
+            prob = str(data.get("problem", ""))
+            sec = self.mind.language.security_gate.evaluate(prob, prob.lower())
+            if not sec.allowed:
+                self._set_headers(403)
+                self.wfile.write(json.dumps({"error": "Blocked by Core SecurityGate"}).encode("utf-8"))
+                return
+            with self.mind.core_authorized():
+                solution = self.mind.solve_problem(prob)
             self._set_headers(200)
             self.wfile.write(json.dumps(solution.to_dict()).encode("utf-8"))
 
@@ -142,8 +154,14 @@ class NoeticDashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(summary.to_dict()).encode("utf-8"))
 
         elif path == "/api/multihop":
-            cid = data.get("concept_id", "")
-            chains = self.mind.discover_multihop_analogies(cid)
+            cid = str(data.get("concept_id", ""))
+            sec = self.mind.language.security_gate.evaluate(cid, cid.lower())
+            if not sec.allowed:
+                self._set_headers(403)
+                self.wfile.write(json.dumps({"error": "Blocked by Core SecurityGate"}).encode("utf-8"))
+                return
+            with self.mind.core_authorized():
+                chains = self.mind.discover_multihop_analogies(cid)
             self._set_headers(200)
             self.wfile.write(json.dumps([c.to_dict() for c in chains]).encode("utf-8"))
 

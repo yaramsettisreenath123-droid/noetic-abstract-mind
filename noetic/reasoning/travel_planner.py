@@ -69,7 +69,11 @@ def _arrival_weeks(low: str) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
-def plan_travel(text: str) -> Optional[str]:
+def plan_travel(text: str, mind: Any = None) -> Optional[str]:
+    from ..cognitive_architecture import ensure_core_cycle
+
+    if mind is None or not ensure_core_cycle(mind, "TravelPlanner", "plan_travel"):
+        return None
     if not is_travel_question(text):
         return None
     low = (text or "").lower()

@@ -21,10 +21,12 @@ class TribridReasoningCore:
         memory: AssociativeMemoryNetwork,
         metacognition: Optional[MetacognitiveMonitor] = None,
         hypothesis_generation_enabled: Optional[Callable[[], bool]] = None,
+        mind: Any = None,
     ):
         self.memory = memory
         self.metacognition = metacognition
         self.hypothesis_generation_enabled = hypothesis_generation_enabled
+        self._mind = mind
         self.hypotheses: Dict[str, Hypothesis] = {}
 
     # =========================================================================
@@ -41,6 +43,10 @@ class TribridReasoningCore:
         Given an observation or surprising anomaly, explores backward along causal,
         associative, and metaphorical graph paths to invent candidate explanations.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "TribridReasoningCore", "abduce"):
+            return []
         if self.hypothesis_generation_enabled and not self.hypothesis_generation_enabled():
             return []
 
@@ -138,11 +144,15 @@ class TribridReasoningCore:
     # =========================================================================
     # 2. INDUCTIVE REASONING (Pattern Generalization & Schema Extraction)
     # =========================================================================
-    def induce(self, instance_ids: List[str]) -> Dict[str, Any]:
+    def induce(self, instance_ids: List[str]) -> Optional[Dict[str, Any]]:
         """
         Traverses upward in the concept hierarchy tree and across shared graph
         features to induce a generalized schema / higher-level concept.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "TribridReasoningCore", "induce"):
+            return None
         if len(instance_ids) < 2:
             return {"status": "insufficient_instances"}
 
@@ -199,13 +209,17 @@ class TribridReasoningCore:
     # =========================================================================
     # 3. DEDUCTIVE REASONING (Constraint Verification & Path Checking)
     # =========================================================================
-    def deduce(self, hypothesis_id: str) -> Dict[str, Any]:
+    def deduce(self, hypothesis_id: str) -> Optional[Dict[str, Any]]:
         """
         Tests a candidate hypothesis against structural graph constraints:
         - Checks for contradictory / inhibiting relations.
         - Verifies taxonomy inheritance.
         - Calculates consistency and refutation score.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "TribridReasoningCore", "deduce"):
+            return None
         hyp = self.hypotheses.get(hypothesis_id)
         if not hyp:
             return {"error": "hypothesis_not_found"}
@@ -265,13 +279,17 @@ class TribridReasoningCore:
     # =========================================================================
     # TRIBRID INTEGRATION CYCLE
     # =========================================================================
-    def execute_tribrid_cycle(self, observation_id: str, context_instances: Optional[List[str]] = None) -> Dict[str, Any]:
+    def execute_tribrid_cycle(self, observation_id: str, context_instances: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
         """
         Executes a synchronized Tribrid cycle:
         1. Abduce hypotheses from observation.
         2. Induce schema if contextual instances provided.
         3. Deduce and verify each candidate hypothesis.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self._mind, "TribridReasoningCore", "execute_tribrid_cycle"):
+            return None
         # Phase 1: Abduction
         hypotheses = self.abduce(observation_id)
 

@@ -101,6 +101,7 @@ class NoeticMind:
         self.last_security_decision: Optional[Any] = None
         self._in_core_cycle: bool = False
         self.core_bypass_blocks: List[Dict[str, str]] = []
+        self.last_core_execution_proof: Dict[str, Any] = {}
         self.turn_participation: Dict[str, str] = {}
         self.reset_participation_audit()
         self.governance_path: Optional[str] = f"{db_path}.governance.json" if db_path else None
@@ -111,6 +112,7 @@ class NoeticMind:
             self.memory,
             self.metacognition,
             hypothesis_generation_enabled=lambda: self.permissions.allow_hypothesis_generation,
+            mind=self,
         )
         self.rule_chainer = SymbolicRuleChainer(self)
         self.fol_engine = ProbabilisticFOLEngine(self)
@@ -326,6 +328,10 @@ class NoeticMind:
 
     def answer_concept_question(self, query: str) -> Optional[str]:
         """Combine stored concept facts and apply rules to answer concept questions."""
+        with self.core_authorized():
+            return self._answer_concept_question_impl(query)
+
+    def _answer_concept_question_impl(self, query: str) -> Optional[str]:
         if not getattr(self, "concept_facts", None):
             return None
         q = (query or "").strip()
@@ -398,10 +404,11 @@ class NoeticMind:
 
     def evolve_core(self) -> CoreEvolutionReport:
         """Adapt core graph structure and cognitive parameters from learned experience."""
-        rep = self.decision_engine.evolve_core_from_learning()
-        if hasattr(self, "report_to_core"):
-            self.report_to_core("decision_engine", "core_evolution", str(rep)[:200], confidence=0.90, important_change=True, impact="high")
-        return rep
+        with self.core_authorized():
+            rep = self.decision_engine.evolve_core_from_learning()
+            if hasattr(self, "report_to_core"):
+                self.report_to_core("decision_engine", "core_evolution", str(rep)[:200], confidence=0.90, important_change=True, impact="high")
+            return rep
 
     def make_decision(
         self,
@@ -1872,7 +1879,7 @@ class NoeticMind:
                     return combined_reply
         elif last_ctx and not raw.strip().endswith("?") and any(k in lower for k in ("actually", "earlier", "but now", "put", "moved")):
             self._last_story_context = f"{last_ctx}\n{raw}"
-            combined_reply = solve_false_belief(self._last_story_context)
+            combined_reply = solve_false_belief(self._last_story_context, mind=self)
             if combined_reply:
                 self._submit_core_response(combined_reply, "agent_belief_tracking", 0.97)
                 return combined_reply
@@ -1908,7 +1915,7 @@ class NoeticMind:
             "do", "does", "did", "is", "are", "was", "were", "can", "could", "would", "should", "will", "have", "has", "had",
             "show", "list", "tell", "explain", "describe", "summarize", "check", "verify",
             "run", "test", "inspect", "display", "print", "give", "find", "search",
-            "help", "remember", "reset", "clear", "open", "close", "start", "stop",
+            "help", "remember", "reset", "clear", "open", "close", "start", "stop", "simulate", "prove",
             "create", "craete", "write", "make", "generate", "program", "code", "script",
             "get", "set", "update", "create", "delete", "build", "let", "please",
         )
@@ -2878,7 +2885,7 @@ class NoeticMind:
             rel_ans = self.solve_relational_or_math(combined)
             if rel_ans:
                 return rel_ans
-            fb_ans = solve_false_belief(combined)
+            fb_ans = solve_false_belief(combined, mind=self)
             if fb_ans:
                 return fb_ans
             return None
@@ -3109,7 +3116,8 @@ class NoeticMind:
 
     def generate_hypotheses(self, observation_id: str, max_hypotheses: int = 4) -> List[Any]:
         """Generate abductive hypotheses when that capability is permitted."""
-        return self.tribrid.abduce(observation_id, max_hypotheses=max_hypotheses)
+        with self.core_authorized():
+            return self.tribrid.abduce(observation_id, max_hypotheses=max_hypotheses)
 
     def form_opinion(self, concept_id: str) -> OpinionResult:
         """Form an evidence-weighted opinion when that capability is permitted."""
@@ -3225,6 +3233,10 @@ class NoeticMind:
 
     def run_abstract_thinking_cycle(self, user_text: str, *, selected_subsystem: str = "") -> Dict[str, Any]:
         """Run abstract_thinking (gist, analogy, blending, deep_abstractor) and report to Core."""
+        with self.core_authorized():
+            return self._run_abstract_thinking_cycle_impl(user_text, selected_subsystem=selected_subsystem)
+
+    def _run_abstract_thinking_cycle_impl(self, user_text: str, *, selected_subsystem: str = "") -> Dict[str, Any]:
         self.mark_subsystem_used("AbstractReasoner")
         terms = [t for t in re.findall(r"[a-z0-9]{3,}", (user_text or "").lower())]
         focal_nodes: List[Any] = []
@@ -3268,7 +3280,8 @@ class NoeticMind:
 
     def discover_multihop_analogies(self, concept_id: str) -> List[MultiHopAnalogyChain]:
         """Perform deep non-linear multi-hop analogical leaps across 3 distinct domains."""
-        return self.deep_abstractor.discover_multihop_analogy_chains(concept_id)
+        with self.core_authorized():
+            return self.deep_abstractor.discover_multihop_analogy_chains(concept_id)
 
     def ingest_huggingface(self, dataset_id: str = "sciq", limit: int = 25) -> DatasetIngestionSummary:
         """Reject remote dataset access; ingest a previously downloaded local file instead."""
@@ -3605,8 +3618,21 @@ class NoeticMind:
         5. Conceptual Blending (Emergent counterfactual synthesis)
         6. Metacognitive Introspection (Self-observing internal state transitions)
         """
-        if focal_cue_id not in self.memory.lattice.nodes:
-            return {"error": f"Concept '{focal_cue_id}' unknown."}
+        with self.core_authorized():
+            if focal_cue_id not in self.memory.lattice.nodes:
+                return {"error": f"Concept '{focal_cue_id}' unknown."}
+            return self._think_abstractly_impl(
+                focal_cue_id,
+                context_instances=context_instances,
+                enable_conceptual_blend=enable_conceptual_blend,
+            )
+
+    def _think_abstractly_impl(
+        self,
+        focal_cue_id: str,
+        context_instances: Optional[List[str]] = None,
+        enable_conceptual_blend: bool = True,
+    ) -> Dict[str, Any]:
 
         # Focus cue in working memory
         self.memory.push_working_memory(focal_cue_id)
@@ -3682,7 +3708,8 @@ class NoeticMind:
         register_concept: bool = False,
     ) -> Dict[str, Any]:
         """Run AbstractReasoner (property extraction -> concept formation -> multi-hypothesis -> critic -> reflection)."""
-        res = self.abstract_reasoner.reason_about_examples(examples, no_retrieval=no_retrieval)
+        with self.core_authorized():
+            res = self.abstract_reasoner.reason_about_examples(examples, no_retrieval=no_retrieval)
         registered_id = (
             self.abstract_reasoner.register_synthesized_concept(res)
             if (register_concept and not no_retrieval)
@@ -3916,7 +3943,8 @@ class NoeticMind:
 
     def run_autonomous_goal_cycle(self, goal: str, max_steps: int = 3) -> Dict[str, Any]:
         """Execute multi-step long-term autonomous planning: lesson reuse -> meta-reason -> execute -> evaluate."""
-        res = self.goal_planner.run_autonomous_goal_cycle(goal, max_steps=max_steps)
+        with self.core_authorized():
+            res = self.goal_planner.run_autonomous_goal_cycle(goal, max_steps=max_steps)
         if getattr(self, "goals_path", None):
             self.goal_planner.save_json(self.goals_path)
         if getattr(self, "longitudinal_path", None):
@@ -4088,7 +4116,8 @@ class NoeticMind:
 
     def predict_causal_intervention(self, cause: str, delta: float = 1.0, max_hops: int = 4) -> Dict[str, Any]:
         """Run do(cause=delta) multi-hop causal propagation via CausalReasoningEngine."""
-        return self.causal_engine.predict_intervention(cause=cause, delta=delta, max_hops=max_hops)
+        with self.core_authorized():
+            return self.causal_engine.predict_intervention(cause=cause, delta=delta, max_hops=max_hops)
 
     def check_confounder(self, var_a: str, var_b: str) -> Dict[str, Any]:
         """Detect shared confounders between two variables via CausalReasoningEngine."""
@@ -4641,7 +4670,8 @@ class NoeticMind:
 
     def chat_naturally(self, text: str) -> Optional[str]:
         """Generate a natural, human-language conversational reply via HumanLanguageVerbalizer."""
-        return self.verbalizer.compose_human_chat(text, self)
+        with self.core_authorized():
+            return self.verbalizer.compose_human_chat(text, self)
 
     def transfer_and_adapt(self, target_problem: str, source_domain: Optional[str] = None) -> Dict[str, Any]:
         """Apply strong cross-domain abstraction & transfer learning to a target problem."""
@@ -4658,14 +4688,15 @@ class NoeticMind:
 
     def reason_open_domain(self, text: str) -> str:
         """Unified open-domain reasoning across causal, abstraction, transfer, and natural chat."""
-        causal = self.analyze_causal_scenario(text)
-        if causal:
-            return causal
-        abs_ans = self.reason_open_ended_abstraction(text)
-        if abs_ans:
-            return abs_ans
-        tr = self.transfer_and_adapt(text)
-        return tr["applied_insight"]
+        with self.core_authorized():
+            causal = self.analyze_causal_scenario(text)
+            if causal:
+                return causal
+            abs_ans = self.reason_open_ended_abstraction(text)
+            if abs_ans:
+                return abs_ans
+            tr = self.transfer_and_adapt(text)
+            return tr["applied_insight"]
 
     def select_subsystem(self, text: str) -> str:
         """Controller selection: pick the authoritative subsystem for a given prompt."""
@@ -4694,7 +4725,8 @@ class NoeticMind:
 
     def reason_social_emotional(self, text: str) -> Optional[str]:
         """Run emotional reasoning and Theory-of-Mind social perspective-taking."""
-        return self.social_emotional.compose_social_emotional_reply(text)
+        with self.core_authorized():
+            return self.social_emotional.compose_social_emotional_reply(text)
 
     def long_context_summary(self, query: str = "") -> Dict[str, Any]:
         """Summarize themes, emotional arc, and multi-turn history across long conversations."""
@@ -5195,7 +5227,7 @@ class NoeticMind:
                 if effective_ctx:
                     ctx_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", effective_ctx) if s.strip() and not s.strip().lower().startswith("questions:")]
                     if re.search(r"\bsummarize\b", sp_low):
-                        fb_sum = solve_false_belief(sub_q)
+                        fb_sum = solve_false_belief(sub_q, mind=self)
                         if fb_sum:
                             ans = fb_sum
                         elif len(ctx_sents) <= 2:
@@ -5234,9 +5266,10 @@ class NoeticMind:
         return "\n\n".join(sections)
 
     def run_causal_benchmark_suite(self) -> Dict[str, Any]:
-        if hasattr(self, "causal_engine") and hasattr(self.causal_engine, "run_causal_benchmark_suite"):
-            return self.causal_engine.run_causal_benchmark_suite()
-        return {}
+        with self.core_authorized():
+            if hasattr(self, "causal_engine") and hasattr(self.causal_engine, "run_causal_benchmark_suite"):
+                return self.causal_engine.run_causal_benchmark_suite()
+            return {}
 
     def _diagnose_epistemic_or_method_scenario(self, text: str) -> Optional[str]:
         """Structural diagnostic reasoning over shared causes, conditional rule revision, static code reachability, and generalization."""
@@ -5418,6 +5451,10 @@ class NoeticMind:
 
     def analyze_causal_scenario(self, text: str) -> Optional[str]:
         """Route natural-language causal, counterfactual, confounder, factor-ranking, and Simpson queries via CausalReasoningEngine."""
+        with self.core_authorized():
+            return self._analyze_causal_scenario_impl(text)
+
+    def _analyze_causal_scenario_impl(self, text: str) -> Optional[str]:
         low = (text or "").lower()
         ce = self.causal_engine
         verb = self.verbalizer
@@ -5751,6 +5788,10 @@ class NoeticMind:
 
     def reason_open_ended_abstraction(self, text: str) -> Optional[str]:
         """Synthesize general conceptual, tradeoff, relationship, and open-ended abstract reasoning."""
+        with self.core_authorized():
+            return self._reason_open_ended_abstraction_impl(text)
+
+    def _reason_open_ended_abstraction_impl(self, text: str) -> Optional[str]:
         raw = (text or "").strip()
         low = raw.lower()
 
@@ -5894,19 +5935,20 @@ class NoeticMind:
 
     def run_autonomous_experiment(self, topic: Optional[str] = None) -> Dict[str, Any]:
         """Run an autonomous simulation experiment, evaluate via CognitiveCritic, and record self-reflection."""
-        exp_domain = "networking" if not topic or "network" in topic.lower() else "economics"
-        report = self.discovery.run(max_experiments=12)
-        law = getattr(report, "verified_law", None) or getattr(report, "best_law", None)
-        summary = f"Experiment({exp_domain}): status={report.status}, law={law or 'pending'}"
-        eval_res = self.cognitive_critic.evaluate_and_revise(topic or f"experiment {exp_domain}", summary)
-        return {
-            "domain": exp_domain,
-            "status": report.status,
-            "experiments_run": report.experiments_run,
-            "verified_law": law,
-            "critic_verdict": eval_res.verdict,
-            "reflection": eval_res.reflection_note,
-        }
+        with self.core_authorized():
+            exp_domain = "networking" if not topic or "network" in topic.lower() else "economics"
+            report = self.discovery.run(max_experiments=12)
+            law = getattr(report, "verified_law", None) or getattr(report, "best_law", None)
+            summary = f"Experiment({exp_domain}): status={report.status}, law={law or 'pending'}"
+            eval_res = self.cognitive_critic.evaluate_and_revise(topic or f"experiment {exp_domain}", summary)
+            return {
+                "domain": exp_domain,
+                "status": report.status,
+                "experiments_run": report.experiments_run,
+                "verified_law": law,
+                "critic_verdict": eval_res.verdict,
+                "reflection": eval_res.reflection_note,
+            }
 
     # =========================================================================
     # METACOGNITION & PERSISTENCE

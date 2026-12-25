@@ -132,12 +132,11 @@ class OpinionEngine:
                 for a, b in _re.findall(r"\b(\d+)\s*/\s*(\d+)\b", low)
                 if int(b) > 0
             ]
-        # Extract named failure/success subjects when comparing modules/systems/options
+        # Extract named failure/success subjects when comparing arbitrary entities/systems/options
         rate_subjects = _re.findall(
-            r"\b((?:module|system|option|device|machine|sensor|server|component|model|method|team|algorithm)\s+[a-z0-9_-]+|[A-Z][a-z]+)\s+"
+            r"\b([A-Za-z][a-z0-9_-]+\s+[A-Z0-9][A-Za-z0-9_-]*|[A-Z][a-z]+)\s+"
             r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of)\s+\d+",
             raw,
-            _re.IGNORECASE,
         )
         m_ind = _re.search(num_pat + r"\s+independent\b", low)
         m_rep = _re.search(num_pat + r"\s+(?:repeated|identical|duplicate[sd]?|copies?|same|unverified|second[- ]hand)\b", low)

@@ -77,6 +77,10 @@ class ExecutableMathSimEngine:
 
     def solve_symbolic_math(self, query: str) -> Optional[GeniusResult]:
         """Solve algebra, calculus (derivatives/integrals), and symbolic physics with SymPy."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ExecutableMathSimEngine", "solve_symbolic_math"):
+            return None
         if not _HAS_SYMPY:
             return None
         lower = query.lower().strip()
@@ -133,6 +137,10 @@ class ExecutableMathSimEngine:
 
     def solve_constraints_z3(self, query: str) -> Optional[GeniusResult]:
         """Solve integer/logical constraints using Z3-Solver."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ExecutableMathSimEngine", "solve_constraints_z3"):
+            return None
         if not _HAS_Z3:
             return None
         lower = query.lower().strip()
@@ -175,12 +183,16 @@ class ExecutableMathSimEngine:
         except Exception:
             return None
 
-    def simulate_system_scenarios(self, query: str, trials: int = 500) -> GeniusResult:
+    def simulate_system_scenarios(self, query: str, trials: int = 500) -> Optional[GeniusResult]:
         """
         Run a 500-trial discrete state-transition simulation in pure Python
         (e.g., network latency doubling, queue overload, cascade risk) and
         write the empirically observed outcome into the Knowledge Graph.
         """
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ExecutableMathSimEngine", "simulate_system_scenarios"):
+            return None
         lower = query.lower()
         rng = random.Random(42)
 
@@ -234,6 +246,10 @@ class ExecutableMathSimEngine:
 
     def run_genius_loop(self, query: str) -> Optional[GeniusResult]:
         """Dispatch to SymPy, Z3, or 500-trial StateSimulation and write back verified knowledge."""
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "ExecutableMathSimEngine", "run_genius_loop"):
+            return None
         res = self.solve_symbolic_math(query)
         if res is not None:
             return res
