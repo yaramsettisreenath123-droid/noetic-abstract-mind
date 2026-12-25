@@ -58,7 +58,8 @@ _EXPLANATION_REQUEST_RE = re.compile(
     r"|\b(?:possible|plausible|likely|alternative|probable)\s+"
     r"(?:explanations?|reasons?|causes?|possibilities|hypotheses)\b"
     r"|\bwhat\s+is\s+the\s+(?:most\s+)?(?:likely|probable|plausible)\s+"
-    r"(?:explanation|cause|reason)\b",
+    r"(?:explanation|cause|reason)\b"
+    r"|\b(?:what\s+(?:could|might|would|can)\s+explain|explain\s+why)\b",
     re.IGNORECASE,
 )
 

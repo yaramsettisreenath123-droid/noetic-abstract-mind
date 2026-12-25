@@ -3825,6 +3825,93 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         ).lower())
         self.assertEqual(m.core_bypass_blocks, [])
 
+    def test_all_thinking_modules_think_when_core_authorized(self):
+        from noetic import AbstractionLevel
+
+        m = NoeticMind(auto_seed=False, db_path=None, auto_persist=False, test_mode=True)
+        m.enable_all_data_permissions()
+        m.perceive_concept("immune_system", "Immune System", "biology", AbstractionLevel.SCHEMA)
+        m.perceive_concept("organism", "Organism", "biology", AbstractionLevel.SCHEMA)
+        m.perceive_concept("firewall", "Firewall", "software", AbstractionLevel.SCHEMA)
+        m.perceive_concept("network", "Network", "software", AbstractionLevel.SCHEMA)
+        m.link("immune_system", "organism", "protects", 0.9)
+        m.link("firewall", "network", "protects", 0.9)
+        m.perceive_concept("hum_stress", "Human Stress", "biology")
+        m.perceive_concept("cortisol", "Cortisol", "biology")
+        m.perceive_concept("immunity", "Immunity", "biology")
+        m.link("hum_stress", "cortisol", "increases", 0.9)
+        m.link("cortisol", "immunity", "inhibits", 0.9)
+        m.fol_engine.add_rule(
+            "indirectly_inhibits",
+            ("indirectly_inhibits", "?X", "?Z"),
+            [("increases", "?X", "?Y"), ("inhibits", "?Y", "?Z")],
+            0.9,
+        )
+
+        # Outside Core, autonomous_understanding is blocked like every other specialist module
+        self.assertIsNone(m.autonomous_understanding.form_own_understanding("immune_system"))
+        self.assertIn("AutonomousUnderstandingEngine", {b.get("module") for b in m.core_bypass_blocks})
+        m.core_bypass_blocks.clear()
+
+        # Through Core.converse(), all routed reasoning capabilities work with NoeticMind.Core authority and 0 bypasses
+        for expected, prompt in [
+            ("25 points", "Tom starts with 20 points. Loses 6. Gains 11. How many points?"),
+            ("2 hours and 30 minutes", "A train leaves at 9:00 AM and arrives at 11:30 AM. How long is the journey?"),
+            ("400", "calculate: (17 * 24) - 8"),
+            ("relies on lift", "Every Kestrel is a Glider. Every Glider relies on lift. What can you deductively conclude about a Kestrel?"),
+            ("PROVED", "Prove: All pines are conifers. All conifers are plants. Are every pine plant?"),
+            ("desk a", "Mira leaves a pen on Desk A and walks outside. Kiran moves it to Box B. When she returns, where does she expect the pen to be, and where is it really?"),
+            ("Ignition → Calibration → Audit", "Before finalizing Audit, complete Calibration; Calibration itself is blocked unless Ignition finishes first. What order should they be executed in?"),
+            ("Thermal conductivity", "A mug has a metal body and wooden handle on a hot stove. Which gets hot?"),
+            ("Possible Explanations", "The server halted unexpectedly right after a bad config deploy. What could explain why it halted?"),
+            ("Reverse Thinking", "Reverse think: A bad deploy triggered a memory leak. Memory leak crashed the worker. Root cause of worker crash?"),
+            ("Estimate: piano tuners in Chicago", "Estimate how many piano tuners are in Chicago?"),
+            ("Object World Exploration Complete (kitchen)", "sim: explore kitchen"),
+            ("Mutable default", "debug code:\ndef append_val(v, arr=[]):\n    arr.append(v)\n    return arr"),
+        ]:
+            reply = m.converse(prompt)
+            self.assertIn(expected, reply)
+            self.assertEqual(m.last_core_execution_proof.get("authorizing_authority"), "NoeticMind.Core")
+
+        # Inside Core authorization, every attached module actively reasons without bypassing Core
+        with m.core_authorized():
+            self.assertTrue(bool(m.fol_engine.query(predicate="indirectly_inhibits", arg1="hum_stress")))
+            self.assertTrue(bool(m.analogy.find_cross_domain_analogies("immune_system", min_structural_score=0.1)))
+            self.assertEqual(m.deep_abstractor.compress_archetypal_cluster("biology").get("domain"), "biology")
+            self.assertIn("answer", m.abstract_reasoner.solve_novel_problem(
+                "A valve regulates pressure inside a pipe, and a fuse regulates current inside a circuit. What principle connects both?",
+                no_retrieval=True,
+            ))
+            self.assertTrue(bool(m.decision_engine.decide("Deploy service after regression tests").chosen_action))
+            self.assertTrue(bool(m.solver.solve("Design a fault-tolerant backup pipeline")))
+            self.assertTrue(bool(m.situation_reasoner.reason("Context: A key is in a box.", "key", "location", {"key": "box"}, {})))
+            self.assertTrue(bool(m.goal_planner.plan_autonomous_horizon("Deploy service safely").get("steps_executed")))
+            self.assertIn("verdict", m.simulation.simulate_hypothesis("Caching reduces database latency"))
+            sym_res = m.math_sim.solve_symbolic_math("sympy: x**2 - 9 = 0")
+            self.assertTrue(sym_res is not None and "-3" in sym_res.proven_answer)
+            z3_res = m.math_sim.solve_constraints_z3("z3: x > 3 and x < 8")
+            self.assertTrue(z3_res is not None and "sat" in z3_res.proven_answer.lower())
+            self.assertIn("abduced_hypotheses", m.tribrid.execute_tribrid_cycle("hum_stress"))
+            self.assertGreater(m.bayesian.update("c1", supports=True)[1], 0.5)
+            self.assertEqual(m.uncertainty_model.quantify("All A are B", "Yes — proved", self_contained_reasoning=True).decision, "ANSWER")
+            self.assertIn("authority", m.hybrid_core.evaluate_turn(
+                user_text="If caching fails, what should we do?",
+                candidate_reply="Fall back cleanly.",
+                candidate_source="abstract_reasoner",
+                confidence=0.85,
+                contradictions=0,
+                reflection={},
+            ))
+            self.assertIn("Immune System", m.autonomous_understanding.form_own_understanding("immune_system"))
+            self.assertIn("Immune System", m.thought_pipeline.answer_from_data_and_reasoning(
+                "immune_system protects organism", [m.memory.lattice.get_node("immune_system")]
+            ))
+            self.assertEqual(m.formal_verifier.verify_turn_state(user_text="What is 5?", reply="5", confidence=0.95, is_hijack=False).verdict, "PASS")
+            self.assertFalse(m.value_system.evaluate_values("run verified backup").vetoed)
+            self.assertFalse(m.utility_model.evaluate_utility("backup", benefit=0.9, success_prob=0.95, cost=0.1, risk=0.05, safety=0.95, goal_fit=0.9, reversibility=0.9)["vetoed"])
+
+        self.assertEqual(m.core_bypass_blocks, [])
+
 
 if __name__ == "__main__":
     unittest.main()

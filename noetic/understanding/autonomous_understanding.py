@@ -24,6 +24,10 @@ class AutonomousUnderstandingEngine:
         self.mind = mind
 
     def form_own_understanding(self, concept_id: str) -> Optional[str]:
+        from ..cognitive_architecture import ensure_core_cycle
+
+        if not ensure_core_cycle(self.mind, "AutonomousUnderstandingEngine", "form_own_understanding"):
+            return None
         if not getattr(self.mind.permissions, "allow_learning", True):
             return None
         if not getattr(self.mind.permissions, "allow_self_understanding", True):

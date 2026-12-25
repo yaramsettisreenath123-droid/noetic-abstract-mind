@@ -658,8 +658,8 @@ class RelationalLogicEngine:
                 }
         m_what_follows = re.search(
             r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|"
-            r"(?:conclusion\s+)?can\s+be\s+(?:logically\s+|deductively\s+)?(?:established|drawn|inferred|concluded)(?:\s+about\s+(?:it|this|the\s+[a-z0-9_-]+))?|"
-            r"can\s+(?:you|we|one)\s+(?:deductively\s+|logically\s+)?(?:conclude|infer|deduce|establish)(?:\s+about\s+(?:it|this|the\s+[a-z0-9_-]+))?)\?",
+            r"(?:conclusion\s+)?can\s+be\s+(?:logically\s+|deductively\s+)?(?:established|drawn|inferred|concluded)(?:\s+about\s+(?:it|this|(?:a|an|the)\s+[a-z0-9_-]+))?|"
+            r"can\s+(?:you|we|one)\s+(?:deductively\s+|logically\s+)?(?:conclude|infer|deduce|establish)(?:\s+about\s+(?:it|this|(?:a|an|the)\s+[a-z0-9_-]+))?)\?",
             raw,
             flags=re.IGNORECASE,
         )
