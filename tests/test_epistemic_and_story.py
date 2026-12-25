@@ -2767,6 +2767,53 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
             st = (m.pipeline_trace() or {}).get("stages_executed", [])
             self.assertNotIn("dream_consolidation", st)
 
+    def test_reverse_thinking_ability_connected_to_core(self):
+        m = NoeticMind(test_mode=True)
+
+        # 1. Multi-step inverse arithmetic (working backward through arbitrary operations)
+        r_inv = m.converse(
+            "Work backward: A number is doubled, increased by 10, halved, and subtracted by 3. "
+            "The final result is 12. What was the starting number?"
+        )
+        # Undo in reverse: 12 + 3 = 15, * 2 = 30, - 10 = 20, / 2 = 10
+        self.assertIn("**10**", r_inv, r_inv)
+        self.assertEqual(m.active_turn_context.active_tier, "VERIFIED_FACT")
+
+        # 2. Backward causal / precondition chain from prose rules
+        r_chain = m.converse(
+            "reverse think: Power surge causes fuse blow. Fuse blow causes server shutdown. "
+            "Server shutdown triggers alert. What are the root causes of alert?"
+        )
+        self.assertIn("power surge", r_chain.lower(), r_chain)
+        self.assertIn("server shutdown", r_chain.lower(), r_chain)
+
+        # 3. Z3-verified Reverse Modus Tollens (P -> Q, ~Q |- ~P)
+        r_mt = m.converse("If the valve is open, water flows. Water does not flow. Working backward, what follows?")
+        self.assertIn("valve is open", r_mt.lower(), r_mt)
+        self.assertIn("unsat", r_mt.lower(), r_mt)
+
+        # 4. SemanticLattice backward-chaining (infer_upstream) + blocker detection
+        m.perceive_concept("fuel_leak", "Fuel Leak", domain="engineering")
+        m.perceive_concept("overheat", "Engine Overheat", domain="engineering")
+        m.perceive_concept("shutdown", "Core Shutdown", domain="engineering")
+        m.perceive_concept("coolant", "Coolant Valve", domain="engineering")
+        m.link("fuel_leak", "overheat", "causes", weight=0.9)
+        m.link("overheat", "shutdown", "triggers", weight=0.95)
+        m.link("coolant", "overheat", "inhibits", weight=0.85)
+        r_graph = m.converse("reverse think: root causes for Core Shutdown")
+        self.assertIn("Engine Overheat", r_graph, r_graph)
+        self.assertIn("Fuel Leak", r_graph, r_graph)
+        self.assertIn("Coolant Valve", r_graph, r_graph)
+
+        # 5. Failure-mode inversion ("how could <goal> fail?")
+        r_fail = m.converse("reverse think: how could automated deployment fail?")
+        self.assertIn("Failure-Mode Inversion", r_fail, r_fail)
+        self.assertIn("Rollback", r_fail, r_fail)
+
+        # 6. Unknown target with zero premises/graph links returns honest IDK (never hallucinates)
+        r_idk = m.converse("reverse think: zqxv_unknown_node")
+        self.assertIn("i don't know", r_idk.lower(), r_idk)
+
 
 if __name__ == "__main__":
     unittest.main()

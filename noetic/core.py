@@ -910,6 +910,16 @@ class NoeticMind:
             self._submit_core_response(reply, "ast_code_understanding", 0.99)
             return reply
 
+        # Explicit Reverse Thinking command routed directly through Core & SymbolicRuleChainer.
+        if re.match(r"^\s*(?:reverse\s+think(?:ing)?|work(?:ing)?\s+backward(?:s)?|backward\s+reason(?:ing)?)\s*:", lower):
+            rt_ans = self.reverse_think(raw)
+            if rt_ans:
+                self._submit_core_response(rt_ans, "reverse_thinking_engine", 0.94)
+                return rt_ans
+            reply = "I don't know — I couldn't trace enough premises, steps, or stored causal links to work backward reliably."
+            self._submit_core_response(reply, "reverse_thinking_engine", 0.25)
+            return reply
+
         # Direct Core routing for advanced offline coding, debugging, review, and sandbox execution.
         _code_cmd_m = re.match(
             r"^(debug\s+code|find\s+bugs|fix\s+code|auto\s+fix|explain\s+code|analyze\s+code|review\s+code|run\s+code|execute\s+code)\s*:\s*(.*)$",
@@ -3724,6 +3734,12 @@ class NoeticMind:
             )
         return rep
 
+    def reverse_think(self, query: str) -> Optional[str]:
+        """Core-governed reverse thinking (backward causal chaining, inverse state trace, modus tollens, failure inversion)."""
+        if getattr(self, "rule_chainer", None) is not None and hasattr(self.rule_chainer, "reverse_think"):
+            return self.rule_chainer.reverse_think(query)
+        return None
+
     def central_think_and_decide(
         self,
         user_text: str,
@@ -4728,6 +4744,11 @@ class NoeticMind:
                     f"(`nearest` ∧ `{_req_prop}`) eliminates the nearest candidate because it is `{_first_prop}`, "
                     f"so the {_rank2_lbl} `{_req_prop}` object is selected."
                 )
+
+        # 3j. Reverse thinking (backward causal chaining, inverse state trace, modus tollens, failure-mode inversion)
+        _rt_fallback = self.reverse_think(text)
+        if _rt_fallback:
+            return ("reverse_thinking_engine", _rt_fallback)
 
         cd = self.design_from_constraints(text)
         if cd:

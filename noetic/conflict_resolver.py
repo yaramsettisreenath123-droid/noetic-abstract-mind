@@ -105,6 +105,7 @@ class ConflictResolutionHierarchy:
         "RelationalLogicEngine": "VERIFIED_FACT",
         "ProbabilisticFOLEngine": "VERIFIED_FACT",
         "SymbolicRuleChainer": "VERIFIED_FACT",
+        "reverse_thinking_engine": "VERIFIED_FACT",
         "common_sense_word_problem": "VERIFIED_FACT",
         "commonsense_world_reasoner": "VERIFIED_FACT",
         "CommonSenseWorldReasoner": "VERIFIED_FACT",
