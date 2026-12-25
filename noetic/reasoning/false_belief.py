@@ -173,6 +173,18 @@ def _resolve_agent(name: Optional[str], last_agent: Optional[str]) -> Optional[s
     return name
 
 
+def _match_belief_agent(agent: str, beliefs: Dict[str, Dict[str, str]]) -> Optional[str]:
+    """Match an agent reference across determiner variations ('A technician' vs 'the technician')."""
+    if agent in beliefs:
+        return agent
+    low_ag = re.sub(r"^(?:a|an|the)\s+", "", agent.strip(), flags=re.IGNORECASE).lower()
+    for key in beliefs:
+        key_low = re.sub(r"^(?:a|an|the)\s+", "", key.strip(), flags=re.IGNORECASE).lower()
+        if key_low == low_ag:
+            return key
+    return None
+
+
 def _canonical_entity(name: Optional[str], known: Dict[str, str]) -> Optional[str]:
     """Unify short noun references like 'book' with existing 'red book'."""
     if not name:
@@ -939,12 +951,16 @@ def solve_false_belief(text: str, mind: Any = None) -> Optional[str]:
         if not agent:
             continue
         if agent not in beliefs:
-            m_ord = re.match(r"^(?:the\s+)?(?:first|initial|original)\s+([a-z]+)$", agent, re.IGNORECASE)
-            if m_ord:
-                role_w = m_ord.group(1).lower()
-                matched_existing = next((ag for ag in beliefs if role_w in ag.lower().split()), None)
-                if matched_existing:
-                    agent = matched_existing
+            matched_role = _match_belief_agent(agent, beliefs)
+            if matched_role:
+                agent = matched_role
+            else:
+                m_ord = re.match(r"^(?:the\s+)?(?:first|initial|original)\s+([a-z]+)$", agent, re.IGNORECASE)
+                if m_ord:
+                    role_w = m_ord.group(1).lower()
+                    matched_existing = next((ag for ag in beliefs if role_w in ag.lower().split()), None)
+                    if matched_existing:
+                        agent = matched_existing
         if obj is None and len(beliefs.get(agent, {})) == 1:
             obj = next(iter(beliefs[agent]))
         elif obj is None and len(actual) == 1:

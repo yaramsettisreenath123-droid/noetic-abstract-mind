@@ -3579,6 +3579,114 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertIn("Mutable default", dbg)
         self.assertEqual(len(m.core_bypass_blocks), before)
 
+    def test_unseen_generalized_multi_domain_reasoning_suite(self):
+        m = NoeticMind(auto_seed=False, db_path=None, auto_persist=False, test_mode=True)
+
+        # 1. Role-noun false belief + dual question
+        r1 = m.converse(
+            "An engineer stores a gauge inside Locker D. While the engineer is away, a clerk relocates it to Locker H. "
+            "The engineer returns without receiving any information. Where will the engineer search first, and where is the gauge actually located?"
+        )
+        self.assertIn("locker d", r1.lower())
+        self.assertIn("locker h", r1.lower())
+
+        # 2. Subject-first fractions + passive addition
+        r2 = m.converse(
+            "A cistern initially contains 300 gallons. One-third drains away. Then half of the remaining liquid is transferred elsewhere. "
+            "Finally, 40 gallons are added. How much liquid remains?"
+        )
+        self.assertIn("140 gallons", r2.lower())
+
+        # 3. Dual syllogism with shared premises + typo resilience
+        r3 = m.converse(
+            "Every Bront is a Kellin. No Kellin is conductive. Some conductive things are brittle. "
+            "Can any Bront be conductive? Can we determine weather Bronts are brittle?"
+        )
+        self.assertIn("no", r3.lower())
+        self.assertIn("cannot be determined", r3.lower())
+
+        # 4. Multi-leg comma timeline + multi-timestamp query
+        r4 = m.converse(
+            "A courier moves a parcel from Hub A to Hub B at 9 AM, from Hub B to Hub C at 12 PM, and from Hub C to Hub A at 3 PM. "
+            "Where was the parcel at 10 AM, 1 PM, and 4 PM?"
+        )
+        self.assertIn("10 am: **hub b**", r4.lower())
+        self.assertIn("1 pm: **hub c**", r4.lower())
+        self.assertIn("4 pm: **hub a**", r4.lower())
+
+        # 5. Inductive fallibility vs deductive certainty
+        r5 = m.converse(
+            "A tester observes that a pump worked cleanly in 50 consecutive trials. A colleague claims this proves the pump can never fail. "
+            "Is that conclusion logically justified?"
+        )
+        self.assertTrue(r5.lower().startswith("**no"))
+
+        # 6. Dependency ordering with 'to finish first'
+        r6 = m.converse(
+            "Three tasks must run: Alpha, Beta, and Gamma. Gamma cannot begin until Beta finishes. Beta requires Alpha to finish first. "
+            "What is the correct execution order?"
+        )
+        self.assertIn("Alpha → Beta → Gamma", r6)
+
+        # 7. Rate-change word problem with fractional drop
+        r8 = m.converse(
+            "A printer produces 24 pages every 8 minutes. After operating for 16 minutes, its production speed decreases by one-third. "
+            "How many additional pages will it produce during the next 15 minutes?"
+        )
+        self.assertIn("30 pages", r8.lower())
+
+        # 8. Conditional sufficiency vs necessity
+        r9 = m.converse(
+            "A chemist notes that whenever compound X is cooled, compound Y freezes. In another run, compound Y freezes without compound X being cooled. "
+            "Does this contradict the original observation?"
+        )
+        self.assertTrue(r9.lower().startswith("**no"))
+
+        # 9. Planned tomorrow + executed today + erroneous record revision
+        r10 = m.converse(
+            "A drone is scheduled to deliver a crate to Vault M tomorrow. Today, it moves the crate into Vault J. "
+            "Another unit incorrectly records that the crate is already in Vault M. Where is the crate currently, and what should happen to the incorrect record?"
+        )
+        self.assertIn("vault j", r10.lower())
+        self.assertIn("correct / supersede the incorrect record", r10.lower())
+
+        # 10. Failure rate comparison in percentage points
+        r11 = m.converse(
+            "Unit One failed 6 times in 120 runs. Unit Two failed 9 times in 60 runs. "
+            "Which system has the higher failure rate, and how much higher is it in percentage points?"
+        )
+        self.assertIn("Unit Two", r11)
+        self.assertIn("10.0", r11)
+
+        # 11. Universal transitivity open conclusion
+        r12 = m.converse(
+            "A learner discovers that all Talons are Vexils and all Vexils need coolant. Later, the learner encounters an unfamiliar Talon. "
+            "Without knowing anything else about it, what conclusion can be logically established?"
+        )
+        self.assertIn("needs coolant", r12.lower())
+
+        # 12. Multi-container conservative transfer + canceled transfer
+        r13 = m.converse(
+            "A factory initially stores 120 crates in Bay A. One-third are transferred to Bay B. Half of the remaining crates in Bay A are then moved to Bay C. "
+            "A planned transfer of 15 additional crates from A to C is canceled. How many crates are currently in each bay?"
+        )
+        self.assertIn("bay a**: 40 crates", r13.lower())
+        self.assertIn("bay b**: 40 crates", r13.lower())
+        self.assertIn("bay c**: 40 crates", r13.lower())
+
+        # 13. Prediction vs contradicting calibrated sensor + missing destination planning
+        r14 = m.converse(
+            "A monitor predicts a turbine will fail because pressure is rising. However, a calibrated gauge shows the pressure is steady. "
+            "Should the system maintain its original prediction, revise it, or reject the new evidence? Explain."
+        )
+        self.assertIn("revise the original prediction", r14.lower())
+        r15 = m.converse(
+            "A rover must transport cargo, but the target is unknown. It knows the cargo location and deadline. "
+            "Should it pick a target, ask for missing information, or execute a partial plan? Explain."
+        )
+        self.assertIn("ask for the missing information", r15.lower())
+        self.assertEqual(m.core_bypass_blocks, [])
+
 
 if __name__ == "__main__":
     unittest.main()

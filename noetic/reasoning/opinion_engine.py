@@ -123,7 +123,7 @@ class OpinionEngine:
         # Structured quantitative & structural evidence
         rates = [
             (int(a), int(b))
-            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of)\s+(\d+)", low)
+            for a, b in _re.findall(r"(\d+)\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in)\s+(\d+)", low)
             if int(b) > 0
         ]
         if len(rates) < 2:
@@ -135,7 +135,7 @@ class OpinionEngine:
         # Extract named failure/success subjects when comparing arbitrary entities/systems/options
         rate_subjects = _re.findall(
             r"\b([A-Za-z][a-z0-9_-]+\s+[A-Z0-9][A-Za-z0-9_-]*|[A-Z][a-z]+)\s+"
-            r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of)\s+\d+",
+            r"(?:fails?|failed|errors?|crashes?|passes?|passed|succeeds?|succeeded)\s+(?:in\s+)?\d+\s+(?:[a-z]+\s+){0,3}?(?:out\s+of|of|in)\s+\d+",
             raw,
         )
         m_ind = _re.search(num_pat + r"\s+independent\b", low)
@@ -177,7 +177,7 @@ class OpinionEngine:
         )
         has_prior_belief = bool(
             _re.search(
-                r"\b(?:believes?|belief|assumes?|assumption|assumed|expects?|expected|previously\s+(?:rejected|thought|believed|reliable|assumed)|"
+                r"\b(?:believes?|belief|assumes?|assumption|assumed|expects?|expected|predicts?|prediction|predicted|previously\s+(?:rejected|thought|believed|reliable|assumed)|"
                 r"previous\s+(?:negative|belief|opinion|view)|old\s+(?:opinion|belief|view|model)|earlier\s+(?:doubt\w*|runs?|rejected|belief)|"
                 r"doubted|formed\s+an\s+opinion)\b",
                 low,
@@ -201,8 +201,8 @@ class OpinionEngine:
         )
 
         is_failure_framing = bool(
-            _re.search(r"\b(?:fails?|failures?|errors?|bugs?|defects?|faults?|crashes?)\b", low)
-            and _re.search(r"\b(?:investigat\w*|inspect\w*|debug\w*|fix\w*|priorit\w*|troubleshoot\w*|worst|more\s+(?:unreliable|error-prone|likely\s+to\s+fail)|first)\b", low)
+            _re.search(r"\b(?:fails?|failed|failures?|errors?|bugs?|defects?|faults?|crashes?)\b", low)
+            and _re.search(r"\b(?:investigat\w*|inspect\w*|debug\w*|fix\w*|priorit\w*|troubleshoot\w*|worst|more\s+(?:unreliable|error-prone|likely\s+to\s+fail)|higher\s+(?:failure|error)\s+rate|how\s+much\s+higher|first)\b", low)
         )
         # Classify reasoning type from extracted features (NOT raw keyword hacks)
         if len(rates) >= 2 and is_failure_framing:
@@ -602,6 +602,12 @@ class OpinionEngine:
                 else:
                     w_lbl, w_a, w_b, w_pct = lbl1, a, b, pct1
                     l_lbl, l_a, l_b, l_pct = lbl2, c, d, pct2
+                diff_pp = abs(w_pct - l_pct)
+                if "percentage point" in low or "higher failure rate" in low:
+                    return (
+                        f"**{w_lbl}** has the higher failure rate (`{w_a}/{w_b}` = **`{w_pct:.1f}%`** vs "
+                        f"{l_lbl} `{l_a}/{l_b}` = **`{l_pct:.1f}%`**) — higher by **`{diff_pp:.1f}` percentage points**."
+                    )
                 return (
                     f"**Investigate {w_lbl} first** — it has a much higher failure rate "
                     f"(`{w_a}/{w_b}` = **`{w_pct:.1f}%`**) compared to {l_lbl} (`{l_a}/{l_b}` = **`{l_pct:.1f}%`**)."
@@ -746,6 +752,12 @@ class OpinionEngine:
                     "**Yes — reconsider it.** A prior rejection caused by missing evidence or past failures is "
                     "**provisional, not permanent**. When new independent, reliable evidence arrives, update the "
                     "belief using the new evidence while keeping the old entry archived in negative memory for history."
+                )
+            if _re.search(r"\b(?:maintain|keep)\b.*\brevise\b.*\breject\b", low):
+                return (
+                    "**Revise the original prediction** — do not maintain it or reject the calibrated evidence. "
+                    "Direct measurement contradicts the condition supporting the prior prediction, so confidence "
+                    "must be lowered and the prediction updated while preserving the earlier record as history."
                 )
             return (
                 "**Yes — the belief should be updated immediately.** Direct, live/current evidence of a "

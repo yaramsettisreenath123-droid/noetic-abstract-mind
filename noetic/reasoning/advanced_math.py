@@ -54,6 +54,7 @@ class AdvancedMathEngine:
 
         for handler in (
             self._solve_average_speed,
+            self._solve_rate_change,
             self._solve_arrival_comparison,
             self._solve_expected_value_route,
             self._solve_route_time_comparison,
@@ -101,6 +102,61 @@ class AdvancedMathEngine:
         unit = next(iter(distance_units)) + "/h"
         speed = distance / hours
         return {"kind": "average_speed", "answer": f"**{_fmt_num(speed)} {unit}** (total distance {_fmt_num(distance)} {next(iter(distance_units))} divided by {_fmt_num(hours)} hours)."}
+
+    def _solve_rate_change(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
+        """Solve proportional production/flow rate problems with a speed/rate decrease or increase."""
+        low_n = self._normalize_number_words(low)
+        m_rate = re.search(
+            r"\b(?:produces?|makes?|processes?|generates?|builds?|prints?|delivers?)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+"
+            r"(?:every|per|in)\s+(\d+(?:\.\d+)?)\s+(seconds?|minutes?|mins?|hours?|hrs?)\b",
+            low_n,
+        )
+        m_chg = re.search(
+            r"\b(?:speed|rate|output|production(?:\s+rate|\s+speed)?)\s+"
+            r"(decreases?|drops?|falls?|reduces?|slows?|increases?|rises?|grows?)\s+by\s+"
+            r"(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?/\d+(?:\.\d+)?)\b",
+            low,
+        )
+        m_dur = re.search(
+            r"\b(?:next|following|for\s+another)\s+(\d+(?:\.\d+)?)\s+(seconds?|minutes?|mins?|hours?|hrs?)\b",
+            low_n,
+        )
+        if not (m_rate and m_chg and m_dur):
+            return None
+        base_qty = Fraction(m_rate.group(1))
+        item = m_rate.group(2).rstrip("s")
+        base_t = Fraction(m_rate.group(3))
+        base_u = m_rate.group(4)
+        next_t = Fraction(m_dur.group(1))
+        next_u = m_dur.group(2)
+        if base_u[:3] != next_u[:3]:
+            return None
+        base_rate = base_qty / base_t
+        chg_verb = m_chg.group(1).lower()
+        chg_raw = m_chg.group(2).strip().lower()
+        frac_lut = {
+            "half": Fraction(1, 2), "one-half": Fraction(1, 2), "one half": Fraction(1, 2),
+            "one-third": Fraction(1, 3), "one third": Fraction(1, 3), "a third": Fraction(1, 3),
+            "one-quarter": Fraction(1, 4), "one quarter": Fraction(1, 4), "a quarter": Fraction(1, 4),
+        }
+        if chg_raw in frac_lut:
+            delta = frac_lut[chg_raw]
+        elif chg_raw.endswith("%"):
+            delta = Fraction(chg_raw[:-1].strip()) / Fraction(100)
+        else:
+            delta = Fraction(chg_raw)
+        is_dec = any(chg_verb.startswith(p) for p in ("decreas", "drop", "fall", "reduc", "slow"))
+        new_rate = base_rate * (Fraction(1) - delta if is_dec else Fraction(1) + delta)
+        total_out = new_rate * next_t
+        res_s = _fmt_num(float(total_out))
+        return {
+            "kind": "rate_change",
+            "answer": (
+                f"**{res_s} {item}{'' if total_out == 1 else 's'}** — base rate is `{_fmt_num(float(base_rate))}/{base_u.rstrip('s')}`; "
+                f"after adjusting by `{'-' if is_dec else '+'}{chg_raw}`, the new rate is `{_fmt_num(float(new_rate))}/{next_u.rstrip('s')}`, "
+                f"yielding **`{res_s}`** in `{_fmt_num(float(next_t))}` {next_u}."
+            ),
+        }
 
     def _solve_route_time_comparison(self, raw: str, low: str) -> Optional[Dict[str, Any]]:
         if not re.search(r"\b(?:route|option|trip)\s+[a-z]\b", low) or not re.search(r"\b(?:which|faster|shorter|less\s+time)\b", low):
@@ -294,7 +350,13 @@ class AdvancedMathEngine:
             r"cuts?\s+in\s+half|multipl(?:y|ies|ied)\s+by\s+(?P<mfac>\d+(?:\.\d+)?)|"
             r"divid(?:e|es|ed)\s+by\s+(?P<dfac>\d+(?:\.\d+)?))\b"
         )
-        combined_re = re.compile(f"{_scale_pat}|{_delta_pat}", re.IGNORECASE)
+        _subj_pat = (
+            r"(?P<sfrac>one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half)"
+            r"(?:\s+of\s+(?:the\s+)?(?:remaining|remainder|current)?(?:\s+(?:water|contents|liquid|stock|total|samples?|amount|volume|supply|it|[a-z]+))?)?"
+            r"(?:\s+(?:is|are|was|were))?\s+(?P<spverb>drains?\s+away|drained|transferred|moved|removed|spent|consumed|used|lost|added|gained|received|poured|released)"
+            r"|\b(?P<sqty>\d+(?:\.\d+)?%?)\s+(?:more\s+|additional\s+)?(?:[a-z]+\s+){0,2}?(?:is|are|was|were)\s+(?P<sqverb>added|received|gained|deposited|removed|transferred|drained|lost|used|spent|deducted)\b"
+        )
+        combined_re = re.compile(f"{_scale_pat}|{_subj_pat}|{_delta_pat}", re.IGNORECASE)
         allowed_nouns = {
             "of", "the", "remaining", "remainder", "away", "more", "additional", "extra", "new",
             "to", "from", "into", "and", "then", "another", "percent", "unit", "units", "through",
@@ -302,6 +364,26 @@ class AdvancedMathEngine:
         }
         changed = False
         for op in combined_re.finditer(tail):
+            if op.group("sfrac"):
+                frac_k = re.sub(r"\s+", " ", op.group("sfrac").strip().lower())
+                amount = value * words[frac_k]
+                sv = (op.group("spverb") or "").lower()
+                if sv.startswith(("add", "gain", "receiv")):
+                    value += amount
+                else:
+                    value -= amount
+                changed = True
+                continue
+            if op.group("sqty"):
+                sq_clean = op.group("sqty").strip()
+                amount = (value * Fraction(sq_clean.rstrip("%")) / Fraction(100)) if sq_clean.endswith("%") else Fraction(sq_clean)
+                sqv = (op.group("sqverb") or "").lower()
+                if sqv.startswith(("add", "receiv", "gain", "deposit")):
+                    value += amount
+                else:
+                    value -= amount
+                changed = True
+                continue
             scale = op.group("scale")
             if scale:
                 sl = scale.lower()

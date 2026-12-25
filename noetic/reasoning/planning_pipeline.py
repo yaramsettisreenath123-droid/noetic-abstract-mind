@@ -40,12 +40,12 @@ class MultiStepPlanningPipeline:
 
         def _clean_task(lbl: str) -> str:
             t = re.sub(r"^(?:the|a|an|task|step|stage|phase|completing|finalizing|finishing|running|executing|starting)\s+(?=[A-Za-z0-9])", "", lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE)
-            # Strip trailing "first" or "itself" ("Calibration itself" -> "Calibration")
-            t = re.sub(r"\s+(?:first|before|beforehand|earlier|itself|finishes|completes)$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
+            # Strip trailing infinitive/temporal modifiers ("Orion to finish first" -> "Orion", "Calibration itself" -> "Calibration")
+            t = re.sub(r"(?:\s+to\s+(?:finish|complete|run|start|execute))?(?:\s+(?:first|before|beforehand|earlier|itself|finishes|completes))+$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
             return t
 
         def _reg(raw_lbl: str) -> str:
-            orig = re.sub(r"\s+(?:first|before|beforehand|earlier|itself|finishes|completes)$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
+            orig = re.sub(r"(?:\s+to\s+(?:finish|complete|run|start|execute))?(?:\s+(?:first|before|beforehand|earlier|itself|finishes|completes))+$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
             clean = _clean_task(orig)
             key = clean.lower() or orig.lower()
             if key not in nodes:

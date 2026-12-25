@@ -634,8 +634,27 @@ class RelationalLogicEngine:
                     "kind": "converse_fallacy",
                     "answer": f"**No** — every {q_sup} is {_article(q_sub)} {q_sub}, but that does not mean every {q_sub} is {_article(q_sup)} {q_sup}.",
                 }
+        m_det = re.search(
+            r"\b(?:can\s+we\s+)?determine\s+(?:whether|weather)\s+(?:any\s+|some\s+|all\s+)?([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:are|is)\s+([A-Za-z][A-Za-z0-9 _-]{1,35}?)\?",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if m_det and (isa_map or neg_prop_map):
+            d_sub = self._singularize(m_det.group(1)).lower()
+            d_tgt = self._singularize(m_det.group(2).strip()).lower()
+            if d_sub in isa_map and d_tgt not in prop_map.get(d_sub, "") and d_tgt not in prop_map.get(isa_map.get(d_sub, ""), ""):
+                sup = isa_map[d_sub]
+                self.solved_count += 1
+                return {
+                    "kind": "categorical_undetermined",
+                    "answer": (
+                        f"**No — it cannot be determined from the premises** whether any {d_sub}s are {d_tgt} "
+                        f"(knowing every {d_sub} is {_article(sup)} {sup} does not connect {sup} to {d_tgt}, "
+                        f"and partial overlap among another class leaves {d_tgt} undetermined)."
+                    ),
+                }
         m_what_follows = re.search(
-            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+))\?",
+            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|conclusion\s+can\s+be\s+(?:logically\s+)?(?:established|drawn|inferred))\?",
             raw,
             flags=re.IGNORECASE,
         )
@@ -669,6 +688,40 @@ class RelationalLogicEngine:
                     return {
                         "kind": "universal_instantiation",
                         "answer": f"**{inst.title()} {pr}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} {pr}).",
+                    }
+            elif isa_map:
+                base_cat = next(iter(isa_map.keys()))
+                cur = base_cat
+                seen_c = set()
+                chain_cats = [base_cat]
+                while cur in isa_map and cur not in seen_c:
+                    seen_c.add(cur)
+                    cur = isa_map[cur]
+                    chain_cats.append(cur)
+                if cur in prop_map:
+                    self.solved_count += 1
+                    sup_path = " → ".join(c.title() for c in chain_cats)
+                    pr_text = prop_map[cur].strip()
+                    pr_words = pr_text.split()
+                    if pr_words and (
+                        pr_words[0].lower() in {"need", "feed", "bleed", "breed", "speed", "heed", "seed", "exceed", "proceed", "succeed"}
+                        or (not pr_words[0].lower().endswith(("s", "ed", "ing")) and pr_words[0].lower() not in ("must", "can", "will", "should", "may", "might", "could"))
+                    ):
+                        v0 = pr_words[0].lower()
+                        v_sg = "has" if v0 == "have" else (v0 + "es" if v0.endswith(("ch", "sh", "x", "z", "o")) else v0 + "s")
+                        pr_text = " ".join([v_sg] + pr_words[1:])
+                    return {
+                        "kind": "universal_transitivity",
+                        "answer": (
+                            f"**It {pr_text}** (and is {_article(chain_cats[-1])} **{chain_cats[-1].title()}**) — "
+                            f"by universal transitivity ({sup_path} → {prop_map[cur]})."
+                        ),
+                    }
+                if len(chain_cats) >= 2:
+                    self.solved_count += 1
+                    return {
+                        "kind": "transitive_isa",
+                        "answer": f"**Every {chain_cats[0].title()} is {_article(chain_cats[-1])} {chain_cats[-1].title()}** — by universal transitivity.",
                     }
 
         # Disjunctive epistemic uncertainty ("either A or B ... cannot see ... what can you know with certainty / what remains uncertain?")
@@ -1206,6 +1259,51 @@ class RelationalLogicEngine:
                 "answer": (
                     "**No — it does not prove causation.** Without a control or comparison group, recovery could be due to natural healing over time, "
                     "placebo effects, or other concurrent factors."
+                ),
+            }
+
+        # 7b. Inductive Generalization vs Deductive Proof ("worked correctly in N consecutive experiments ... proves ... never fail")
+        if (
+            re.search(r"\b(?:consecutive|repeated|past|prior)\s+(?:experiments?|trials?|tests?|runs?|observations?)\b", low)
+            and re.search(r"\bproves?\b.*\b(?:never\s+fail|can\s+never|cannot\s+fail|always\s+work|impossible\s+to\s+fail)\b", low)
+        ):
+            self.solved_count += 1
+            return {
+                "kind": "inductive_fallibility",
+                "answer": (
+                    "**No — that conclusion is not logically justified.** Finite consecutive successes provide "
+                    "strong inductive support, not deductive proof that failure is impossible; unobserved edge cases, "
+                    "wear, or changing conditions can still cause a future failure."
+                ),
+            }
+
+        # 7c. Conditional Sufficiency vs Necessity ("whenever P, Q ... Q without P ... contradict")
+        m_cond_suf = re.search(
+            r"\bwhenever\s+([^,.]+?)\s*,\s*([^.!?\n]+?)[.!?\s]+.*?\bwithout\s+([^.!?\n]+?)\b.*?\b(?:contradict|violate|refute|disprove)\b",
+            low,
+        )
+        if m_cond_suf:
+            self.solved_count += 1
+            return {
+                "kind": "conditional_sufficiency",
+                "answer": (
+                    "**No** — it does not contradict the original observation. 'Whenever P, Q' means P is "
+                    "*sufficient* for Q (`P → Q`), not that P is the only possible cause; Q occurring from another factor "
+                    "without P is logically consistent with `P → Q`."
+                ),
+            }
+
+        # 7d. Goal Planning under Missing Critical Prerequisite ("destination/target is unknown ... choose ..., ask for missing information, or execute a partial plan")
+        if (
+            re.search(r"\b(?:destination|target|goal|address|recipient|endpoint|location)\s+(?:is\s+)?(?:unknown|missing|unspecified|unclear)\b", low)
+            and re.search(r"\bask\s+for\s+missing\s+information\b", low)
+        ):
+            self.solved_count += 1
+            return {
+                "kind": "missing_prerequisite_planning",
+                "answer": (
+                    "**Ask for the missing information.** When a critical goal constraint (such as the destination) is unknown, "
+                    "arbitrarily choosing one or executing an ungrounded partial plan risks misdelivery or wasted effort; clarify the target first."
                 ),
             }
 

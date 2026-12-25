@@ -1442,8 +1442,19 @@ class NoeticMind:
                     self._submit_core_response(_single_ans, "single_line_merged", 0.95)
                     return _single_ans
             if len(_blocks) >= 2:
+                # If Question 1 contains preceding declarative premises and a subsequent question
+                # asks about related categories/entities without restating premises, carry the
+                # shared declarative premise prefix forward cleanly.
+                _shared_premises = ""
+                if "?" in _blocks[0]:
+                    _pre_sents = [ps.strip() for ps in re.split(r"(?<=[.!])\s+", _blocks[0]) if ps.strip() and not ps.strip().endswith("?")]
+                    if _pre_sents and not re.match(r"^\s*\d+[.)]", _raw_blocks[0]):
+                        _shared_premises = " ".join(_pre_sents)
                 _b_out: List[str] = []
                 for _idx, _blk in enumerate(_blocks, 1):
+                    _blk_eval = _blk
+                    if _idx >= 2 and _shared_premises and "?" in _blk and not re.search(r"[.!]\s+\S+", _blk):
+                        _blk_eval = f"{_shared_premises} {_blk}"
                     self._last_core_source = ""
                     self.last_reasoning_trace = []
                     self.last_confidence = None
@@ -1457,9 +1468,9 @@ class NoeticMind:
                                 "event_log", "attrs", "attr_conflicts", "event_facts", "named_entities",
                             ):
                                 self.language.dialogue_state.pop(_k, None)
-                    _ans = self.dispatch_user_turn(_blk, selected_subsystem="BatchItem")
+                    _ans = self.dispatch_user_turn(_blk_eval, selected_subsystem="BatchItem")
                     if _ans is None:
-                        _ans = self.language.converse(_blk)
+                        _ans = self.language.converse(_blk_eval)
                     if (
                         _ans
                         and (
@@ -1468,7 +1479,7 @@ class NoeticMind:
                         )
                         and hasattr(self, "answer_concept_question")
                     ):
-                        _c_ans = self.answer_concept_question(_blk)
+                        _c_ans = self.answer_concept_question(_blk_eval)
                         if _c_ans:
                             _ans = _c_ans
                     _b_out.append(f"**{_idx}. {_blk}**\n{_ans}")

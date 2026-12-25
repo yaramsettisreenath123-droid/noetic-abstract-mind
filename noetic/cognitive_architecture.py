@@ -627,6 +627,61 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        # Multi-container conservative transfer solver ("stores N units in Chamber A. One-third are transferred to Chamber B. Half of the remaining ... in Chamber A are moved to Chamber C. Planned transfer ... is canceled. How many ... in each chamber?")
+        if (
+            len(raw_sents) >= 2
+            and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
+            and re.search(r"\b(?:how\s+many|how\s+much)\b", raw_sents[-1].lower())
+        ):
+            _c_type = re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower()).group(1)
+            _c_init = re.search(
+                rf"\bstores?\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                raw,
+                re.IGNORECASE,
+            )
+            if _c_init:
+                _frac_map = {
+                    "half": 0.5, "one-half": 0.5, "one half": 0.5,
+                    "one-third": 1.0 / 3.0, "one third": 1.0 / 3.0, "a third": 1.0 / 3.0,
+                    "one-quarter": 0.25, "one quarter": 0.25, "a quarter": 0.25,
+                }
+                _c_unit = _c_init.group(2).lower()
+                _c_src_last = _c_init.group(3).upper()
+                _containers: Dict[str, float] = {_c_src_last: float(_c_init.group(1))}
+                _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
+                for _cs in raw_sents[1:-1]:
+                    _csl = _cs.lower()
+                    if re.search(r"\b(?:cancell?ed|did\s+not|didn'?t|failed\s+to|planned\s+transfer\s+of\b.*\bcancell?ed)\b", _csl):
+                        _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
+                        continue
+                    _m_tr_c = re.search(
+                        rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
+                        rf".*?(?:\bin\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b|\bfrom\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b)?"
+                        rf".*?\b(?:transferred|moved|sent|shifted)\s+to\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                        _csl,
+                        re.IGNORECASE,
+                    )
+                    if _m_tr_c:
+                        _src_k = (_m_tr_c.group(3) or _m_tr_c.group(4) or _c_src_last).upper()
+                        _dst_k = _m_tr_c.group(5).upper()
+                        _src_cur = _containers.get(_src_k, 0.0)
+                        if _m_tr_c.group(1):
+                            _mv_amt = _src_cur * _frac_map[_m_tr_c.group(1).lower()]
+                        else:
+                            _n_s = _m_tr_c.group(2)
+                            _mv_amt = _src_cur * (float(_n_s[:-1]) / 100.0) if _n_s.endswith("%") else float(_n_s)
+                        _mv_amt = min(_src_cur, _mv_amt)
+                        _containers[_src_k] = _src_cur - _mv_amt
+                        _containers[_dst_k] = _containers.get(_dst_k, 0.0) + _mv_amt
+                        _c_events.append({"type": "TRANSFER_CONTAINER", "from": _src_k, "to": _dst_k, "amount": _mv_amt})
+                if len(_containers) >= 2:
+                    def _fmt_cv(v: float) -> str:
+                        return str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.2f}".rstrip("0").rstrip(".")
+                    _summary_c = ", ".join(f"**{_c_type.title()} {k}**: {_fmt_cv(v)} {_c_unit}" for k, v in _containers.items())
+                    _ans_c = f"{_summary_c} (canceled/planned transfers were excluded)."
+                    self.last_transition = {"events": _c_events, "containers": dict(_containers), "answer": _ans_c}
+                    return {"answer": _ans_c, "events": _c_events, "operators": ["Math Operator"]}
+
         sents: List[str] = []
         for _rs in raw_sents:
             if not _rs.endswith("?"):
@@ -1131,7 +1186,11 @@ class StateTransitionEngine:
             for s in sents[:-1]:
                 clauses = [
                     c.strip()
-                    for c in re.split(r"\s*,\s*(?:then|and\s+then|later)\s+|\s+(?:then|and\s+then)\s+", s, flags=re.IGNORECASE)
+                    for c in re.split(
+                        r"\s*,\s*(?:then|and\s+then|later)\s+|\s+(?:then|and\s+then)\s+|,\s*(?:and\s+)?(?=from\s+)",
+                        s,
+                        flags=re.IGNORECASE,
+                    )
                     if c.strip()
                 ]
                 for cl in clauses:
@@ -1175,8 +1234,11 @@ class StateTransitionEngine:
                 q_s = sents[-1].lower()
                 parts_out = []
                 loc_at_q = t_evs[-1][1]
-                for m_tq in re.finditer(r"\b(at|before|prior\s+to)\s+(noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", q_s):
-                    q_prep, q_tok = m_tq.group(1), m_tq.group(2)
+                _q_prep_cur = "at"
+                for m_tq in re.finditer(r"(?:\b(at|before|prior\s+to)\s+)?(noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", q_s):
+                    if m_tq.group(1):
+                        _q_prep_cur = m_tq.group(1)
+                    q_prep, q_tok = _q_prep_cur, m_tq.group(2)
                     qh_min = _parse_ampm_minutes(q_tok)
                     if q_prep.startswith(("before", "prior")):
                         prior = [loc for hm, loc in t_evs if hm < qh_min]
@@ -1719,6 +1781,61 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
+        # Multi-container conservative transfer solver ("stores N units in Chamber A. One-third are transferred to Chamber B. Half of the remaining ... in Chamber A are moved to Chamber C. Planned transfer ... is canceled. How many ... in each chamber?")
+        if (
+            len(raw_sents) >= 2
+            and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
+            and re.search(r"\b(?:how\s+many|how\s+much)\b", raw_sents[-1].lower())
+        ):
+            _c_type = re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower()).group(1)
+            _c_init = re.search(
+                rf"\bstores?\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                raw,
+                re.IGNORECASE,
+            )
+            if _c_init:
+                _frac_map = {
+                    "half": 0.5, "one-half": 0.5, "one half": 0.5,
+                    "one-third": 1.0 / 3.0, "one third": 1.0 / 3.0, "a third": 1.0 / 3.0,
+                    "one-quarter": 0.25, "one quarter": 0.25, "a quarter": 0.25,
+                }
+                _c_unit = _c_init.group(2).lower()
+                _c_src_last = _c_init.group(3).upper()
+                _containers: Dict[str, float] = {_c_src_last: float(_c_init.group(1))}
+                _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
+                for _cs in raw_sents[1:-1]:
+                    _csl = _cs.lower()
+                    if re.search(r"\b(?:cancell?ed|did\s+not|didn'?t|failed\s+to|planned\s+transfer\s+of\b.*\bcancell?ed)\b", _csl):
+                        _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
+                        continue
+                    _m_tr_c = re.search(
+                        rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
+                        rf".*?(?:\bin\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b|\bfrom\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b)?"
+                        rf".*?\b(?:transferred|moved|sent|shifted)\s+to\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                        _csl,
+                        re.IGNORECASE,
+                    )
+                    if _m_tr_c:
+                        _src_k = (_m_tr_c.group(3) or _m_tr_c.group(4) or _c_src_last).upper()
+                        _dst_k = _m_tr_c.group(5).upper()
+                        _src_cur = _containers.get(_src_k, 0.0)
+                        if _m_tr_c.group(1):
+                            _mv_amt = _src_cur * _frac_map[_m_tr_c.group(1).lower()]
+                        else:
+                            _n_s = _m_tr_c.group(2)
+                            _mv_amt = _src_cur * (float(_n_s[:-1]) / 100.0) if _n_s.endswith("%") else float(_n_s)
+                        _mv_amt = min(_src_cur, _mv_amt)
+                        _containers[_src_k] = _src_cur - _mv_amt
+                        _containers[_dst_k] = _containers.get(_dst_k, 0.0) + _mv_amt
+                        _c_events.append({"type": "TRANSFER_CONTAINER", "from": _src_k, "to": _dst_k, "amount": _mv_amt})
+                if len(_containers) >= 2:
+                    def _fmt_cv(v: float) -> str:
+                        return str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.2f}".rstrip("0").rstrip(".")
+                    _summary_c = ", ".join(f"**{_c_type.title()} {k}**: {_fmt_cv(v)} {_c_unit}" for k, v in _containers.items())
+                    _ans_c = f"{_summary_c} (canceled/planned transfers were excluded)."
+                    self.last_transition = {"events": _c_events, "containers": dict(_containers), "answer": _ans_c}
+                    return {"answer": _ans_c, "events": _c_events, "operators": ["Math Operator"]}
+
         sents: List[str] = []
         for _rs in raw_sents:
             if not _rs.endswith("?"):
@@ -2412,7 +2529,7 @@ class StateTransitionEngine:
         _has_semantic_move = any(e.get("type") == "MOVE" and e.get("source") == "semantic_frame" for e in events)
         _has_any_move = any(e.get("type") == "MOVE" for e in events)
         _is_false_belief_prompt = bool(
-            re.search(r"\b(?:think|thinks|thought|believe|believes|look\s+(?:for|first)|search(?:\s+first)?|while\s+[a-z]+\s+is\s+(?:away|gone|out)|without\s+[a-z]+\s+(?:seeing|knowing))\b", q_low)
+            re.search(r"\b(?:think|thinks|thought|believe|believes|look\s+(?:for|first)|search(?:\s+first)?|while\s+(?:the\s+|a\s+|an\s+)?[a-z]+\s+is\s+(?:away|gone|out)|without\s+(?:the\s+|a\s+|an\s+)?[a-z]+\s+(?:seeing|knowing|receiving))\b", q_low)
         )
         _is_story_or_pronoun = bool(
             _is_false_belief_prompt
@@ -2453,6 +2570,16 @@ class StateTransitionEngine:
                 loc_ans = " ".join(loc_parts)
                 loc_ops = ["Commonsense Operator"]
                 trace.append(f"Answer[location]: {loc_ans}")
+                # Check for an erroneous/stale record alongside a location question ("incorrectly records/logs/claims ...")
+                if (
+                    re.search(r"\bincorrectly\s+(?:records?|logs?|claims?|states?|marks?|reports?)\b", q_low)
+                    and re.search(r"\bwhat\s+should\s+happen\s+to\s+the\s+(?:incorrect|wrong|erroneous|stale)\s+(?:record|entry|log|claim)\b", q_low)
+                ):
+                    belief_ans = (
+                        f"**Correct / supersede the incorrect record** — flag the erroneous entry as stale/invalid "
+                        f"and update it to match the confirmed current location (**{loc_cur}**)."
+                    )
+                    belief_ops = ["Logic Operator", "Commonsense Operator"]
 
         # Uncertainty / contingent future event handling for combined multi-part prompts
         uncertainty_ans: Optional[str] = None

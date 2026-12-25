@@ -33,7 +33,12 @@ class ToolRegistry:
         if calc is None:
             return {"ok": False, "tool": "calculator", "error": "Calculator not initialized."}
         try:
-            res = calc.calculate(expression)
+            auth = getattr(self.mind, "core_authorized", None)
+            if callable(auth) and bool(getattr(self.mind, "core_enabled", True)):
+                with auth():
+                    res = calc.calculate(expression)
+            else:
+                res = calc.calculate(expression)
             return {"ok": res is not None, "tool": "calculator", "result": res}
         except Exception as exc:
             return {"ok": False, "tool": "calculator", "error": str(exc)}
