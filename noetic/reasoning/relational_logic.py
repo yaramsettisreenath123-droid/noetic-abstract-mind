@@ -438,6 +438,23 @@ class RelationalLogicEngine:
             return " ".join([v] + words[1:])
 
         q_can = re.search(rf"\b(?:can|does|do|should)\s+(?:(?:a|an|the|every|all)\s+)?({_np})\s+([a-z][a-z0-9 _-]{{1,35}})\?", raw, flags=re.IGNORECASE)
+        if not q_can or self._singularize(q_can.group(1)).lower() not in link_map:
+            # Split multi-word subject cleanly against known entities/classes in link_map (e.g. "Specimen Sigma" before "have a bony spine")
+            m_qcan_any = re.search(r"\b(?:can|does|do|should)\s+(?:(?:a|an|the|every|all)\s+)?([^?]+)\?", raw, flags=re.IGNORECASE)
+            if m_qcan_any:
+                q_words = m_qcan_any.group(1).strip().split()
+                for split_i in range(min(4, len(q_words) - 1), 0, -1):
+                    cand_s = self._singularize(" ".join(q_words[:split_i])).lower()
+                    if cand_s in link_map:
+                        cand_p = " ".join(q_words[split_i:]).strip()
+                        if cand_p:
+                            class _SplitMatch:
+                                def __init__(self, a: str, b: str) -> None:
+                                    self._a, self._b = a, b
+                                def group(self, i: int) -> str:
+                                    return self._a if i == 1 else self._b
+                            q_can = _SplitMatch(cand_s, cand_p)  # type: ignore[assignment]
+                        break
         if q_can and link_map and (prop_map or neg_prop_map):
             subj = self._singularize(q_can.group(1)).lower()
             pred = q_can.group(2).strip().lower()
@@ -563,7 +580,9 @@ class RelationalLogicEngine:
                     "kind": "transitive_isa",
                     "answer": f"**Yes** — because {' and '.join(steps)}.",
                 }
-            if len(chain) > 1 and not re.search(r"\bno\s+[a-z][a-z0-9_-]*\s+(?:can|is|are)\b", low):
+            _neg_rule_present = bool(re.search(r"\bno\s+[a-z][a-z0-9 _-]{1,35}\s+(?:can|is|are|has|have|does|will|operates?|functions?|survives?|contains?)\b", low))
+            _target_is_verb = bool(re.match(r"^(?:have|has|operate|function|survive|work|fly|swim|grow|use)\b", target))
+            if len(chain) > 1 and not _neg_rule_present and not _target_is_verb:
                 # The premises say what the subject *is*, and the target is not
                 # on that path.  Reporting that honestly is the correct answer:
                 # membership in one category does not imply membership in a
@@ -800,7 +819,7 @@ class RelationalLogicEngine:
                 visited.add(cur)
                 cur = isa_map[cur]
                 chain.append(cur.title())
-            if len(chain) > 1 and not re.search(r"\bno\s+[a-z][a-z0-9_-]*\s+(?:can|is|are)\b", low):
+            if len(chain) > 1:
                 self.solved_count += 1
                 step_lines: List[str] = []
                 facts_used: List[str] = []

@@ -3143,7 +3143,7 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         ir_m = m.active_turn_context.stage_outputs.get("semantic_ir") or {}
         formulas = [p.get("formula", "") for p in (ir_m.get("premises") or []) if isinstance(p, dict)]
         self.assertTrue(any("∀x." in f for f in formulas), formulas)
-        self.assertIn("no", r_marine.lower(), r_marine)
+        self.assertTrue("**no**" in r_marine.lower() or "cannot" in r_marine.lower() or "refuted" in r_marine.lower(), r_marine)
 
         # Verify NeuroSymbolicHybridCore.solve_from_semantic_ir solves directly from canonical IR alone
         custom_ir = {
