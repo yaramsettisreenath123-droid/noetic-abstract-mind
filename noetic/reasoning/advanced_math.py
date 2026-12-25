@@ -107,14 +107,14 @@ class AdvancedMathEngine:
         """Solve proportional production/flow rate problems with a speed/rate decrease or increase."""
         low_n = self._normalize_number_words(low)
         m_rate = re.search(
-            r"\b(?:produces?|outputs?|makes?|processes?|generates?|builds?|assembles?|prints?|delivers?)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+"
+            r"\b(?:produces?|outputs?|manufactures?|makes?|processes?|generates?|builds?|assembles?|prints?|delivers?)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+"
             r"(?:every|per|in)\s+(\d+(?:\.\d+)?)\s+(seconds?|minutes?|mins?|hours?|hrs?)\b",
             low_n,
         )
         m_chg = re.search(
             r"\b(?:(?:output|production|operating|running|work)\s+)?(?:speed|rate|output)\s+"
             r"(decreases?|drops?|falls?|reduces?|slows?|increases?|rises?|grows?)\s+by\s+"
-            r"(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?/\d+(?:\.\d+)?)(?=\s|[.,;!?]|$)",
+            r"((?:one|two|three|four|five|a)[- ]+(?:half|third|thirds|quarter|quarters|fourth|fourths|fifth|fifths)|half|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?/\d+(?:\.\d+)?)(?=\s|[.,;!?]|$)",
             low,
         )
         m_dur = re.search(
@@ -134,13 +134,13 @@ class AdvancedMathEngine:
         base_rate = base_qty / base_t
         chg_verb = m_chg.group(1).lower()
         chg_raw = m_chg.group(2).strip().lower()
-        frac_lut = {
-            "half": Fraction(1, 2), "one-half": Fraction(1, 2), "one half": Fraction(1, 2),
-            "one-third": Fraction(1, 3), "one third": Fraction(1, 3), "a third": Fraction(1, 3),
-            "one-quarter": Fraction(1, 4), "one quarter": Fraction(1, 4), "a quarter": Fraction(1, 4),
-        }
-        if chg_raw in frac_lut:
-            delta = frac_lut[chg_raw]
+        _nw = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+        _dw = {"half": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4, "fifth": 5, "fifths": 5}
+        _ch_norm = re.sub(r"[- ]+", " ", chg_raw)
+        if _ch_norm == "half":
+            delta = Fraction(1, 2)
+        elif len(_ch_norm.split()) == 2 and _ch_norm.split()[0] in _nw and _ch_norm.split()[1] in _dw:
+            delta = Fraction(_nw[_ch_norm.split()[0]], _dw[_ch_norm.split()[1]])
         elif chg_raw.endswith("%"):
             delta = Fraction(chg_raw[:-1].strip()) / Fraction(100)
         else:
@@ -290,7 +290,7 @@ class AdvancedMathEngine:
         # Normalize thousands separators inside numbers ("2,400" -> "2400").
         low = re.sub(r"(\d),(\d{3})\b", r"\1\2", low)
         if not re.search(
-            r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|remaining|now|have|final|current|balance|quantity|result|total|usable)\b"
+            r"\b(?:how\s+many|how\s+much|calculate|what\s+is|what\s+are)\b.{0,50}\b(?:left|remains?|remaining|now|have|final|current|balance|quantity|amount|result|total|usable)\b"
             r"|\bwhat\s+quantity\s+remains?\b",
             low,
         ):
@@ -327,22 +327,31 @@ class AdvancedMathEngine:
 
         words = {
             "one": Fraction(1), "two": Fraction(2), "three": Fraction(3), "four": Fraction(4), "five": Fraction(5),
-            "half": Fraction(1, 2), "one-half": Fraction(1, 2), "one half": Fraction(1, 2),
-            "quarter": Fraction(1, 4), "one-quarter": Fraction(1, 4), "one quarter": Fraction(1, 4), "a quarter": Fraction(1, 4),
-            "third": Fraction(1, 3), "one-third": Fraction(1, 3), "one third": Fraction(1, 3), "a third": Fraction(1, 3),
         }
+        _num_w = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
+        _den_w = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4, "fifth": 5, "fifths": 5, "sixth": 6, "sixths": 6, "eighth": 8, "eighths": 8, "tenth": 10, "tenths": 10}
+        def _parse_frac(f_str: str) -> Optional[Fraction]:
+            fl = re.sub(r"[- ]+", " ", f_str.strip().lower())
+            if fl == "half":
+                return Fraction(1, 2)
+            parts = fl.split()
+            if len(parts) == 2 and parts[0] in _num_w and parts[1] in _den_w:
+                return Fraction(_num_w[parts[0]], _den_w[parts[1]])
+            return words.get(fl)
+
+        _frac_re_tok = r"(?:(?:one|two|three|four|five|six|seven|eight|nine|a|an)[- ]+(?:half|halves|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)|half)"
         _sub_verbs = (
             "sell", "spend", "pay", "use", "give", "donat", "lose", "remov", "consum",
-            "ship", "transfer", "drain", "pour", "releas", "deduct", "withdraw", "empt",
-            "spill", "drop", "decreas", "reduc", "subtract", "cut", "leak", "evaporat",
+            "ship", "transfer", "drain", "pour out", "releas", "deduct", "withdraw", "empt",
+            "spill", "drop", "decreas", "reduc", "subtract", "cut", "leak", "evaporat", "pump",
         )
         _delta_pat = (
             r"\b(?P<verb>sells?|spends?|pays?|uses?|gives?\s+(?:away\s+)?|donates?|loses?|removes?|consumes?|"
-            r"ships?|transfers?|drains?|pours?(?:\s+out)?|releases?|deducts?|withdraws?|empties?|spills?|"
+            r"ships?|transfers?|drains?|pours?(?:\s+out|\s+in|\s+back)?|releases?|deducts?|withdraws?|empties?|spills?|"
             r"drops?|decreases?(?:\s+by)?|reduces?(?:\s+by)?|subtracts?|cuts?(?:\s+by)?|leaks?|evaporates?|"
             r"buys?|gets?|receives?|earns?|adds?|gains?|collects?|deposits?|wins?|increases?(?:\s+by)?|"
             r"restocks?|replenishes?|refills?|tops?\s+up)\s*"
-            r"(?:(?P<frac>one[- ]third|one[- ]quarter|one[- ]half|a\s+quarter|a\s+third|half|quarter|third|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?"
+            rf"(?:(?P<frac>{_frac_re_tok}|one|two|three|four|five)(?:\s+|(?=[,.;]))?\s*)?"
             r"(?:another\s+)?\$?(?P<amt>\d+(?:\.\d+)?%?\s*)?(?:new\s+|more\s+|additional\s+|extra\s+)?(?P<noun>[a-z]+)?"
         )
         _scale_pat = (
@@ -351,10 +360,10 @@ class AdvancedMathEngine:
             r"divid(?:e|es|ed)\s+by\s+(?P<dfac>\d+(?:\.\d+)?))\b"
         )
         _subj_pat = (
-            r"(?P<sfrac>one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)"
-            r"(?:\s+of\s+(?:what\s+(?:is\s+left|remains)|(?:the\s+)?(?:remaining|remainder|current)?(?:\s+(?:water|contents|liquid|fuel|stock|total|samples?|amount|volume|supply|it|[a-z]+))?))?"
-            r"(?:\s+(?:is|are|was|were|gets?))?\s+(?P<spverb>drains?\s+away|drained|leaks?\s+out|leaked\s+out|leaked|pumped|transferred|moved|removed|spent|consumed|used|lost|added|gained|received|poured\s+out|poured\s+in|poured|released)"
-            r"|\b(?P<sqty>\d+(?:\.\d+)?%?)\s+(?:more\s+|additional\s+)?(?:[a-z]+\s+){0,2}?(?:is|are|was|were)\s+(?P<sqverb>poured\s+in|added|received|gained|deposited|poured\s+out|removed|transferred|drained|pumped|lost|used|spent|deducted)\b"
+            rf"(?P<sfrac>{_frac_re_tok})"
+            r"(?:\s+of\s+(?:what\s+(?:is\s+left|remains)|(?:the|its|their)\s+(?:(?:remaining|remainder|current)\s+)?(?:water|contents|liquid|fuel|stock|total|samples?|amount|volume|supply|it|[a-z]+)?|(?:remaining|remainder)\s+[a-z]+))?"
+            r"(?:\s+(?:is|are|was|were|gets?))?\s+(?P<spverb>drains?\s+away|drained|leaks?\s+out|leaked\s+out|leaked|pumped|transferred|moved|removed|spent|consumed|used|lost|added|gained|received|poured\s+back|poured\s+in|poured\s+out|poured|released)"
+            r"|\b(?P<sqty>\d+(?:\.\d+)?%?)\s+(?:more\s+|additional\s+)?(?:[a-z]+\s+){0,2}?(?:is|are|was|were)\s+(?P<sqverb>poured\s+back|poured\s+in|added|received|gained|deposited|poured\s+out|removed|transferred|drained|pumped|lost|used|spent|deducted)\b"
         )
         combined_re = re.compile(f"{_scale_pat}|{_subj_pat}|{_delta_pat}", re.IGNORECASE)
         allowed_nouns = {
@@ -365,10 +374,12 @@ class AdvancedMathEngine:
         changed = False
         for op in combined_re.finditer(tail):
             if op.group("sfrac"):
-                frac_k = re.sub(r"\s+", " ", op.group("sfrac").strip().lower())
-                amount = value * words[frac_k]
+                fr = _parse_frac(op.group("sfrac"))
+                if fr is None:
+                    continue
+                amount = value * fr
                 sv = (op.group("spverb") or "").lower()
-                if sv.startswith(("add", "gain", "receiv")) or sv == "poured in":
+                if sv.startswith(("add", "gain", "receiv")) or sv in ("poured in", "poured back"):
                     value += amount
                 else:
                     value -= amount
@@ -378,7 +389,7 @@ class AdvancedMathEngine:
                 sq_clean = op.group("sqty").strip()
                 amount = (value * Fraction(sq_clean.rstrip("%")) / Fraction(100)) if sq_clean.endswith("%") else Fraction(sq_clean)
                 sqv = (op.group("sqverb") or "").lower()
-                if sqv.startswith(("add", "receiv", "gain", "deposit")) or sqv == "poured in":
+                if sqv.startswith(("add", "receiv", "gain", "deposit")) or sqv in ("poured in", "poured back"):
                     value += amount
                 else:
                     value -= amount
@@ -412,8 +423,11 @@ class AdvancedMathEngine:
             if not is_pct and noun and noun not in allowed_nouns and noun.rstrip("s") != item:
                 continue
             if fraction_word:
-                amount = words[fraction_word]
-                amount = value * amount if fraction_word not in {"one", "two", "three", "four", "five"} else amount
+                fw_low = fraction_word.lower().strip()
+                fr_parsed = _parse_frac(fw_low)
+                if fr_parsed is None:
+                    continue
+                amount = value * fr_parsed if fw_low not in {"one", "two", "three", "four", "five"} else fr_parsed
             elif amount_s:
                 amt_clean = amount_s.strip()
                 if amt_clean.endswith("%") or (noun and noun == "percent"):
@@ -422,7 +436,10 @@ class AdvancedMathEngine:
                     amount = Fraction(amt_clean)
             else:
                 continue
-            if verb.startswith(_sub_verbs):
+            vl = verb.lower().strip()
+            if vl in ("pour back", "pours back", "poured back", "pour in", "pours in", "poured in"):
+                value += amount
+            elif vl.startswith(_sub_verbs) or vl == "pour" or vl.startswith("pour "):
                 value -= amount
             else:
                 value += amount

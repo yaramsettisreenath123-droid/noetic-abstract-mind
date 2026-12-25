@@ -627,7 +627,7 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
-        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A. One-third transfer to Chamber B...")
+        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A..." OR "Three containers share 150 tokens. Initially, all tokens are in Container A. Two-fifths are transferred into B...")
         if (
             len(raw_sents) >= 2
             and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
@@ -639,15 +639,19 @@ class StateTransitionEngine:
                 raw,
                 re.IGNORECASE,
             )
-            if _c_init:
-                _frac_map = {
-                    "half": 0.5, "one-half": 0.5, "one half": 0.5,
-                    "one-third": 1.0 / 3.0, "one third": 1.0 / 3.0, "a third": 1.0 / 3.0,
-                    "one-quarter": 0.25, "one quarter": 0.25, "a quarter": 0.25,
-                }
-                _c_unit = _c_init.group(2).lower()
-                _c_src_last = _c_init.group(3).upper()
-                _containers: Dict[str, float] = {_c_src_last: float(_c_init.group(1))}
+            _c_share = None if _c_init else re.search(
+                rf"\bshare\s+(\d+(?:\.\d+)?)\s+([a-z]+)\b.*?\ball\s+\2\s+are\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                raw,
+                re.IGNORECASE | re.DOTALL,
+            )
+            if _c_init or _c_share:
+                _c_match = _c_init or _c_share
+                _c_nw = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+                _c_dw = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4, "fifth": 5, "fifths": 5}
+                _c_frac_re = r"(?:(?:one|two|three|four|five|a|an)[- ]+(?:half|halves|thirds?|quarters?|fourths?|fifths?)|half)"
+                _c_unit = _c_match.group(2).lower()
+                _c_src_last = _c_match.group(3).upper()
+                _containers: Dict[str, float] = {_c_src_last: float(_c_match.group(1))}
                 _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
                 for _cs in raw_sents[1:-1]:
                     _csl = _cs.lower()
@@ -655,18 +659,27 @@ class StateTransitionEngine:
                         _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
                         continue
                     _m_tr_c = re.search(
-                        rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
-                        rf".*?(?:\b(?:in|of|from)\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)(?:'s)?\b|\bfrom\s+([A-Za-z0-9_-]+)\b)?"
-                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+to\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
+                        rf"\b(?:({_c_frac_re})|(\d+(?:\.\d+)?%?))\b"
+                        rf".*?(?:\b(?:in|of|from)\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)(?:'s)?\b)?"
+                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+(?:to|into)\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
                         _csl,
                         re.IGNORECASE,
                     )
                     if _m_tr_c:
-                        _src_k = (_m_tr_c.group(3) or _m_tr_c.group(4) or _c_src_last).upper()
-                        _dst_k = _m_tr_c.group(5).upper()
+                        _g_src = _m_tr_c.group(3)
+                        if _g_src and _g_src.lower() in ("what", "the", "a", "an", "remaining", "it", "them"):
+                            _g_src = None
+                        _src_k = (_g_src or _c_src_last).upper()
+                        _dst_k = _m_tr_c.group(4).upper()
                         _src_cur = _containers.get(_src_k, 0.0)
                         if _m_tr_c.group(1):
-                            _mv_amt = _src_cur * _frac_map[_m_tr_c.group(1).lower()]
+                            _fl = re.sub(r"[- ]+", " ", _m_tr_c.group(1).strip().lower())
+                            if _fl == "half":
+                                _fv = 0.5
+                            else:
+                                _fp = _fl.split()
+                                _fv = _c_nw[_fp[0]] / _c_dw[_fp[1]]
+                            _mv_amt = _src_cur * _fv
                         else:
                             _n_s = _m_tr_c.group(2)
                             _mv_amt = _src_cur * (float(_n_s[:-1]) / 100.0) if _n_s.endswith("%") else float(_n_s)
@@ -1781,7 +1794,7 @@ class StateTransitionEngine:
         if not raw:
             return None
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip()]
-        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A. One-third transfer to Chamber B...")
+        # Multi-container conservative transfer solver ("stores/holds N units in Chamber A..." OR "Three containers share 150 tokens. Initially, all tokens are in Container A. Two-fifths are transferred into B...")
         if (
             len(raw_sents) >= 2
             and re.search(r"\b(?:each|all)\s+([a-z][a-z0-9_-]*)\b", raw_sents[-1].lower())
@@ -1793,15 +1806,19 @@ class StateTransitionEngine:
                 raw,
                 re.IGNORECASE,
             )
-            if _c_init:
-                _frac_map = {
-                    "half": 0.5, "one-half": 0.5, "one half": 0.5,
-                    "one-third": 1.0 / 3.0, "one third": 1.0 / 3.0, "a third": 1.0 / 3.0,
-                    "one-quarter": 0.25, "one quarter": 0.25, "a quarter": 0.25,
-                }
-                _c_unit = _c_init.group(2).lower()
-                _c_src_last = _c_init.group(3).upper()
-                _containers: Dict[str, float] = {_c_src_last: float(_c_init.group(1))}
+            _c_share = None if _c_init else re.search(
+                rf"\bshare\s+(\d+(?:\.\d+)?)\s+([a-z]+)\b.*?\ball\s+\2\s+are\s+in\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)\b",
+                raw,
+                re.IGNORECASE | re.DOTALL,
+            )
+            if _c_init or _c_share:
+                _c_match = _c_init or _c_share
+                _c_nw = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+                _c_dw = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4, "fifth": 5, "fifths": 5}
+                _c_frac_re = r"(?:(?:one|two|three|four|five|a|an)[- ]+(?:half|halves|thirds?|quarters?|fourths?|fifths?)|half)"
+                _c_unit = _c_match.group(2).lower()
+                _c_src_last = _c_match.group(3).upper()
+                _containers: Dict[str, float] = {_c_src_last: float(_c_match.group(1))}
                 _c_events: List[Dict[str, Any]] = [{"type": "INIT_CONTAINER", "container": _c_src_last, "qty": _containers[_c_src_last]}]
                 for _cs in raw_sents[1:-1]:
                     _csl = _cs.lower()
@@ -1809,18 +1826,27 @@ class StateTransitionEngine:
                         _c_events.append({"type": "CANCELLED_TRANSFER", "text": _cs})
                         continue
                     _m_tr_c = re.search(
-                        rf"\b(?:(one[- ]third|one[- ]quarter|one[- ]half|a\s+third|a\s+quarter|half)|(\d+(?:\.\d+)?%?))\b"
-                        rf".*?(?:\b(?:in|of|from)\s+{re.escape(_c_type)}\s+([A-Za-z0-9_-]+)(?:'s)?\b|\bfrom\s+([A-Za-z0-9_-]+)\b)?"
-                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+to\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
+                        rf"\b(?:({_c_frac_re})|(\d+(?:\.\d+)?%?))\b"
+                        rf".*?(?:\b(?:in|of|from)\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)(?:'s)?\b)?"
+                        rf".*?\b(?:transferred|transfer|moved|move|sent|send|shifted|shift)\s+(?:to|into)\s+(?:{re.escape(_c_type)}\s+)?([A-Za-z0-9_-]+)\b",
                         _csl,
                         re.IGNORECASE,
                     )
                     if _m_tr_c:
-                        _src_k = (_m_tr_c.group(3) or _m_tr_c.group(4) or _c_src_last).upper()
-                        _dst_k = _m_tr_c.group(5).upper()
+                        _g_src = _m_tr_c.group(3)
+                        if _g_src and _g_src.lower() in ("what", "the", "a", "an", "remaining", "it", "them"):
+                            _g_src = None
+                        _src_k = (_g_src or _c_src_last).upper()
+                        _dst_k = _m_tr_c.group(4).upper()
                         _src_cur = _containers.get(_src_k, 0.0)
                         if _m_tr_c.group(1):
-                            _mv_amt = _src_cur * _frac_map[_m_tr_c.group(1).lower()]
+                            _fl = re.sub(r"[- ]+", " ", _m_tr_c.group(1).strip().lower())
+                            if _fl == "half":
+                                _fv = 0.5
+                            else:
+                                _fp = _fl.split()
+                                _fv = _c_nw[_fp[0]] / _c_dw[_fp[1]]
+                            _mv_amt = _src_cur * _fv
                         else:
                             _n_s = _m_tr_c.group(2)
                             _mv_amt = _src_cur * (float(_n_s[:-1]) / 100.0) if _n_s.endswith("%") else float(_n_s)
@@ -1992,7 +2018,7 @@ class StateTransitionEngine:
                 continue
 
             # Erroneous/stale record guard: never overwrite actual world state with a claimed stale/incorrect record
-            if re.search(r"\b(?:stale|incorrect(?:ly)?|erroneous|outdated|false)\b.*\b(?:record|entry|log|claim|report)\b", s_low):
+            if re.search(r"\b(?:stale|incorrect(?:ly)?|mistakenly|falsely|wrongly|erroneous(?:ly)?|outdated|false)\b.*\b(?:record|entry|log|claim|report)\b|\bmistakenly\s+(?:reports?|records?|logs?|claims?|states?)\b", s_low):
                 step_idx += 1
                 events.append({"type": "ERRONEOUS_RECORD", "text": sent.rstrip(".!")})
                 trace.append(f"Event{step_idx}: ERRONEOUS_RECORD({sent.rstrip('.!')}) -> current state unchanged")
@@ -2265,7 +2291,7 @@ class StateTransitionEngine:
 
             # SUBTRACT: "[Agent] gives [away]/loses/spends/eats/uses/drops/sells/removes/ships <N> [more] [<item>]" or "-N"
             m_lose = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed|ships?|shipped)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed|ships?|shipped)\s+({num_tok})(?![-\s]*(?:half|halves|thirds?|quarters?|fourths?|fifths?))(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             ) or re.match(rf"^-\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
@@ -2290,9 +2316,9 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: SUBTRACT({ag}.{it}, -{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # MOVE: "<Agent> moves/puts/places/transfers/relocates <obj> to/in/into/on <loc>"
+            # MOVE: "<Agent> [is scheduled to] moves/puts/places/transfers/transports/relocates <obj> to/in/into/on <loc>"
             m_mv = re.search(
-                rf"\b{ag_tok}\s+(?:moves?|moved|puts?|put|places?|placed|transfers?|transferred|relocates?|relocated|carries?|carried|brings?|brought|shifts?|shifted|stores?|stored|returns?|returned)\s+"
+                rf"\b{ag_tok}\s+(?:(?:is|are)\s+scheduled\s+to\s+|plans?\s+to\s+)?(?:moves?|moved|puts?|put|places?|placed|transfers?|transferred|transports?|transported|delivers?|delivered|relocates?|relocated|carries?|carried|brings?|brought|shifts?|shifted|stores?|stored|returns?|returned)\s+"
                 r"(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([a-z][a-z0-9_-]*)\s+"
                 r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
                 sent,
@@ -2610,8 +2636,8 @@ class StateTransitionEngine:
                 trace.append(f"Answer[location]: {loc_ans}")
                 # Check for an erroneous/stale record alongside a location question ("incorrectly records/logs/claims ..." or "stale ... entry claims ...")
                 if (
-                    re.search(r"\b(?:incorrectly\s+(?:records?|logs?|claims?|states?|marks?|reports?)|(?:stale|erroneous|outdated)\s+(?:[a-z]+\s+){0,2}?(?:record|entry|log|claim)\s+(?:claims?|states?|says?|shows?|records?))\b", q_low)
-                    and re.search(r"\b(?:what\s+should\s+happen\s+to|how\s+should)\b.*\b(?:incorrect|wrong|erroneous|stale)\s+(?:record|entry|log|claim)\b", q_low)
+                    re.search(r"\b(?:incorrectly\s+(?:records?|logs?|claims?|states?|marks?|reports?)|mistakenly\s+(?:reports?|records?|claims?|states?)|(?:stale|erroneous|outdated)\s+(?:[a-z]+\s+){0,2}?(?:record|entry|log|claim)\s+(?:claims?|states?|says?|shows?|records?))\b", q_low)
+                    and re.search(r"\b(?:what\s+should\s+happen\s+to|how\s+should)\b.*\b(?:(?:incorrect|wrong|erroneous|stale|monitoring)\s+)?(?:record|entry|log|claim)\b", q_low)
                 ):
                     belief_ans = (
                         f"**Correct / supersede the incorrect record** — flag the erroneous entry as stale/invalid "

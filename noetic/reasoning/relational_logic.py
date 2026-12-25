@@ -367,12 +367,14 @@ class RelationalLogicEngine:
         isa_map: Dict[str, str] = {}
         prop_map: Dict[str, str] = {}
         for m in re.finditer(
-            rf"\b(?:every|all|each|any)\s+({_np})\s+(?:is\s+(?:a|an)\s+|are\s+)({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
+            rf"\b(?:every|all|each|any)\s+({_np})\s+"
+            rf"(?:is\s+(?:a|an)\s+|are\s+|belongs?\s+to\s+(?:the\s+)?|(?:is|are)\s+(?:classified|categorized)\s+as\s+(?:a|an)\s+)({_np})"
+            rf"(?=\s+(?:category|class|group|family|set)\b|\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
             _clean_syl,
             flags=re.IGNORECASE,
         ):
             a = self._singularize(m.group(1)).lower()
-            b = self._singularize(m.group(2)).lower()
+            b = re.sub(r"\s+(?:category|class|group|family|set)$", "", self._singularize(m.group(2)).strip(), flags=re.IGNORECASE).lower()
             isa_map[a] = b
         # Bare plural taxonomic rules ("Roses are flowers. Flowers are plants.")
         if not re.search(r"\bno\s+", _clean_syl, re.IGNORECASE):
@@ -392,7 +394,8 @@ class RelationalLogicEngine:
         # are skipped: they belong to the universal/existential passes.
         instance_map: Dict[str, str] = {}
         for m in re.finditer(
-            rf"\b(?:(every|all|each|any|some|no)\s+)?(?:(?:a|an|the)\s+)?({_np})\s+is\s+(?:a|an)\s+({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
+            rf"\b(?:(every|all|each|any|some|no)\s+)?(?:(?:a|an|the)\s+)?({_np})\s+"
+            rf"(?:is\s+(?:(?:confirmed|found|shown|proven)\s+to\s+be|(?:classified|categorized)\s+as)\s+(?:a|an)\s+|is\s+(?:a|an)\s+)({_np})(?=\s*[.!?,;]|\s+(?:and|but|so)\b|$)",
             raw,
             flags=re.IGNORECASE,
         ):
@@ -654,7 +657,9 @@ class RelationalLogicEngine:
                     ),
                 }
         m_what_follows = re.search(
-            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|(?:conclusion\s+can\s+be\s+(?:logically\s+|deductively\s+)?(?:established|drawn|inferred)|can\s+(?:you|we|one)\s+(?:deductively\s+|logically\s+)?(?:conclude|infer|deduce|establish)(?:\s+about\s+it)?))\?",
+            r"\bwhat\s+(?:follows|can\s+be\s+concluded\s+about\s+([A-Za-z0-9_-]+)\s+and\s+([A-Za-z0-9_-]+)|"
+            r"(?:conclusion\s+)?can\s+be\s+(?:logically\s+|deductively\s+)?(?:established|drawn|inferred|concluded)(?:\s+about\s+(?:it|this|the\s+[a-z0-9_-]+))?|"
+            r"can\s+(?:you|we|one)\s+(?:deductively\s+|logically\s+)?(?:conclude|infer|deduce|establish)(?:\s+about\s+(?:it|this|the\s+[a-z0-9_-]+))?)\?",
             raw,
             flags=re.IGNORECASE,
         )
@@ -675,19 +680,35 @@ class RelationalLogicEngine:
                         }
             elif instance_map:
                 inst, cat = next(iter(instance_map.items()))
+                cur = cat
+                seen_ic = set()
+                chain_ic = [cat]
+                found_pr = None
+                while cur and cur not in seen_ic:
+                    seen_ic.add(cur)
+                    if cur in prop_map:
+                        found_pr = prop_map[cur]
+                        break
+                    nxt = isa_map.get(cur)
+                    if nxt:
+                        chain_ic.append(nxt)
+                    cur = nxt
+                if found_pr:
+                    self.solved_count += 1
+                    links_ic = " and ".join(
+                        [f"{inst.title()} is {_article(chain_ic[0])} {chain_ic[0]}"]
+                        + [f"every {chain_ic[i]} is {_article(chain_ic[i + 1])} {chain_ic[i + 1]}" for i in range(len(chain_ic) - 1)]
+                    )
+                    return {
+                        "kind": "universal_instantiation",
+                        "answer": f"**{inst.title()} {found_pr}** (and is {_article(cur)} **{cur.title()}** — since {links_ic} and every {cur} {found_pr}).",
+                    }
                 if cat in isa_map:
                     sup = isa_map[cat]
                     self.solved_count += 1
                     return {
                         "kind": "universal_instantiation",
                         "answer": f"**{inst.title()} is {_article(sup)} {sup}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} is {_article(sup)} {sup}).",
-                    }
-                if cat in prop_map:
-                    pr = prop_map[cat]
-                    self.solved_count += 1
-                    return {
-                        "kind": "universal_instantiation",
-                        "answer": f"**{inst.title()} {pr}** (since {inst.title()} is {_article(cat)} {cat} and every {cat} {pr}).",
                     }
             elif isa_map:
                 base_cat = next(iter(isa_map.keys()))
@@ -966,8 +987,15 @@ class RelationalLogicEngine:
             for m in re.finditer(r"\bsome\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:is|are)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\b", raw, flags=re.IGNORECASE)
         ]
         no_pairs = [
-            (self._singularize(m.group(1)).lower(), self._singularize(m.group(2)).lower())
-            for m in re.finditer(r"\bno\s+([A-Za-z][A-Za-z0-9_-]{1,30})\s+(?:is|are)\s+([A-Za-z][A-Za-z0-9_-]{1,30})\b", raw, flags=re.IGNORECASE)
+            (
+                re.sub(r"\s+(?:objects?|entities|items?|things?)$", "", self._singularize(m.group(1)).strip(), flags=re.IGNORECASE).lower(),
+                self._singularize(m.group(2).strip()).lower(),
+            )
+            for m in re.finditer(
+                r"\bno\s+([A-Za-z][A-Za-z0-9 _-]{1,40}?)\s+(?:is|are)\s+(?:classified\s+as\s+|categorized\s+as\s+)?(?:(?:a|an)\s+)?([A-Za-z][A-Za-z0-9 _-]{1,35}?)(?=\s*[.!?,;]|\s|$)",
+                raw,
+                flags=re.IGNORECASE,
+            )
         ]
         if q_any and (isa_map or some_pairs or no_pairs):
             subj = self._singularize(q_any.group(1)).lower()
@@ -982,8 +1010,8 @@ class RelationalLogicEngine:
                 for a, b in no_pairs
                 if a in supersets or b in supersets
             }
-            self.solved_count += 1
             if target in disjoint:
+                self.solved_count += 1
                 return {
                     "kind": "categorical_syllogism",
                     "answer": (
@@ -992,26 +1020,27 @@ class RelationalLogicEngine:
                     ),
                 }
             if target in supersets:
+                self.solved_count += 1
                 return {
                     "kind": "categorical_syllogism",
                     "answer": f"**Yes** — every {subj.title()} is necessarily a {target.title()}.",
                 }
-            reason_parts: List[str] = []
-            if subj in isa_map:
-                reason_parts.append(f"all {subj.title()} are {isa_map[subj].title()}")
-            if some_pairs:
+            if some_pairs and no_pairs:
+                self.solved_count += 1
+                reason_parts: List[str] = []
+                if subj in isa_map:
+                    reason_parts.append(f"all {subj.title()} are {isa_map[subj].title()}")
                 reason_parts.append(f"only *some* {some_pairs[0][0].title()} are {some_pairs[0][1].title()}")
-            if no_pairs:
                 reason_parts.append(f"no {no_pairs[0][0].title()} are {no_pairs[0][1].title()}")
-            because = ", ".join(reason_parts) if reason_parts else "the premises do not rule out overlap"
-            return {
-                "kind": "categorical_syllogism",
-                "answer": (
-                    f"**Yes, it is possible** — a {subj.title()} *can* be a {target.title()}. "
-                    f"Because {because}, {subj.title()} are not forced to be {no_pairs[0][0].title() if no_pairs else 'excluded'}: "
-                    f"any {subj.title()} outside that excluded subgroup can also be a {target.title()}."
-                ),
-            }
+                because = ", ".join(reason_parts)
+                return {
+                    "kind": "categorical_syllogism",
+                    "answer": (
+                        f"**Yes, it is possible** — a {subj.title()} *can* be a {target.title()}. "
+                        f"Because {because}, {subj.title()} are not forced to be {no_pairs[0][0].title()}: "
+                        f"any {subj.title()} outside that excluded subgroup can also be a {target.title()}."
+                    ),
+                }
 
         # 2b-iii. Instance property inheritance ("All birds have wings. A sparrow is a bird. Does a sparrow have wings?")
         m_prop_all = re.search(
@@ -1262,9 +1291,12 @@ class RelationalLogicEngine:
                 ),
             }
 
-        # 7b. Inductive Generalization vs Deductive Proof ("worked cleanly across N straight/consecutive checks/trials ... proves/guarantees ... never fail/malfunction")
+        # 7b. Inductive Generalization vs Deductive Proof ("tested 500 times without observing failure ... prove ... never fail")
         if (
-            re.search(r"\b(?:consecutive|straight|repeated|successive|prior|past)\s+(?:experiments?|trials?|tests?|checks?|runs?|observations?|inspections?)\b", low)
+            (
+                re.search(r"\b(?:consecutive|straight|repeated|successive|prior|past)\s+(?:experiments?|trials?|tests?|checks?|runs?|observations?|inspections?)\b", low)
+                or re.search(r"\b(?:tested|observed|checked|ran|operated|worked)\b[^.?]*\b(?:\d+\s+times|without\s+(?:observing\s+|any\s+)?fail)", low)
+            )
             and re.search(r"\b(?:proves?|guarantees?|establishes?)\b.*\b(?:never\s+(?:fail|malfunction|break|err)|can\s+never|cannot\s+(?:fail|malfunction)|always\s+work|impossible\s+to\s+(?:fail|malfunction))\b", low)
         ):
             self.solved_count += 1
@@ -1277,9 +1309,9 @@ class RelationalLogicEngine:
                 ),
             }
 
-        # 7c. Conditional Sufficiency vs Necessity ("whenever P, Q ... Q without P / even though P has no... ... contradict/refute")
+        # 7c. Conditional Sufficiency vs Necessity ("whenever P, Q" / "activating A causes B" ... B while A inactive/without A ... invalidate/contradict)
         m_cond_suf = re.search(
-            r"\bwhenever\s+([^,.]+?)\s*,\s*([^.!?\n]+?)[.!?\s]+.*?\b(?:without|even\s+though\s+[^.?]*\b(?:no|not|never|doesn'?t|didn'?t))\b.*?\b(?:contradict|violate|refute|disprove)\b",
+            r"\b(?:whenever|always\s+causes?|causes?\s+[^.?\n]+?\s+to)\b.*?\b(?:without|while\s+[^.?]*\b(?:inactive|off|absent|unheated|not\s+[a-z]+)|even\s+though\s+[^.?]*\b(?:no|not|never|doesn'?t|didn'?t))\b.*?\b(?:contradict|violate|invalidate|refute|disprove)\b",
             low,
         )
         if m_cond_suf:
@@ -1287,16 +1319,16 @@ class RelationalLogicEngine:
             return {
                 "kind": "conditional_sufficiency",
                 "answer": (
-                    "**No** — it does not contradict the original observation. 'Whenever P, Q' means P is "
-                    "*sufficient* for Q (`P → Q`), not that P is the only possible cause; Q occurring from another factor "
-                    "without P is logically consistent with `P → Q`."
+                    "**No** — it does not invalidate or contradict the rule. 'Whenever / always causes (`P → Q`)' means P is "
+                    "*sufficient* for Q, not that P is the only possible cause; Q occurring from another cause "
+                    "while P is inactive is logically consistent with `P → Q`."
                 ),
             }
 
-        # 7d. Goal Planning under Missing Critical Prerequisite ("destination/drop-off site is unspecified/unknown ... ask for / request missing ...")
+        # 7d. Goal Planning under Missing Critical Prerequisite ("destination/drop-off site is unspecified/unknown ... ask / request / what should it do")
         if (
-            re.search(r"\b(?:destination|target|drop[- ]off\s+(?:site|point|location)|goal|address|recipient|endpoint|location)\s+(?:is\s+)?(?:unknown|missing|unspecified|unclear)\b", low)
-            and re.search(r"\b(?:ask\s+for|request(?:\s+the)?)\s+(?:the\s+)?missing\b", low)
+            re.search(r"\b(?:destination(?:\s+address)?|target|drop[- ]off\s+(?:site|point|location)|goal|address|recipient|endpoint|location)\s+(?:is\s+)?(?:unknown|missing|unspecified|unclear)\b", low)
+            and re.search(r"\b(?:(?:ask\s+for|request(?:\s+the)?)\s+(?:the\s+)?missing|what\s+should\s+(?:it|the\s+[a-z]+)\s+do\s+(?:before|first|next))\b", low)
         ):
             self.solved_count += 1
             return {

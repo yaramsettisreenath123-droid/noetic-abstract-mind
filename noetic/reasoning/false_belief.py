@@ -83,8 +83,9 @@ _LOOK_RE = re.compile(
     r"\b(?i:where)\s+(?:(?i:will|would|should|shall|does|do|did)\s+)?"
     + _AGENT
     + r"(?:\s+(?i:most\s+likely|probably|first))?"
-    r"\s+(?:(?i:look|search|check|inspect|expect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
-    r"(?i:think|believe)\s+(?:" + _DET + r"(?P<think_obj>" + _NOUN + r")|(?P<think_pron>it|them))\s+(?i:is|are))"
+    r"\s+(?:(?i:look|search|check|inspect)(?:\s+(?i:first))?(?:\s+(?i:for)\s+" + _DET + r"(?P<object>" + _NOUN + r"))?|"
+    r"(?i:expect)\s+(?:\s*(?i:for)\s+)?" + _DET + r"(?P<expect_obj>" + _NOUN + r")(?:\s+(?i:to\s+be))?|"
+    r"(?i:think|believe|expect)\s+(?:" + _DET + r"(?P<think_obj>" + _NOUN + r")|(?P<think_pron>it|them))\s+(?i:is|are|to\s+be))"
     r"|\b(?i:what)\s+(?i:does|do|did)\s+(?P<believe_agent>[A-Z][a-z]+(?:'[A-Za-z]+)?|[Hh]e|[Ss]he|[Tt]hey)\s+(?i:believe|think)(?:\s+(?i:about)\s+" + _DET + r"(?P<believe_obj>" + _NOUN + r")(?:'s)?\s+(?i:location))?\b"
 )
 
@@ -268,6 +269,12 @@ def _events(text: str) -> Tuple[
         )
 
         absence = _ABSENCE_RE.search(sentence) if not _MOVE_RE.search(sentence) else None
+        if absence is None and _MOVE_RE.search(sentence):
+            m_comp_abs = re.match(rf"^{_AGENT}\b.*?\band\s+(?i:walks?|steps?|goes?|went|leaves?|left)\s+(?i:outside|out|away)\b", sentence)
+            if m_comp_abs:
+                comp_ag = _resolve_agent(m_comp_abs.group("agent"), last_agent)
+                if comp_ag:
+                    absences.append((index, comp_ag))
         if absence:
             agent = _resolve_agent(absence.group("agent"), last_agent)
             if agent:
@@ -936,11 +943,23 @@ def solve_false_belief(text: str, mind: Any = None) -> Optional[str]:
     )
     look_pairs: List[Tuple[Optional[str], Optional[str]]] = []
     for match in _LOOK_RE.finditer(clean_look):
-        raw_obj = match.group("object") or match.group("think_obj") or match.groupdict().get("believe_obj")
+        raw_obj = match.group("object") or match.groupdict().get("expect_obj") or match.group("think_obj") or match.groupdict().get("believe_obj")
         raw_agent = match.group("agent") or match.group("believe_agent")
+        if raw_agent and raw_agent.lower() in _PRONOUN_AGENTS:
+            # Prefer an absent agent or explicit earlier believer ("Nobody tells Mira ... When she returns") over the most recent mover.
+            resolved_ag = None
+            m_nobody = re.search(r"\b(?:nobody|no\s+one)\s+(?:tells?|informs?|notifies?)\s+([A-Z][a-z]+)\b", clean)
+            if m_nobody and _match_belief_agent(m_nobody.group(1), beliefs):
+                resolved_ag = _match_belief_agent(m_nobody.group(1), beliefs)
+            elif absences:
+                resolved_ag = _match_belief_agent(absences[-1][1], beliefs) or absences[-1][1]
+            else:
+                resolved_ag = _resolve_agent(raw_agent, last_agent)
+        else:
+            resolved_ag = _resolve_agent(raw_agent, last_agent)
         look_pairs.append(
             (
-                _resolve_agent(raw_agent, last_agent),
+                resolved_ag,
                 _resolve_object(raw_obj, last_object),
             )
         )

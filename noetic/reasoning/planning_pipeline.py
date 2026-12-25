@@ -29,7 +29,7 @@ class MultiStepPlanningPipeline:
         low = raw.lower()
         if not re.search(r"\b(?:order|sequence|first|next|last|prerequisite|depends?\s+on|requires?|before|until|unless|prior\s+to|blocked)\b", low):
             return None
-        if not re.search(r"\b(?:what\s+order|which\s+order|in\s+what\s+order|order\s+should|execution\s+(?:order|sequence)|sequence\s+(?:satisfies|should)|schedule)\b", low):
+        if not re.search(r"\b(?:what\s+order|which\s+order|in\s+what\s+order|order\s+should|execution\s+(?:order|sequence)|(?:correct|valid|proper|right)?\s*sequence\s+(?:of|for|to|satisfies|should)|schedule)\b", low):
             return None
 
         from collections import deque
@@ -41,11 +41,11 @@ class MultiStepPlanningPipeline:
         def _clean_task(lbl: str) -> str:
             t = re.sub(r"^(?:the|a|an|task|step|stage|phase|completing|finalizing|finishing|running|executing|starting)\s+(?=[A-Za-z0-9])", "", lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE)
             # Strip trailing infinitive/participial/temporal modifiers ("Orion to finish first" / "Build completing first" / "Verify passes")
-            t = re.sub(r"(?:\s+(?:to\s+(?:finish|complete|run|start|execute)|finishing|completing|running|passing|finishes|completes|passes|first|before|beforehand|earlier|itself))+$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
+            t = re.sub(r"(?:\s+(?:to\s+(?:finish|complete|run|start|execute)|finishing|completing|running|passing|completed|finished|finishes|completes|passes|first|before|beforehand|earlier|itself))+$", "", t, flags=re.IGNORECASE).strip(" .,:;?!\"'")
             return t
 
         def _reg(raw_lbl: str) -> str:
-            orig = re.sub(r"(?:\s+(?:to\s+(?:finish|complete|run|start|execute)|finishing|completing|running|passing|finishes|completes|passes|first|before|beforehand|earlier|itself))+$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
+            orig = re.sub(r"(?:\s+(?:to\s+(?:finish|complete|run|start|execute)|finishing|completing|running|passing|completed|finished|finishes|completes|passes|first|before|beforehand|earlier|itself))+$", "", raw_lbl.strip(" .,:;?!\"'"), flags=re.IGNORECASE).strip()
             clean = _clean_task(orig)
             key = clean.lower() or orig.lower()
             if key not in nodes:
@@ -70,7 +70,7 @@ class MultiStepPlanningPipeline:
             if s.endswith("?"):
                 continue
             # 1. "B requires A [first]" / "B depends on A" / "B hinges on A" / "B presupposes A" / "B is blocked unless A"
-            m_blk = re.match(rf"^{_tok}\s+(?:is\s+)?(?:blocked|halted|delayed)\s+(?:unless|until)\s+{_tok}(?:\s+(?:is\s+done|finishes|completes|passes))?[.!]*$", s, re.IGNORECASE)
+            m_blk = re.match(rf"^{_tok}\s+(?:is\s+)?(?:blocked|halted|delayed)\s+(?:unless|until)\s+{_tok}(?:\s+(?:is\s+(?:done|completed|finished)|finishes|completes|passes))?[.!]*$", s, re.IGNORECASE)
             if m_blk:
                 _add_edge(m_blk.group(2), m_blk.group(1))
                 continue
@@ -83,8 +83,8 @@ class MultiStepPlanningPipeline:
             if m_bef:
                 _add_edge(m_bef.group(1), m_bef.group(2))
                 continue
-            # 3. "A cannot start/run until/unless B [finishes/completes/passes]" / "Only after B can A run"
-            m_until = re.match(rf"^{_tok}\s+(?:cannot|can't)\s+(?:start|run|begin|execute|proceed)\s+(?:until|unless|without)\s+{_tok}(?:\s+(?:is\s+done|finishes|completes|passes))?[.!]*$", s, re.IGNORECASE)
+            # 3. "A cannot start/run until/unless B [is completed/finishes/passes]" / "Only after B can A run"
+            m_until = re.match(rf"^{_tok}\s+(?:cannot|can't)\s+(?:start|run|begin|execute|proceed)\s+(?:until|unless|without)\s+{_tok}(?:\s+(?:is\s+(?:done|completed|finished)|finishes|completes|passes))?[.!]*$", s, re.IGNORECASE)
             if m_until:
                 _add_edge(m_until.group(2), m_until.group(1))
                 continue

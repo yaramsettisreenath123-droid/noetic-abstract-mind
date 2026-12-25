@@ -3733,6 +3733,98 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         ).lower())
         self.assertEqual(m.core_bypass_blocks, [])
 
+    def test_multi_fraction_syllogism_role_pronoun_and_inspection_suite(self):
+        m = NoeticMind(auto_seed=False, db_path=None, auto_persist=False, test_mode=True)
+
+        # Compound departure + pronoun expectation -> original agent, not second mover
+        r1 = m.converse(
+            "Mira leaves a sealed envelope on Shelf D and walks outside. While she is gone, Kiran places it in Drawer F. "
+            "Nobody tells Mira about the change. When she returns, where does she expect the envelope to be, and where is it really?"
+        ).lower()
+        self.assertIn("mira", r1)
+        self.assertIn("shelf d", r1)
+        self.assertIn("drawer f", r1)
+
+        # Compound fractions ("a quarter" + "two-thirds") + "poured back" + "final amount"
+        r2 = m.converse(
+            "A tank holds 360 liters. A quarter of its contents is removed, then two-thirds of what remains is used. "
+            "Finally, 45 liters are poured back. What is the final amount?"
+        ).lower()
+        self.assertIn("135 liters", r2)
+
+        # Negative universal over relational membership + multi-word property ("belongs to ... category", "classified as")
+        r3 = m.converse(
+            "Every Draxen belongs to the Solmir category. All Solmirs are electrically conductive. "
+            "No electrically conductive object is classified as a Veltar. Can a Draxen be a Veltar? Explain."
+        ).lower()
+        self.assertTrue(r3.startswith("**no**"))
+
+        # "correct sequence of operations" prerequisite resolution
+        r6 = m.converse(
+            "A satellite launch requires fuel inspection to finish first. Fuel inspection cannot begin until pressure calibration is completed. "
+            "What is the correct sequence of operations?"
+        ).lower()
+        self.assertIn("pressure calibration → fuel inspection → satellite launch", r6)
+
+        # Inspection defect subtraction + evidence trust verification
+        r7 = m.converse(
+            "Yesterday's database listed 125 devices as operational. Today's verified inspection found 18 malfunctioning devices "
+            "among those 125, with no additions or removals. How many are operational now, and which evidence should the system trust?"
+        ).lower()
+        self.assertIn("107 devices", r7)
+        self.assertIn("verified inspection", r7)
+
+        # Rate manufacturing drop + following interval
+        r8 = m.converse(
+            "A machine manufactures 24 units every 8 minutes. After 40 minutes, its production rate drops by 25%. "
+            "How many units will it manufacture during the following 32 minutes?"
+        ).lower()
+        self.assertIn("72 units", r8)
+
+        # Causal sufficiency ("causes ... while inactive ... invalidate")
+        r9 = m.converse(
+            "A laboratory rule says that activating Switch A always causes Lamp B to illuminate. Lamp B illuminates while Switch A remains inactive. "
+            "Does this observation necessarily invalidate the rule?"
+        ).lower()
+        self.assertTrue(r9.startswith("**no**"))
+
+        # Named failure subjects ("Factory X/Y reports ...") + percentage points
+        r11 = m.converse(
+            "Factory X reports 12 defects in 240 products. Factory Y reports 9 defects in 60 products. "
+            "Which factory has the higher defect percentage, and by how many percentage points?"
+        )
+        self.assertIn("Factory Y", r11)
+        self.assertIn("10.0", r11)
+
+        # Multi-hop instance transitivity into inherited property ("confirmed to be" -> "requires oxygen to function")
+        r12 = m.converse(
+            "Every Norven is a Peltran. Every Peltran requires oxygen to function. A newly discovered organism is confirmed to be a Norven. "
+            "What can be logically concluded about the organism?"
+        ).lower()
+        self.assertIn("requires oxygen to function", r12)
+
+        # Shared multi-container transfer with "Two-fifths" & bare "into B/C" + canceled transfer
+        r13 = m.converse(
+            "Three containers share 150 tokens. Initially, all tokens are in Container A. Two-fifths are transferred into B. "
+            "Then half of A's remaining tokens are transferred into C. A proposed transfer of 15 more tokens into C is canceled. "
+            "How many tokens are in each container now?"
+        ).lower()
+        self.assertIn("container a**: 45 tokens", r13)
+        self.assertIn("container b**: 60 tokens", r13)
+        self.assertIn("container c**: 45 tokens", r13)
+
+        # Binary "maintain or revise" + missing destination "What should it do before attempting delivery?"
+        self.assertIn("revise the original prediction", m.converse(
+            "An AI predicts that a cooling system is malfunctioning because an old temperature sensor reports overheating. "
+            "A newly calibrated sensor shows normal temperature, and an independent inspection confirms normal operation. "
+            "Should the AI maintain or revise its prediction? Explain."
+        ).lower())
+        self.assertIn("ask for the missing information", m.converse(
+            "An autonomous vehicle must deliver medicine before 6 PM. It knows the available roads and its current position, "
+            "but the destination address is missing. What should it do before attempting delivery?"
+        ).lower())
+        self.assertEqual(m.core_bypass_blocks, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -243,14 +243,9 @@
         <div class="msg ai">I am Noetic Mind. I process questions through local memory, cross-domain analogies, and reasoning. Ask me something, teach me a fact, or explore the graph.</div>
       </div>
       <div class="quick-prompts">
-        <button class="qp-btn" onclick="sendQuick('fetch dataset from hugging face')">Ingest Data</button>
+        <button class="qp-btn" onclick="sendQuick('how is the kidney like a zero trust firewall?')">Analogy Example</button>
         <button class="qp-btn" onclick="sendQuick('parse code: def factorial(n): return 1 if n&lt;=1 else n*factorial(n-1)')">Parse Code</button>
-        <button class="qp-btn" onclick="sendQuick('how is the kidney like a zero trust firewall?')">Analogy</button>
-        <button class="qp-btn" onclick="sendQuick('solve: prevent cascading outages in distributed systems')">Solve</button>
         <button class="qp-btn" onclick="sendQuick('what can you do')">Help</button>
-        <button class="qp-btn" onclick="sendQuick('explain your reasoning')">Reasoning</button>
-        <button class="qp-btn" onclick="sendQuick('sympy: x^2 = 9')">SymPy</button>
-        <button class="qp-btn" onclick="sendQuick('z3: x &gt; 3 and x &lt; 8')">Z3</button>
       </div>
       <form class="chat-input-bar" onsubmit="event.preventDefault(); sendMessage();">
         <textarea id="chatInput" rows="1" placeholder="Ask, teach, or paste multiline code… (Enter=send, Shift+Enter=newline)" aria-label="Message Noetic"></textarea>
