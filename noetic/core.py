@@ -11,7 +11,7 @@ Brings together:
 import json
 import re
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from .memory.models import AbstractionLevel, ConceptNode, Episode
 from .memory.associative_network import AssociativeMemoryNetwork
 from .beliefs import BeliefStore
