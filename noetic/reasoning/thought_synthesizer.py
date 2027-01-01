@@ -9,7 +9,7 @@ Replaces static hardcoded replies with live cognitive synthesis:
 """
 
 import re
-from typing import TYPE_CHECKING, Any, List, Set, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Set, Tuple
 
 if TYPE_CHECKING:
     from ..core import NoeticMind
