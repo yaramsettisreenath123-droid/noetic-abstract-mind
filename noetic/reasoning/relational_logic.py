@@ -379,13 +379,14 @@ class RelationalLogicEngine:
         # Bare plural taxonomic rules ("Roses are flowers. Flowers are plants.")
         if not re.search(r"\bno\s+", _clean_syl, re.IGNORECASE):
             for m in re.finditer(
-                r"(?:^|[.!?;:\-]\s*)([A-Za-z][A-Za-z0-9_'-]*s)\s+are\s+([A-Za-z][A-Za-z0-9_'-]*s)(?=\s*[.!?,;]|\s|$)",
+                r"(?:^|[.!?;:\-]\s*)(?:(actually|correction|no\s+wait)[,:\s]+)?([A-Za-z][A-Za-z0-9_'-]*s)\s+are\s+([A-Za-z][A-Za-z0-9_'-]*s)(?=\s*[.!?,;]|\s|$)",
                 _clean_syl,
                 flags=re.IGNORECASE,
             ):
-                a = self._singularize(m.group(1)).lower()
-                b = self._singularize(m.group(2)).lower()
-                if a not in ("this", "these", "those", "all", "some", "no", "are", "were") and a not in isa_map:
+                is_corr = bool(m.group(1))
+                a = self._singularize(m.group(2)).lower()
+                b = self._singularize(m.group(3)).lower()
+                if a not in ("this", "these", "those", "all", "some", "no", "are", "were") and (is_corr or a not in isa_map):
                     isa_map[a] = b
         # Instance membership ("Felix is a cat", "A sparrow is a bird").  The
         # pass above only records universals, so without this link the walk

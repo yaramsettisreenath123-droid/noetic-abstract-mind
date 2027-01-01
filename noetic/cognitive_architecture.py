@@ -2262,9 +2262,9 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: PERCENT({key[0]}.{key[1]}, {signed:+.1f}%) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # ADD: "[Agent] buys/gets/finds/receives/earns/adds/gains/charges <N> [more] [<item>]" or "+N"
+            # ADD: "[Agent] buys/gets/finds/receives/earns/adds/gains/charges/replenishes/restocks/refills <N> [more] [<item>]" or "+N"
             m_acq = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?:buys?|bought|gets?|got|finds?|found|receives?|received|earns?|earned|picks?\s+up|adds?|added|gains?|gained|charges?|charged)\s+({num_tok})(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?:buys?|bought|gets?|got|finds?|found|receives?|received|earns?|earned|picks?\s+up|adds?|added|gains?|gained|charges?|charged|replenishes?|replenished|restocks?|restocked|refills?|refilled)\s+({num_tok})(?!/\s*\d)(?!\s*%)(?![-\s]*(?:half|halves|thirds?|quarters?|fourths?|fifths?))(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             ) or re.match(rf"^\+\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
@@ -2289,9 +2289,28 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: ADD({ag}.{it}, +{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # SUBTRACT: "[Agent] gives [away]/loses/spends/eats/uses/drops/sells/removes/ships <N> [more] [<item>]" or "-N"
+            # FRACTION SUBTRACT: "[Agent] gives [away]/loses/spends/eats/uses/sells <a/b> [of them/the <item>]"
+            m_frac_lose = re.search(
+                rf"\b(?:{ag_tok}\s+)?(?:gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed|ships?|shipped)\s+(\d+)\s*/\s*(\d+)(?:\s+of\b)?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_frac_lose and val_states:
+                ag = _norm_ag(m_frac_lose.group(1))
+                num_f, den_f = float(m_frac_lose.group(2)), float(m_frac_lose.group(3))
+                if den_f > 0:
+                    key = (ag, last_item) if (ag, last_item) in val_states else next(iter(reversed(list(val_states.keys()))))
+                    cur_s = val_states[key]
+                    qty = cur_s.value * (num_f / den_f)
+                    val_states[key] = self._apply_value_op(cur_s, "SUBTRACT", qty)
+                    step_idx += 1
+                    events.append({"type": "SUBTRACT", "agent": key[0], "qty": qty, "item": key[1], "fraction": f"{int(num_f)}/{int(den_f)}"})
+                    trace.append(f"Event{step_idx}: SUBTRACT_FRAC({key[0]}.{key[1]}, -{int(num_f)}/{int(den_f)} = -{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
+                    continue
+
+            # SUBTRACT: "[Agent] gives [away]/loses/spends/eats/uses/drops/sells/removes/ships/drains/leaks/pours <N> [more] [<item>]" or "-N"
             m_lose = re.search(
-                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed|ships?|shipped)\s+({num_tok})(?![-\s]*(?:half|halves|thirds?|quarters?|fourths?|fifths?))(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
+                rf"\b(?:{ag_tok}\s+)?(?P<verb>gives?\s+away|gave\s+away|gives?|gave|loses?|lost|spends?|spent|eats?|ate|uses?|used|drops?|dropped|sells?|sold|removes?|removed|ships?|shipped|drains?|drained|leaks?|leaked|pours?|poured)\s+({num_tok})(?!/\s*\d)(?!\s*%)(?![-\s]*(?:half|halves|thirds?|quarters?|fourths?|fifths?))(?:\s+more)?(?:\s+([a-z][a-z0-9_-]*))?",
                 sent,
                 re.IGNORECASE,
             ) or re.match(rf"^-\s*({num_tok})(?:\s+([a-z][a-z0-9_-]*))?$", s_low)
@@ -2316,14 +2335,96 @@ class StateTransitionEngine:
                     trace.append(f"Event{step_idx}: SUBTRACT({ag}.{it}, -{_fmt_q(qty)}) -> State{step_idx}: {_snap_state()}")
                     continue
 
-            # MOVE: "<Agent> [is scheduled to] moves/puts/places/transfers/transports/relocates <obj> to/in/into/on <loc>"
+            # AMBIGUOUS / DIRECTIONAL REFUND (fallback when spaCy is unavailable)
+            m_ref = re.search(
+                rf"\b(?:{ag_tok}\s+)?(?:refunds?|refunded)\s+({num_tok})(?:\s+([a-z][a-z0-9_-]*))?(?:\s+(to|from)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][A-Za-z0-9_-]*))?",
+                sent,
+                re.IGNORECASE,
+            )
+            if m_ref and val_states:
+                r_qty, r_unit = _parse_num_unit(m_ref.group(2), m_ref.group(3))
+                r_dir = (m_ref.group(4) or "").lower()
+                if r_qty is not None:
+                    r_key = next(iter(reversed(list(val_states.keys()))))
+                    if r_dir == "to":
+                        val_states[r_key] = self._apply_value_op(val_states[r_key], "ADD", r_qty)
+                        step_idx += 1
+                        events.append({"type": "ADD", "agent": r_key[0], "qty": r_qty, "item": r_key[1]})
+                        trace.append(f"Event{step_idx}: REFUND_ADD({r_key[0]}.{r_key[1]}, +{_fmt_q(r_qty)})")
+                    elif r_dir == "from":
+                        val_states[r_key] = self._apply_value_op(val_states[r_key], "SUBTRACT", r_qty)
+                        step_idx += 1
+                        events.append({"type": "SUBTRACT", "agent": r_key[0], "qty": r_qty, "item": r_key[1]})
+                        trace.append(f"Event{step_idx}: REFUND_SUB({r_key[0]}.{r_key[1]}, -{_fmt_q(r_qty)})")
+                    else:
+                        step_idx += 1
+                        events.append({"type": "AMBIGUOUS_ACTION", "lemma": "refund", "amount": r_qty, "unit": r_unit})
+                        trace.append(f"Event{step_idx}: AMBIGUOUS_ACTION(refund, {_fmt_q(r_qty)})")
+                    continue
+
+            # MOVE: "<Agent> [is scheduled to] moves/puts/places/transfers/transports/relocates/stows/deposits <obj> to/in/into/on <loc>"
             m_mv = re.search(
-                rf"\b{ag_tok}\s+(?:(?:is|are)\s+scheduled\s+to\s+|plans?\s+to\s+)?(?:moves?|moved|puts?|put|places?|placed|transfers?|transferred|transports?|transported|delivers?|delivered|relocates?|relocated|carries?|carried|brings?|brought|shifts?|shifted|stores?|stored|returns?|returned)\s+"
+                rf"\b{ag_tok}\s+(?:(?:is|are)\s+scheduled\s+to\s+|plans?\s+to\s+)?(?:moves?|moved|puts?|put|places?|placed|transfers?|transferred|transports?|transported|delivers?|delivered|relocates?|relocated|carries?|carried|brings?|brought|shifts?|shifted|stores?|stored|stows?|stowed|deposits?|deposited|returns?|returned)\s+"
                 r"(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([a-z][a-z0-9_-]*)\s+"
                 r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
                 sent,
                 re.IGNORECASE,
             )
+            if not m_mv:
+                m_pmv = re.search(
+                    r"\b(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([a-z][a-z0-9_-]*)\s+(?:is|was|are|were)\s+"
+                    r"(?:moved|put|placed|transferred|transported|delivered|relocated|carried|brought|shifted|stored|stowed|deposited|tucked|set|left)\s+"
+                    r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
+                    sent,
+                    re.IGNORECASE,
+                )
+                if m_pmv:
+                    _p_obj, _p_loc = m_pmv.group(1).lower(), m_pmv.group(2).lower()
+                    last_moved_obj = _p_obj
+                    _p_prev = locations.get(_p_obj)
+                    locations[_p_obj] = _p_loc
+                    _p_hist = location_history.setdefault(_p_obj, [])
+                    if not _p_hist or _p_hist[-1] != _p_loc:
+                        _p_hist.append(_p_loc)
+                    step_idx += 1
+                    events.append({"type": "MOVE", "object": _p_obj, "from": _p_prev, "to": _p_loc, "source": "semantic_frame"})
+                    trace.append(f"Event{step_idx}: PASSIVE_MOVE(object={_p_obj}, from={_p_prev}, to={_p_loc}) -> State{step_idx}: {_snap_state()}")
+                    for _cm in re.finditer(
+                        r"(?:,\s*(?:and\s+)?|\s+and\s+)(?:(?:later|then|subsequently|afterwards|eventually|finally)\s+)?"
+                        r"(?:moved|put|placed|transferred|transported|delivered|relocated|carried|brought|shifted|stored|stowed|deposited|tucked|set|left)\s+"
+                        r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
+                        sent[m_pmv.end():],
+                        re.IGNORECASE,
+                    ):
+                        _c_loc = _cm.group(1).lower()
+                        if _c_loc and _c_loc != locations.get(_p_obj):
+                            _c_prev = locations.get(_p_obj)
+                            locations[_p_obj] = _c_loc
+                            if not _p_hist or _p_hist[-1] != _c_loc:
+                                _p_hist.append(_c_loc)
+                            step_idx += 1
+                            events.append({"type": "MOVE", "object": _p_obj, "from": _c_prev, "to": _c_loc, "source": "semantic_frame"})
+                            trace.append(f"Event{step_idx}: PASSIVE_MOVE(object={_p_obj}, from={_c_prev}, to={_c_loc}) -> State{step_idx}: {_snap_state()}")
+                    continue
+                if last_moved_obj:
+                    m_pmv_cont = re.match(
+                        r"^(?:and\s+)?(?:(?:later|then|subsequently|afterwards|eventually|finally)\s+)?"
+                        r"(?:moved|put|placed|transferred|transported|delivered|relocated|carried|brought|shifted|stored|stowed|deposited|tucked|set|left)\s+"
+                        r"(?:to|in|into|inside|on|onto)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+|my\s+)?([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)?)",
+                        sent.strip(),
+                        re.IGNORECASE,
+                    )
+                    if m_pmv_cont:
+                        _c_loc = m_pmv_cont.group(1).lower()
+                        _c_prev = locations.get(last_moved_obj)
+                        locations[last_moved_obj] = _c_loc
+                        _p_hist = location_history.setdefault(last_moved_obj, [])
+                        if not _p_hist or _p_hist[-1] != _c_loc:
+                            _p_hist.append(_c_loc)
+                        step_idx += 1
+                        events.append({"type": "MOVE", "object": last_moved_obj, "from": _c_prev, "to": _c_loc, "source": "semantic_frame"})
+                        trace.append(f"Event{step_idx}: PASSIVE_MOVE_CONT(object={last_moved_obj}, from={_c_prev}, to={_c_loc}) -> State{step_idx}: {_snap_state()}")
+                        continue
             if m_mv:
                 obj = m_mv.group(2).lower()
                 loc = m_mv.group(3).lower()
@@ -2524,7 +2625,11 @@ class StateTransitionEngine:
                 return {"answer": ev_ans, "events": events, "operators": ["Logic Operator", "Commonsense Operator"]}
         belief_ans: Optional[str] = None
         belief_ops: List[str] = []
-        if contradictions and re.search(r"\b(?:what\s+should\s+happen|how\s+should\s+.{0,25}\bbelief|action|conflict|belief|revise|where)\b", q_low):
+        if (
+            contradictions
+            and not re.search(r"(?im)^\s*questions\s*:", raw)
+            and re.search(r"\b(?:what\s+should\s+happen|how\s+should\s+.{0,25}\bbelief|action|conflict|belief|revise|where)\b", q_low)
+        ):
             c0 = contradictions[0]
             upd_note = f" and update it to **{new_findings[-1]}**" if new_findings else ""
             belief_ans = (

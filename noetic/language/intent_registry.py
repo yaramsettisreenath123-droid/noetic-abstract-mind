@@ -1926,6 +1926,9 @@ def _handle_hypothesis_simulation_test(cortex: Any, text: str, _lower: str) -> s
 
 
 def _match_relational_logic(cortex: Any, text: str, _lower: str) -> float:
+    import re as _re
+    if _re.search(r"\b(?:actually|correction|no\s+wait)\b", text or "", flags=_re.IGNORECASE):
+        return 0.0
     dp = getattr(cortex.mind, "last_decomposed_prompt", None)
     if dp is not None and dp.raw_text == text.strip() and dp.is_multi_part and dp.independent_count >= 2 and not dp.shared_context and not getattr(cortex, "_in_decomposed_subprompt", False):
         return 0.0

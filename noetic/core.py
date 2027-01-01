@@ -11,7 +11,7 @@ Brings together:
 import json
 import re
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from .memory.models import AbstractionLevel, ConceptNode, Episode
 from .memory.associative_network import AssociativeMemoryNetwork
 from .beliefs import BeliefStore
@@ -209,6 +209,7 @@ class NoeticMind:
         from .reasoning.hypothetical_hybrid_core import HypotheticalHybridCore
         from .cognitive_architecture import CognitiveArchitecture, MetaCognitionLayer, StateTransitionEngine
         from .language.question_type_detector import QuestionTypeDetector
+        from .reasoning.problem_reverse_engineer import ProblemReverseEngineer
         self.cognitive_critic = CognitiveCritic(self)
         self.judge = self.cognitive_critic
         self.goal_planner = GoalPlannerEngine(self)
@@ -244,6 +245,7 @@ class NoeticMind:
         self.state_transition_engine = StateTransitionEngine(self)
         self.meta_cognition_layer = MetaCognitionLayer(self)
         self.cognitive_architecture = CognitiveArchitecture(self)
+        self.problem_reverse_engineer = ProblemReverseEngineer(self)
         self.semantic_categories: Dict[str, str] = {}
         self.concept_functions: Dict[str, str] = {}
         self.concept_properties: Dict[str, Dict[str, Any]] = {}
@@ -522,7 +524,8 @@ class NoeticMind:
 
     def recall_belief(self, subject: str, predicate: str) -> Optional[str]:
         """Return the currently trusted value for a subject/predicate pair."""
-        return self.beliefs.answer(subject, predicate)
+        with self.core_authorized():
+            return self.beliefs.answer(subject, predicate)
 
     def belief_summary(self) -> Dict[str, Any]:
         """Return belief-store counts, revisions, and current active snapshot."""
@@ -828,21 +831,31 @@ class NoeticMind:
             "universal", "negative_universal", "existential",
             "conditional_rule", "disjunctive", "conjunctive_requirement",
         }
+        _raw_has_premise_cues = bool(
+            re.search(
+                r"\b(?:if|every|all|each|some|no|none|either|neither|requires?|given|assume|suppose|implies?|therefore|thus|because|since|always|never|when|whenever|unless|must|prove|conclude|follows|contradicts?|entails?)\b",
+                low,
+            )
+            or len([s for s in re.split(r"(?<=[.!])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]) >= 1
+        )
         has_logical_premises = bool(
-            (
-                premises
-                and any(
-                    isinstance(p, dict) and p.get("kind") in formal_kinds
-                    for p in premises
+            _raw_has_premise_cues
+            and (
+                (
+                    premises
+                    and any(
+                        isinstance(p, dict) and p.get("kind") in formal_kinds
+                        for p in premises
+                    )
                 )
-            )
-            or (
-                any(isinstance(g, dict) and g.get("goal_type") in ("DEDUCTIVE_VALIDITY", "CAUSE_IDENTIFICATION") for g in goals)
-                and bool(re.search(r"\b(?:if|every|all|some|no|either|requires?|given)\b", low))
-            )
-            or (
-                len(premises) >= 2
-                and bool(re.search(r"\b(?:can\s+we\s+conclude|what\s+can\s+be\s+concluded|does\s+this\s+(?:prove|establish)|what\s+follows)\b", low))
+                or (
+                    any(isinstance(g, dict) and g.get("goal_type") in ("DEDUCTIVE_VALIDITY", "CAUSE_IDENTIFICATION") for g in goals)
+                    and bool(re.search(r"\b(?:if|every|all|some|no|either|requires?|given)\b", low))
+                )
+                or (
+                    len(premises) >= 2
+                    and bool(re.search(r"\b(?:can\s+we\s+conclude|what\s+can\s+be\s+concluded|does\s+this\s+(?:prove|establish)|what\s+follows)\b", low))
+                )
             )
         )
         ctx = getattr(self, "active_turn_context", None)
@@ -1297,13 +1310,13 @@ class NoeticMind:
             from datetime import datetime as _dt
             _now = _dt.now()
             reply = f"It's currently **{_now.strftime('%I:%M %p').lstrip('0')}** local time ({_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')})."
-            self._submit_core_response(reply, "local_clock", 0.99)
+            self._submit_core_response(reply, "system_clock", 0.99)
             return reply
         if re.match(r"^what(?:'s|\s+is|\s+the)?\s+(?:the\s+)?(?:today'?s\s+)?(?:date|day(?:\s+of\s+the\s+week)?)(?:\s+(?:is\s+it|today|now))?[?.!]*$", _clk_clean):
             from datetime import datetime as _dt
             _now = _dt.now()
             reply = f"Today is **{_now.strftime('%A, %B %d, %Y').replace(' 0', ' ')}**."
-            self._submit_core_response(reply, "local_clock", 0.99)
+            self._submit_core_response(reply, "system_clock", 0.99)
             return reply
 
         # Explicit web search requests: try InternetRetriever if available, otherwise report offline clearly.
@@ -1524,6 +1537,18 @@ class NoeticMind:
                 and re.search(r"(?m)\b(?:and\s+leaves|leaves\s+the\s+room|leaves\s*[.!]$|while\s+\w+\s+is\s+away)\b", lower)
             )
         )
+        if (
+            "\n" in raw
+            and selected_subsystem != "MultiLineLine"
+            and getattr(self, "language", None) is not None
+            and re.search(r"\b(?:requirements?|constraints?|remember\s+this|budget\s*:|deadline\s*:|team\s*:)\b", lower)
+        ):
+            from .design_session import handle_design_turn as _handle_design_turn
+
+            _ds_reply = _handle_design_turn(self.language, raw, lower)
+            if _ds_reply:
+                self._submit_core_response(_ds_reply, "design_session", 0.96)
+                return _ds_reply
         if (
             "\n" in raw
             and (_num_lines_count >= 2 or _q_count >= 2)
@@ -1880,7 +1905,16 @@ class NoeticMind:
                 return reply
 
         # Story Understanding Pipeline: Nested ToM, Ownership Transfer, and False-Belief tracking.
-        story_res = self.story_pipeline.run(raw) if getattr(self, "story_pipeline", None) is not None else None
+        _is_loc_revision = bool(
+            re.search(r"\b(?:actually|correction|no\s+wait)\b", lower)
+            and re.search(r"\b(?:lives?\s+in|moved\s+to)\b", lower)
+            and not re.search(r"\b(?:look|think|believe|expect|know|saw|watched)\b", lower)
+        )
+        _is_truth_puzzle = bool(
+            re.search(r"\bexactly\s+one\b", lower)
+            and re.search(r"\b(?:box|chest|door|envelope|bag|person)\s+[a-z0-9]+\s+(?:says|states|claims)\b", lower)
+        )
+        story_res = None if (_is_loc_revision or _is_truth_puzzle) else (self.story_pipeline.run(raw) if getattr(self, "story_pipeline", None) is not None else None)
         if story_res:
             belief_reply, story_src, story_conf = story_res
             story_only = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", raw) if s.strip() and not s.strip().endswith("?")]
@@ -1890,7 +1924,7 @@ class NoeticMind:
             return belief_reply
 
         # Handle "Teach: '...' [Then teach: '...'] Ask: '...'" wrapper and general structured user facts
-        sf_reply = self._handle_structured_teach_and_query(raw)
+        sf_reply = None if _is_loc_revision else self._handle_structured_teach_and_query(raw)
         if sf_reply is not None:
             self._submit_core_response(sf_reply, "structured_user_facts", 0.96)
             return sf_reply
@@ -1967,6 +2001,10 @@ class NoeticMind:
             r"says?|said|thinks?|thought|believes?|believed|lives?|lived|remember|remembers|"
             r"forget|forgets|suppose|imagine|code|program|script|for|in|on|at|under|beneath|underneath|inside|behind|beside|near|above|below|to|into|from)\b"
         )
+        _ev_non_verbs = frozenset({
+            "the", "a", "an", "my", "our", "your", "his", "her", "their", "its",
+            "this", "that", "these", "those", "more", "less", "all", "some", "no", "not",
+        })
         _ev_skip_starts = (
             "i", "you", "we", "they", "he", "she", "it", "there", "here", "this", "that",
             "if", "when", "while", "what", "who", "where", "why", "how",
@@ -1975,7 +2013,10 @@ class NoeticMind:
             "run", "test", "inspect", "display", "print", "give", "find", "search",
             "help", "remember", "reset", "clear", "open", "close", "start", "stop", "simulate", "prove",
             "create", "craete", "write", "make", "generate", "program", "code", "script",
-            "get", "set", "update", "create", "delete", "build", "let", "please",
+            "get", "set", "update", "delete", "build", "let", "please",
+            "now", "then", "also", "next", "first", "finally", "add", "suggest", "review",
+            "remove", "plan", "design", "reduce", "delay", "change", "compare", "fix",
+            "edit", "modify", "drop", "skip", "rename", "include", "exclude", "keep",
         )
         if "\n" in raw:
             _lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
@@ -1984,7 +2025,7 @@ class NoeticMind:
                 for _ln in _lines:
                     if not _ln.endswith("?") and not re.search(_ev_skip_verbs, _ln.lower()):
                         _m_ev = _ev_teach_re.match(_ln)
-                        if _m_ev and _m_ev.group(1).strip().lower().split()[0] not in _ev_skip_starts:
+                        if _m_ev and _m_ev.group(1).strip().lower().split()[0] not in _ev_skip_starts and _m_ev.group(2).strip().lower() not in _ev_non_verbs:
                             self.language.dialogue_state.setdefault("event_facts", []).append(
                                 (_m_ev.group(1).strip(), _m_ev.group(2).strip().lower(), _m_ev.group(3).strip())
                             )
@@ -2017,7 +2058,7 @@ class NoeticMind:
             everb = m_ev_teach.group(2).strip().lower()
             eobj = m_ev_teach.group(3).strip()
             first_word = esubj.lower().split()[0]
-            if first_word not in _ev_skip_starts:
+            if first_word not in _ev_skip_starts and everb not in _ev_non_verbs:
                 self.language.dialogue_state.setdefault("event_facts", []).append((esubj, everb, eobj))
                 # Persist into the world-state epistemic log so the claim survives
                 # as a trusted belief and can be recalled by belief queries.
@@ -2996,7 +3037,11 @@ class NoeticMind:
         if q_res is not None:
             return q_res
 
-        if text.endswith("?"):
+        if (
+            text.endswith("?")
+            and not re.search(r"\b(?:actually|correction|no\s+wait)\b", text, flags=re.IGNORECASE)
+            and not re.search(r"\bwhenever\b[^,.]*,\s*[a-z0-9_]+\s+must\s+follow\b.*\bwithout\b", text, flags=re.IGNORECASE)
+        ):
             direct_rel = self.solve_relational_or_math(text)
             if direct_rel:
                 return direct_rel
@@ -5171,9 +5216,13 @@ class NoeticMind:
         ox = generate_possible_explanations(text, mind=self)
         if ox:
             return ("OpenExplanationReasoner", ox)
-        rl = self.solve_relational_or_math(text)
+        rl = None if re.search(r"\b(?:actually|correction|no\s+wait)\b", text, flags=re.IGNORECASE) else self.solve_relational_or_math(text)
         if rl:
             return ("RelationalLogicEngine", rl)
+        if getattr(self, "problem_reverse_engineer", None) is not None:
+            pre_ans = self.problem_reverse_engineer.solve(text)
+            if pre_ans:
+                return ("ProblemReverseEngineer", pre_ans)
         if any(k in (text or "").lower() for k in ("have in common", "more abstract")):
             cm_pre = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
             if cm_pre:
@@ -5190,6 +5239,10 @@ class NoeticMind:
         cm = self.commonsense.reason(text) if hasattr(self, "commonsense") else None
         if cm:
             return ("CommonSenseWorldReasoner", cm)
+        if hasattr(self, "answer_concept_question"):
+            cq = self.answer_concept_question(text)
+            if cq:
+                return ("ConceptKnowledgeCombiner", cq)
         if hasattr(self, "thought_pipeline") and self.thought_pipeline is not None and hasattr(self, "language"):
             grounded = self.language.ground_concepts(text, max_hits=3)
             if grounded:
@@ -6079,6 +6132,7 @@ class NoeticMind:
             "social_emotional": self.social_emotional.stats(),
             "prompt_first_pipeline": self.prompt_first_pipeline.stats(),
             "constraint_designer": self.constraint_designer.stats(),
+            "problem_reverse_engineer": self.problem_reverse_engineer.stats(),
             "creative_engine": self.creative_engine.stats(),
             "experience_store": self.experience_store.stats(),
             "uncertainty_model": self.uncertainty_model.stats(),
@@ -6104,7 +6158,7 @@ class NoeticMind:
             "answer_critic", "intent_registry", "workspace", "world_state", "simulation",
             "math_sim", "discovery", "decision_engine", "self_healer", "tribrid",
             "rule_chainer", "fol_engine", "analogy", "gist_extractor", "blender",
-            "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
+            "commonsense", "situation_reasoner", "cognitive_critic", "judge", "goal_planner", "value_system", "utility_model", "longitudinal", "causal_engine", "verbalizer", "frame_extractor", "prompt_decomposer", "task_interpreter", "social_emotional", "relational_logic", "prompt_first_pipeline", "constraint_designer", "problem_reverse_engineer", "creative_engine", "experience_store", "uncertainty_model", "curated_importer", "calculator", "language", "nlu", "code_engine",
             "tools", "retriever", "learning_system", "decision_layer", "input_understanding", "knowledge_store", "reasoning_engine", "response_generator",
             "deep_abstractor", "abstract_thinking", "story_pipeline", "planning_pipeline", "advanced_math", "formal_verifier", "neuro_symbolic_core", "opinion_engine", "hybrid_core", "cognitive_architecture", "state_transition_engine", "meta_cognition_layer", "question_type_detector",
             "beliefs", "working_context", "metacognition", "tribrid", "solver", "ingestion", "ast_layer", "neuro_symbolic", "ppmi", "bayesian", "rag_index", "qa_index", "thought_pipeline", "autonomous_understanding", "application_builder", "action_dispatcher", "sandbox", "project_worker", "internet_retriever", "data_api", "dataset_hub", "self_awareness",

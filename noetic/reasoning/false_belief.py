@@ -46,14 +46,14 @@ _DET = r"(?:(?i:the|a|an|his|her|their|my|its)\s+)?"
 _NOUN = (
     r"(?!(?i:the|a|an|his|her|their|my|its|in|into|inside|to|on|at|under|behind|beside|near|from)\b)"
     r"[A-Za-z][A-Za-z0-9_-]*"
-    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|is|was|are|were|and|leaves|left|back|then|so|while|when|before|after)\b)[A-Za-z0-9][A-Za-z0-9_-]*)?"
+    r"(?:\s+(?!(?i:in|into|inside|to|on|at|under|behind|beside|near|from|by|is|was|are|were|and|leaves|left|back|then|so|while|when|before|after)\b)[A-Za-z0-9][A-Za-z0-9_-]*)?"
 )
 
 _VERB = (
     r"(?:(?i:secretly|quietly|later)\s+)?(?P<verb>(?i:put|puts|placed|places|place|moved|moves|move|took|takes|"
     r"take|left|leaves|leave|sets?|stored|stores|store|hid|hides|hide|stuck|sticks|brought|brings|"
     r"tossed|toss|dropped|drops|drop|slipped|slips|slip|shoved|shove|tucked|tuck|"
-    r"shifted|shifts|shift|relocated|relocates|relocate|transferred|transfers|transfer|slid|slides|slide|carried|carries|carry))"
+    r"shifted|shifts|shift|relocated|relocates|relocate|transferred|transfers|transfer|slid|slides|slide|carried|carries|carry|stowed|stows|stow|deposited|deposits|deposit))"
 )
 
 _PREP = rf"(?P<prep>(?:(?i:back\s+)?{location_prep_pattern()}))"
@@ -90,7 +90,7 @@ _LOOK_RE = re.compile(
 )
 
 _PASSIVE_MOVE_RE = re.compile(
-    rf"^(?:(?i:(?:unknown|unbeknownst)\s+to\s+(?:them|him|her|[A-Za-z]+),?\s+))?{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+(?P<verb>(?i:put|placed|moved|stored|hidden|taken))\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
+    rf"^(?:(?i:(?:unknown|unbeknownst)\s+to\s+(?:them|him|her|[A-Za-z]+),?\s+))?{_DET}(?P<object>{_NOUN})\s+(?i:is|was)\s+(?P<verb>(?i:put|placed|moved|stored|hidden|taken|stowed|shifted|relocated|transferred|carried|deposited|tucked|left|set))\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
 )
 _STATIC_LOC_RE = re.compile(
     rf"\b{_DET}(?P<object>{_NOUN})\s+(?i:is|was|are|were)\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})"
@@ -398,9 +398,8 @@ def _events(text: str) -> Tuple[
             norm_sent,
         )
 
-        p_match = _PASSIVE_MOVE_RE.match(
-            re.sub(r"^(?:later|then|now|eventually|afterwards|subsequently|if)\s*,?\s+", "", norm_sent.strip(), flags=re.IGNORECASE)
-        )
+        _p_norm_str = re.sub(r"^(?:later|then|now|eventually|afterwards|subsequently|if)\s*,?\s+", "", norm_sent.strip(), flags=re.IGNORECASE)
+        p_match = _PASSIVE_MOVE_RE.match(_p_norm_str)
         if p_match:
             p_obj = _canonical_entity(_resolve_object(p_match.group("object"), last_object), actual)
             p_loc = p_match.group("location").lower()
@@ -418,6 +417,28 @@ def _events(text: str) -> Tuple[
                         "verb": (p_match.group("verb") or "").lower(),
                     }
                 )
+                # Follow chained passive clauses on the same subject:
+                # "The sample was stored in Storage C, later shifted to Laboratory B, and finally relocated to Laboratory A."
+                _tail_s = _p_norm_str[p_match.end():]
+                for _cm in re.finditer(
+                    rf"(?:,\s*(?:and\s+)?|\s+and\s+)(?:(?i:later|then|subsequently|afterwards|eventually|finally)\s+)?{_VERB}\s+{_PREP}\s+{_DET}(?P<location>{_NOUN})",
+                    _tail_s,
+                ):
+                    _c_loc = (_cm.group("location") or "").lower().strip()
+                    if _c_loc and _c_loc != actual.get(p_obj):
+                        _c_prev = actual.get(p_obj)
+                        actual[p_obj] = _c_loc
+                        moves.append(
+                            {
+                                "object": p_obj,
+                                "agent": last_agent or "Someone",
+                                "from": _c_prev,
+                                "to": _c_loc,
+                                "prep": (_cm.group("prep") or "in").lower(),
+                                "sentence": index,
+                                "verb": (_cm.group("verb") or "").lower(),
+                            }
+                        )
                 last_object = p_obj
 
         # Handle initial belief statements: "A person believes the chocolate is in the fridge."
@@ -1177,6 +1198,18 @@ def solve_false_belief(text: str, mind: Any = None) -> Optional[str]:
             continue
         else:
             clause = f"**The {obj} {cop} {loc_phrase}**"
+            if not re.search(r"\bat\s+\d", last_q_pre):
+                _m_pl = re.search(
+                    rf"\bplans?\s+to\s+(?:move|put|place|shift|relocate|transfer|carry|bring|take|store)\s+"
+                    rf"(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+)?{re.escape(obj)}\s+"
+                    rf"(?:to|in|into|onto|on|inside)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|their\s+|its\s+)?([A-Za-z][A-Za-z0-9_-]*)",
+                    clean,
+                    flags=re.IGNORECASE,
+                )
+                if _m_pl:
+                    _pl_loc = _m_pl.group(1).strip().lower()
+                    if _pl_loc and _pl_loc != location.lower():
+                        clause += f" *(a planned move to **{_pl_loc}** has not happened yet)*"
 
         if wants_full_history and obj_moves:
             timeline_steps: List[str] = []

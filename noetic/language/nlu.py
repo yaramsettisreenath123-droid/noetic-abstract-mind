@@ -967,7 +967,15 @@ class NaturalLanguageCortex:
                 or len(_sem_ir.get("operations") or []) >= 1
             )
         )
-        _has_structured_premises = bool(is_self_contained_reasoning(raw) or _has_formal_ir)
+        _dp_nlu = getattr(self.mind, "last_decomposed_prompt", None) if self.mind is not None else None
+        _is_multi_part_nlu = bool(
+            _dp_nlu is not None
+            and getattr(_dp_nlu, "raw_text", None) == raw.strip()
+            and getattr(_dp_nlu, "is_multi_part", False)
+            and len(getattr(_dp_nlu, "sub_prompts", []) or []) >= 2
+            and not getattr(self, "_in_decomposed_subprompt", False)
+        )
+        _has_structured_premises = bool(not _is_multi_part_nlu and (is_self_contained_reasoning(raw) or _has_formal_ir))
         if _has_structured_premises:
             reasoned_first = self._core_reasoning_reply(raw)
             if reasoned_first is not None:
@@ -1078,7 +1086,7 @@ class NaturalLanguageCortex:
             return self._record_turn(raw, claim_reply)
 
         # Note: structured premise routing already executed prior to early NLU handlers above.
-        if not _has_formal_ir:
+        if not _has_formal_ir or _is_multi_part_nlu:
             intent_reply = self.intent_registry.dispatch(self, raw, lower)
             if intent_reply is not None:
                 if not isinstance(self.last_retrieval_trace, dict):

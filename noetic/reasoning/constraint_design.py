@@ -449,7 +449,12 @@ class ConstraintDesignEngine:
         ):
             return False
         if ("option a" in low and "option b" in low) or any(
-            kw in low for kw in ("def ", "class ", "import ", "return ", "rank them", "most likely cause", "ruled out", "what do i pay", "% off", "how much")
+            kw in low for kw in (
+                "def ", "class ", "import ", "return ", "rank them", "most likely cause",
+                "ruled out", "what do i pay", "% off", "how much", "total cost", "total price",
+                "% discount", "percent discount", "sales tax", "how many dollars", "how many credits",
+                "how many units", "how many liters", "how many coins", "how many points",
+            )
         ):
             return False
         # Deductive quantifier / categorical syllogisms are NOT constraint-design problems

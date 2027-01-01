@@ -312,7 +312,7 @@ class PromptFirstPipeline:
             selected_sub in ("AbstractReasoner", "AbstractReasoning")
             or sec.lane == "ABSTRACT_REASONING"
             or getattr(qtype_res, "question_type", "") == "ABSTRACTION"
-            or re.search(r"\b(?:analogy|analogous|abstract|metaphor|blend)\b", low)
+            or re.search(r"\b(?:analogy|analogous|abstract|metaphor|blend|similar\s+to|resembles?|have\s+in\s+common)\b", low)
         ):
             try:
                 mind.run_abstract_thinking_cycle(text, selected_subsystem=selected_sub)
@@ -558,6 +558,7 @@ class PromptFirstPipeline:
             "AdvancedMathEngine",
             "FalseBeliefSolver",
             "ConceptKnowledgeCombiner",
+            "ProblemReverseEngineer",
             "MultiStepPlanningPipeline",
             "SingleLineBatch",
             "MultiLineLine",

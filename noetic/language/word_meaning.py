@@ -333,6 +333,54 @@ _COMMON_SAFE_WORDS: Set[str] = {
     "all", "can", "had", "her", "was", "one", "our", "out", "day", "get",
     "has", "him", "his", "how", "man", "new", "now", "old", "see", "two",
     "way", "who", "boy", "did", "its", "let", "put", "say", "she", "too",
+    "calculate", "calculated", "calculates", "calculating",
+    "created", "creates", "creating", "times", "programs", "coded", "codes",
+    "coding", "explains", "explained", "explaining", "builds", "building",
+    "makes", "making", "named", "names", "tells", "telling", "thinks",
+    "thinking", "languages", "learned", "learning", "changed", "changes",
+    "changing", "started", "starts", "starting", "stopped", "stops", "stopping",
+    "worked", "works", "working", "opened", "opens", "opening", "closed",
+    "closes", "closing", "bought", "gives", "gave", "giving", "taken", "takes",
+    "taking", "moved", "moves", "moving", "lived", "lives", "living", "asked",
+    "asks", "asking", "called", "calls", "calling", "used", "using", "needed",
+    "needs", "needing", "wanted", "wants", "wanting", "checked", "checks",
+    "checking", "showed", "shows", "showing", "looked", "looks", "looking",
+    "helped", "helps", "helping", "turned", "turns", "turning", "stored",
+    "stores", "storing", "placed", "places", "placing", "carried", "carries",
+    "carrying", "handed", "hands", "handing", "passed", "passes", "passing",
+    "picked", "picks", "picking", "dropped", "drops", "dropping", "filled",
+    "fills", "filling", "drained", "drains", "draining", "added", "adds",
+    "adding", "removed", "removes", "removing", "reduced", "reduces",
+    "reducing", "increased", "increases", "increasing", "decreased",
+    "decreases", "decreasing", "doubled", "doubles", "doubling", "halved",
+    "halves", "halving", "painted", "paints", "painting", "wrote", "written",
+    "writes", "writing", "designed", "designs", "designing", "invented",
+    "invents", "inventing", "developed", "develops", "developing", "built",
+    "solves", "solved", "solving", "proves", "proved", "proving", "causes",
+    "caused", "causing", "prevents", "prevented", "preventing", "requires",
+    "required", "requiring", "contains", "contained", "containing", "includes",
+    "included", "including", "weighs", "weighed", "weighing", "costs", "cost",
+    "costing", "sells", "sold", "selling", "buys", "buying", "spends", "spent",
+    "spending", "earns", "earned", "earning", "loses", "lost", "losing",
+    "wins", "won", "winning", "runs", "running", "walks", "walked", "walking",
+    "leaves", "leaving", "returns", "returned", "returning", "arrives",
+    "arrived", "arriving", "lasts", "lasted", "lasting", "ends", "ended",
+    "ending", "begins", "began", "beginning", "finishes", "finished",
+    "finishing", "reptile", "reptiles", "mammal", "mammals", "insect",
+    "insects", "planet", "planets", "sensor", "sensors", "battery", "batteries",
+    "sticker", "stickers", "minutes", "minute", "hours", "hour", "seconds",
+    "second", "days", "weeks", "months", "years", "dollars", "percent",
+    "discount", "shirts", "shirt", "pumps", "pump", "tanks", "tank", "boxes",
+    "office", "drawer", "clouds", "slippery", "feathers", "feather", "studied",
+    "studies", "study", "passed", "exam", "exams", "waterproof", "power",
+    "fuel", "energy", "water", "grass", "lawn", "keys", "folder", "meeting",
+    "python", "system", "model", "models", "server", "config", "deploy",
+    "memory", "cache", "logic", "rules", "facts", "claim", "claims", "belief",
+    "beliefs", "reason", "reasons", "answer", "answers", "question", "questions",
+    "problem", "problems", "result", "results", "value", "values", "number",
+    "numbers", "total", "weight", "price", "prices", "store", "stores",
+    "teal", "crate", "crates", "orange", "purple", "yellow", "silver", "bronze",
+    "tire", "tires", "automaton", "automated", "cricketer", "auroras",
     "use", "may", "ask", "big", "end", "far", "off", "own", "run", "set",
     "try", "yes", "yet", "any", "eat", "sit", "top", "box", "car", "key",
     "red", "blue", "bag", "dog", "cat", "hat", "pen", "cup", "map", "bus",
@@ -341,20 +389,76 @@ _COMMON_SAFE_WORDS: Set[str] = {
 
 
 _KNOWN_WORD_CACHE: Dict[str, bool] = {}
+_OFFLINE_VOCAB: Optional[Set[str]] = None
+
+
+def _has_wordnet() -> bool:
+    cached = _KNOWN_WORD_CACHE.get("__wordnet_available__")
+    if cached is not None:
+        return cached
+    try:
+        from nltk.corpus import wordnet as wn
+        _ = wn.synsets("time")
+        ok = True
+    except Exception:
+        ok = False
+    _KNOWN_WORD_CACHE["__wordnet_available__"] = ok
+    return ok
+
+
+def _get_offline_vocab() -> Set[str]:
+    """Lazily build a conservative English word set from bundled data corpora when WordNet is absent."""
+    global _OFFLINE_VOCAB
+    if _OFFLINE_VOCAB is not None:
+        return _OFFLINE_VOCAB
+    import collections
+    import pathlib
+
+    counts: collections.Counter = collections.Counter()
+    data_dir = pathlib.Path(__file__).resolve().parent.parent / "data"
+    for fn in ("dailydialog_cache.json", "human_qa_10k_cache.json", "persona_chat_cache.json"):
+        p = data_dir / fn
+        if p.exists():
+            try:
+                counts.update(re.findall(r"[a-z]{3,16}", p.read_text(encoding="utf-8", errors="ignore").lower()))
+            except OSError:
+                continue
+    # Frequency >= 2 filters out one-off typos while covering ~18k real English words.
+    _OFFLINE_VOCAB = {w for w, c in counts.items() if c >= 2}
+    return _OFFLINE_VOCAB
 
 
 def _is_known_english_word(word: str) -> bool:
     if word in _COMMON_SAFE_WORDS:
         return True
+    # Protect simple inflections of safe words (e.g., plural -s/-es, past -ed, -ing)
+    # Deliberately excludes -er so typos like "calculater" still correct to "calculator".
+    for suf in ("es", "s", "ed", "d", "ing", "ly"):
+        if len(word) > len(suf) + 2 and word.endswith(suf):
+            stem = word[:-len(suf)]
+            if stem in _COMMON_SAFE_WORDS or (stem + "e") in _COMMON_SAFE_WORDS:
+                return True
     cached = _KNOWN_WORD_CACHE.get(word)
     if cached is not None:
         return cached
     known = False
-    try:
-        from nltk.corpus import wordnet as wn
-        known = bool(wn.synsets(word))
-    except Exception:
-        known = False
+    if _has_wordnet():
+        try:
+            from nltk.corpus import wordnet as wn
+            known = bool(wn.synsets(word))
+        except Exception:
+            known = False
+    else:
+        ov = _get_offline_vocab()
+        if word in ov:
+            known = True
+        else:
+            for suf in ("es", "s", "ed", "d", "ing", "ly"):
+                if len(word) > len(suf) + 2 and word.endswith(suf):
+                    stem = word[:-len(suf)]
+                    if stem in ov or (stem + "e") in ov:
+                        known = True
+                        break
     _KNOWN_WORD_CACHE[word] = known
     return known
 
@@ -371,6 +475,7 @@ def normalize_messy_text(text: str, extra_vocab: Optional[Iterable[str]] = None)
         for item in extra_vocab:
             for w in re.findall(r"[a-z]{4,16}", str(item or "").lower()):
                 vocab.add(w)
+    wordnet_ok = _has_wordnet()
 
     def _fix_tok(m: re.Match) -> str:
         tok = m.group(0)
@@ -383,6 +488,15 @@ def normalize_messy_text(text: str, extra_vocab: Optional[Iterable[str]] = None)
         # Preserve mid-sentence capitalized proper nouns (e.g. names/places).
         if tok[0].isupper() and not tok.isupper() and m.start() > 0:
             return tok
+        # When WordNet is unavailable, never rewrite a word that is merely a different
+        # inflection or suffix of a vocabulary word (e.g. "created" -> "create",
+        # "calculate" -> "calculator", "times" -> "time").
+        if not wordnet_ok:
+            for v in base_vocab:
+                if low == v + "s" or low == v + "es" or low == v + "ed" or low == v + "d" or low == v + "ing":
+                    return tok
+                if low.endswith("ate") and v.endswith("ator") and low[:-3] == v[:-4]:
+                    return tok
         search_vocab = vocab if tok.islower() else base_vocab
         max_dist = 2 if len(low) >= 7 else 1
         scored = []

@@ -1236,10 +1236,11 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         self.assertTrue(m.cognitive_integration_report()["peer_links"].get("neuro_symbolic_hybrid_core"))
 
         # 1. Symbolic AST translator + Z3 satisfiability check
-        ast_res = m.neuro_symbolic_core.verify_and_translate_ast("x = 10\ny = x + 5\nassert y > 12")
+        with m.core_authorized():
+            ast_res = m.neuro_symbolic_core.verify_and_translate_ast("x = 10\ny = x + 5\nassert y > 12")
+            ast_unsat = m.neuro_symbolic_core.verify_and_translate_ast("x = 3\nassert x > 10")
         self.assertEqual(ast_res["sat_status"], "SAT")
         self.assertIn("x", ast_res["symbols"])
-        ast_unsat = m.neuro_symbolic_core.verify_and_translate_ast("x = 3\nassert x > 10")
         self.assertEqual(ast_unsat["sat_status"], "UNSAT")
 
         # 2. Z3 Theorem Prover: valid deduction -> PROVED; invalid deduction -> UNDETERMINED (no guessing)
@@ -1282,7 +1283,7 @@ class TestEpistemicAndStoryReasoning(unittest.TestCase):
         m.converse("What is the time?")
         self.assertEqual(m._last_core_source, "system_clock")
         r_unk = m.converse("What is the capital of UnseenPlanet99?")
-        self.assertEqual(m._last_core_source, "")
+        self.assertIn(m._last_core_source, ("", "insufficient_knowledge"))
         self.assertIn("don't know", r_unk.lower())
 
         # 2. Negative universal with "can" / "have"

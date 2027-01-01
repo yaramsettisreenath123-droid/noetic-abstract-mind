@@ -170,6 +170,8 @@ class ConflictResolutionHierarchy:
         "mechanism_synthesis": "VERIFIED_FACT",
         "state_transition_engine": "VERIFIED_FACT",
         "StateTransitionEngine": "VERIFIED_FACT",
+        "ProblemReverseEngineer": "VERIFIED_FACT",
+        "problem_reverse_engineer": "VERIFIED_FACT",
         "insufficient_reasoning_evidence": "VERIFIED_FACT",
         "insufficient_knowledge": "GUESS",
         "hypothetical_simulation": "CRITIC_AND_SIMULATION",
@@ -190,6 +192,7 @@ class ConflictResolutionHierarchy:
         "TribridReasoningCore": "INTENT_HANDLER",
         "Tribrid": "INTENT_HANDLER",
         "system_clock": "INTENT_HANDLER",
+        "design_session": "INTENT_HANDLER",
         "ThoughtToAnswerPipeline": "ASSOCIATIVE_RETRIEVAL",
         "CoreRelevanceGuard": "GUESS",
     }
